@@ -32,3 +32,4 @@ scratch/
 # scanner-OCR text layer still carries identifiers that the page images redact.
 data/raw/
 data/eval_snapshot/
+data/eval_runs/

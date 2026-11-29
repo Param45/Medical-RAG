@@ -1,0 +1,1830 @@
+{
+ "_meta": {
+  "patient_id": "patient_a",
+  "what": "Per-page clinical facts transcribed from the page images (data/pages/patient_a/page_N.png). Ground truth for the answer eval (QUALITY_PLAN.md 0.0).",
+  "method": "Read from the image, not from any OCR text. Transcription-level: records what the page says, not a clinical interpretation. No identifiers (names, phone, address, hospital IDs) are recorded.",
+  "conventions": [
+   "Dates are ISO. A year inferred from neighbouring columns is marked in 'notes'.",
+   "A value followed by '?' is legible but uncertain; 'unclear' means not legible.",
+   "doc_date is the date the document is about (examination, report, administration), not a registration date.",
+   "status: present | negated | uncertain. Negated findings are listed so answers can be checked for negation errors."
+  ],
+  "verified": "2026-11-30, all 36 pages",
+  "cross_check": "Pending QUALITY_PLAN.md 0.2 (independent gpt-5.4-mini reading of the Azure OCR text, disagreements settled on the image)."
+ },
+ "pages": [
+  {
+   "page": 1,
+   "doc_type": "RADIOLOGY_CECT",
+   "doc_date": "2018-03-20",
+   "date_basis": "Date of Examination: 20-MAR-2018",
+   "handwritten": false,
+   "age_sex": "56 years 3 months, F",
+   "procedures": [
+    {
+     "name": "CECT of Chest, Abdomen & Pelvis",
+     "date": "2018-03-20"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Metastatic breast cancer",
+     "status": "present",
+     "evidence": "Clinical background: Metastatic breast cancer"
+    },
+    {
+     "name": "Pleural metastases (multiple nodular pleural deposits, right)",
+     "status": "present"
+    },
+    {
+     "name": "Loculated right pleural effusion",
+     "status": "present"
+    },
+    {
+     "name": "Mediastinal lymph node metastases (prevascular 12 mm SAD, retrosternal 15 mm SAD)",
+     "status": "present"
+    },
+    {
+     "name": "Retroperitoneal lymph node metastasis (necrotic retrocaval node, SAD 16 mm)",
+     "status": "present"
+    },
+    {
+     "name": "Adrenal metastases (bilateral bulky adrenals)",
+     "status": "present"
+    },
+    {
+     "name": "Bone metastases (sternum lytic-sclerotic with soft tissue; sclerotic lesions in vertebrae, pelvis, femur)",
+     "status": "present"
+    },
+    {
+     "name": "Two tiny subpleural lung nodules (lingula, superior segment LLL)",
+     "status": "present"
+    },
+    {
+     "name": "Suspicious small lesion, outer quadrant of left breast (7 mm)",
+     "status": "uncertain"
+    },
+    {
+     "name": "Pericardial effusion",
+     "status": "negated",
+     "evidence": "No pericardial effusion."
+    },
+    {
+     "name": "Hydronephrosis",
+     "status": "negated",
+     "evidence": "No hydronephrosis."
+    },
+    {
+     "name": "Ascites",
+     "status": "negated",
+     "evidence": "Free fluid: No ascites."
+    }
+   ],
+   "assessment": "Impression: post-op status of right breast with pleural, retroperitoneal, mediastinal nodal, adrenal and bone metastases. Stable disease: no significant change compared with the scan of 2017-11-20.",
+   "normal": [
+    "Liver, CBD, gall bladder, pancreas, spleen",
+    "Both kidneys and ureters",
+    "Urinary bladder, uterus, adnexa",
+    "Trachea and main bronchi"
+   ]
+  },
+  {
+   "page": 2,
+   "doc_type": "ONCOLOGY_FLOWSHEET",
+   "doc_date": null,
+   "date_basis": "Multi-date flowsheet; each column has its own date",
+   "handwritten": true,
+   "columns": [
+    "2018-02-21",
+    "unclear (between 2018-02-21 and 2018-04-08)",
+    "2018-04-08",
+    "2018-04-10",
+    "2018-05-02"
+   ],
+   "labs": [
+    {
+     "test": "Hemoglobin",
+     "unit": "g/dL",
+     "values": {
+      "2018-02-21": "11.0",
+      "col2": "9.4",
+      "2018-04-08": "9.9",
+      "2018-04-10": "10.1?",
+      "2018-05-02": "8.6"
+     }
+    },
+    {
+     "test": "Platelet Count",
+     "values": {
+      "2018-02-21": "5.09 lakh",
+      "col2": "4.32 lakh",
+      "2018-04-08": "610 x10^3",
+      "2018-04-10": "532 x10^3"
+     }
+    },
+    {
+     "test": "White Blood Cell Count",
+     "unit": "/uL",
+     "values": {
+      "2018-02-21": "10830",
+      "col2": "10460",
+      "2018-04-08": "11400?",
+      "2018-04-10": "9100?",
+      "2018-05-02": "7100"
+     }
+    },
+    {
+     "test": "Differential count",
+     "values": {
+      "2018-02-21": "P74 L18 E1 M7",
+      "2018-04-08": "N 76",
+      "2018-04-10": "N 87"
+     }
+    },
+    {
+     "test": "Absolute Neutrophil Count",
+     "unit": "/uL",
+     "values": {
+      "2018-02-21": "7992",
+      "col2": "7047?"
+     }
+    }
+   ],
+   "notes": "ANC 7992 on 2018-02-21 is written 'ANC => 7992' and equals 10,800 x 74%. Column 2's 'N7047' is read as ANC 7047 (about 67% of 10460), uncertain. Column 5's 'N8142' is unclear. Values sit slightly below their row labels; the mapping follows the plausible ranges."
+  },
+  {
+   "page": 3,
+   "doc_type": "RADIOLOGY_PET_CT",
+   "doc_date": "2017-12-28",
+   "date_basis": "Date: 28.12.2017 (signed 30/12/17)",
+   "handwritten": false,
+   "age_sex": "55 Y, F",
+   "procedures": [
+    {
+     "name": "18F-FDG whole body PET-CT (10 mCi, orbits to mid-thigh)",
+     "date": "2017-12-28"
+    }
+   ],
+   "history": "Indication: metastatic carcinoma right breast, post surgery (2004), recurrence (skeletal, lung, pancreas, lymph nodal and adrenal metastases), post chemotherapy.",
+   "diagnoses": [
+    {
+     "name": "Metastatic carcinoma right breast",
+     "status": "present"
+    },
+    {
+     "name": "Local recurrence (metabolically active disease, presternal region)",
+     "status": "present"
+    },
+    {
+     "name": "Mediastinal lymph node metastases (prevascular, paratracheal, subcarinal, left peribronchial, hilar; largest 2.3 x 1.6 cm)",
+     "status": "present"
+    },
+    {
+     "name": "Retroperitoneal lymph node metastases (peripancreatic, aortocaval 2.2 x 1.1 cm, retrocaval)",
+     "status": "present"
+    },
+    {
+     "name": "Bilateral adrenal metastases",
+     "status": "present"
+    },
+    {
+     "name": "Bone metastases (lytic-sclerotic, predominantly sclerotic: left clavicle, sternum, right 2nd, left 5th and 9th ribs, C3, D7, D12, L2, L4, both pelvic bones, sacrum, both femora)",
+     "status": "present"
+    },
+    {
+     "name": "Right pleural effusion with diffuse irregular right pleural thickening",
+     "status": "present"
+    },
+    {
+     "name": "FDG-avid mass-like consolidation, right lung middle lobe, 4.6 x 2.3 cm",
+     "status": "present"
+    },
+    {
+     "name": "Soft tissue thickening over sternum (1.0 cm) and deposit below lower sternum",
+     "status": "present"
+    },
+    {
+     "name": "Irregular thickening of left breast with metabolically active left axillary lymph nodes",
+     "status": "uncertain",
+     "evidence": "needs further evaluation"
+    },
+    {
+     "name": "Bilateral tonsil uptake with level II nodes",
+     "status": "uncertain",
+     "evidence": "likely infective"
+    },
+    {
+     "name": "Abnormality of sinuses, skull base, pharynx, larynx, thyroid",
+     "status": "negated",
+     "evidence": "do not show any abnormality on CT"
+    },
+    {
+     "name": "Ascites",
+     "status": "negated",
+     "evidence": "No ascites is noted."
+    }
+   ],
+   "assessment": "Local recurrence with metastases to mediastinal and retroperitoneal lymph nodes, bilateral adrenals and multiple skeletal sites, with right pleural effusion and pleural thickening. Treatment response could not be evaluated (previous CD not provided).",
+   "normal": [
+    "Liver, spleen, GI tract, kidneys, urinary bladder (FDG and CT)",
+    "Biliary ducts, gall bladder, stomach, bowel"
+   ]
+  },
+  {
+   "page": 4,
+   "doc_type": "CYTOPATHOLOGY",
+   "doc_date": "2017-09-25",
+   "date_basis": "Sample collected 18/09/2017, report generated 25/09/2017. 'Reg Date 08/12/2016' is the hospital registration date.",
+   "handwritten": false,
+   "procedures": [
+    {
+     "name": "Guided FNAC (fine-needle aspiration cytology) of right pleural thickening",
+     "date": "2017-09-18",
+     "id": "FNAC 403/17"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Right pleural thickening",
+     "status": "present"
+    },
+    {
+     "name": "Malignancy in the pleural aspirate",
+     "status": "uncertain",
+     "evidence": "Guided aspirate ... shows blood only. FNAC is inconclusive."
+    }
+   ],
+   "assessment": "Conclusion: right pleural thickening, inconclusive (aspirate shows blood only).",
+   "suggested_tests": [
+    {
+     "name": "Repeat guided aspirate",
+     "evidence": "Adv/Note: Repeat guided aspirate."
+    }
+   ],
+   "department": "Medical Oncology"
+  },
+  {
+   "page": 5,
+   "doc_type": "CHEMO_DRUG_ADMIN_RECORD",
+   "doc_date": "2017-05-12",
+   "date_basis": "Printed date 12/5/2017",
+   "handwritten": false,
+   "age_sex": "55, F",
+   "diagnoses": [
+    {
+     "name": "Carcinoma breast",
+     "status": "present",
+     "evidence": "Diagnosis CA BREAST"
+    }
+   ],
+   "regimen": {
+    "protocol": "Taxol (paclitaxel) D1, D8, D15 + Herceptin (trastuzumab) weekly",
+    "cycle": "6",
+    "bsa": "1.00"
+   },
+   "medications": [
+    {
+     "name": "Ondansetron",
+     "dose": "8 mg",
+     "route": "IV push",
+     "role": "premedication",
+     "given": true
+    },
+    {
+     "name": "Dexamethasone",
+     "dose": "8 mg",
+     "route": "injection",
+     "role": "premedication",
+     "given": true
+    },
+    {
+     "name": "Ranitidine",
+     "dose": "50 mg",
+     "route": "injection",
+     "role": "premedication",
+     "given": true
+    },
+    {
+     "name": "Pheniramine (Avil)",
+     "dose": "1 ampoule",
+     "route": "injection",
+     "role": "premedication",
+     "given": true
+    },
+    {
+     "name": "Paclitaxel (Taxol)",
+     "dose": "250 mg in 500 ml normal saline over 3 hours",
+     "route": "IV infusion",
+     "role": "chemotherapy",
+     "given": true,
+     "time": "09:30-12:30"
+    },
+    {
+     "name": "Trastuzumab (Herceptin)",
+     "role": "in protocol",
+     "given": "not recorded on this page"
+    }
+   ],
+   "notes": "Premedication 9:00-9:30 am. The lab fields on the form (Hb, TLC, ANC, platelets, urea, creatinine, bilirubin, SGOT/SGPT, ALP) are blank."
+  },
+  {
+   "page": 6,
+   "doc_type": "ONCOLOGY_FLOWSHEET",
+   "doc_date": null,
+   "date_basis": "Multi-date flowsheet; columns 3/12/16, 9/12, 15/1/17, 20/2, 16/3, 17/4 (years of the undated columns inferred from order)",
+   "handwritten": true,
+   "columns": [
+    "2016-12-03",
+    "2016-12-09",
+    "2017-01-15",
+    "2017-02-20",
+    "2017-03-16",
+    "2017-04-17"
+   ],
+   "labs": [
+    {
+     "test": "Hemoglobin",
+     "unit": "g/dL",
+     "values": {
+      "2016-12-03": "11.5 (8.4 struck out)",
+      "2016-12-09": "12.7",
+      "2017-01-15": "11",
+      "2017-02-20": "11.1",
+      "2017-03-16": "11.0",
+      "2017-04-17": "11.8"
+     }
+    },
+    {
+     "test": "Platelet Count",
+     "values": {
+      "2016-12-03": "522000",
+      "2016-12-09": "265000",
+      "2017-01-15": "666000",
+      "2017-02-20": "4.54 lakh",
+      "2017-03-16": "5.25 lakh",
+      "2017-04-17": "5.02 lakh"
+     }
+    },
+    {
+     "test": "White Blood Cell Count",
+     "unit": "/uL",
+     "values": {
+      "2016-12-03": "8400",
+      "2016-12-09": "15000?",
+      "2017-01-15": "4730",
+      "2017-02-20": "10200",
+      "2017-03-16": "12500",
+      "2017-04-17": "13200"
+     }
+    },
+    {
+     "test": "Absolute Neutrophil Count",
+     "unit": "/uL",
+     "values": {
+      "2016-12-03": "5880",
+      "2016-12-09": "11500?",
+      "2017-01-15": "2550",
+      "2017-03-16": "9340",
+      "2017-04-17": "8820"
+     }
+    },
+    {
+     "test": "Differential count",
+     "values": {
+      "2017-02-20": "N63 L23"
+     }
+    },
+    {
+     "test": "Blood Urea / Serum Creatinine",
+     "unit": "mg/dL",
+     "values": {
+      "2016-12-03": "26 / 1.1",
+      "2016-12-09": "6? / 0.9",
+      "2017-01-15": "15 / 0.7"
+     }
+    },
+    {
+     "test": "Serum Calcium / Phosphate",
+     "unit": "mg/dL",
+     "values": {
+      "2016-12-09": "9.2 / 3.1",
+      "2017-01-15": "9.3 / 4"
+     }
+    },
+    {
+     "test": "Serum Uric Acid",
+     "unit": "mg/dL",
+     "values": {
+      "2016-12-09": "3.5",
+      "2017-01-15": "4.6"
+     }
+    },
+    {
+     "test": "Serum Sodium / Potassium",
+     "unit": "mEq/L",
+     "values": {
+      "2016-12-09": "136 / 5.1"
+     }
+    },
+    {
+     "test": "Total Bilirubin",
+     "unit": "mg/dL",
+     "values": {
+      "2017-01-15": "0.5"
+     }
+    },
+    {
+     "test": "Total Protein / Albumin / Globulin",
+     "unit": "g/dL",
+     "values": {
+      "2016-12-09": "7.5 / 4.3 / 3.2",
+      "2017-01-15": "7.4 / 3.9? / 3.5?"
+     }
+    },
+    {
+     "test": "SGOT / SGPT",
+     "unit": "U/L",
+     "values": {
+      "2016-12-09": "31 / 57",
+      "2017-01-15": "38 / 52"
+     }
+    },
+    {
+     "test": "Alkaline Phosphatase",
+     "unit": "U/L",
+     "values": {
+      "2016-12-09": "412",
+      "2017-01-15": "95"
+     }
+    }
+   ],
+   "notes": "Handwritten values sit about one row below their printed labels; the mapping follows the plausible ranges. 2016-12-09 urea may read 16 rather than 6."
+  },
+  {
+   "page": 7,
+   "doc_type": "ONCOLOGY_FLOWSHEET",
+   "doc_date": null,
+   "date_basis": "Back of a flowsheet; columns 24/7, 20/8, 16/9 (2017, inferred) and 21/02/18. Row labels are only on the front side.",
+   "handwritten": true,
+   "columns": [
+    "2017-07-24",
+    "2017-08-20",
+    "2017-09-16",
+    "2018-02-21"
+   ],
+   "labs": [
+    {
+     "test": "Hemoglobin",
+     "unit": "g/dL",
+     "values": {
+      "2017-07-24": "9.9",
+      "2017-08-20": "9.4",
+      "2017-09-16": "9.7",
+      "2018-02-21": "11.0"
+     }
+    },
+    {
+     "test": "Platelet Count",
+     "values": {
+      "2017-07-24": "6.72 lakh",
+      "2017-08-20": "4.43 lakh",
+      "2017-09-16": "5.05 lakh",
+      "2018-02-21": "509000"
+     }
+    },
+    {
+     "test": "White Blood Cell Count",
+     "unit": "/uL",
+     "values": {
+      "2017-07-24": "6100",
+      "2017-08-20": "5100",
+      "2017-09-16": "5200",
+      "2018-02-21": "10830"
+     }
+    },
+    {
+     "test": "Absolute Neutrophil Count",
+     "unit": "/uL",
+     "values": {
+      "2017-07-24": "3420",
+      "2018-02-21": "8014.2"
+     }
+    },
+    {
+     "test": "Differential count",
+     "values": {
+      "2017-08-20": "N55 L32",
+      "2017-09-16": "N57 L29"
+     }
+    }
+   ],
+   "notes": "Row identity is inferred from the front side's layout. The 2018-02-21 column repeats page 2's first column; ANC is written 8014.2 here (= 10830 x 74%) and 7992 on page 2."
+  },
+  {
+   "page": 8,
+   "doc_type": "HISTOPATHOLOGY",
+   "doc_date": "2017-01-12",
+   "date_basis": "Reporting Date 12-01-2017 (registered 02-01-2017)",
+   "handwritten": false,
+   "age_sex": "55 Y, F",
+   "procedures": [
+    {
+     "name": "Excisional biopsy of left axillary lymph node",
+     "date": "2017-01-02?"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Metastatic carcinoma in left axillary lymph node",
+     "status": "present"
+    },
+    {
+     "name": "Carcinoma breast (known case)",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "Estrogen receptor (ER)",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "Progesterone receptor (PR)",
+     "value": "negative",
+     "detail": "0"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "negative",
+     "detail": "1+"
+    }
+   ]
+  },
+  {
+   "page": 9,
+   "doc_type": "CONSENT_FORM",
+   "doc_date": "2017-01-02",
+   "date_basis": "Procedure written on the form 'on 2/1/17'; page 10 is dated 2/1/17",
+   "handwritten": true,
+   "language": "Hindi form, handwritten entries",
+   "age_sex": "55 y, F",
+   "procedures": [
+    {
+     "name": "Excision biopsy of left axillary lymph node under local anaesthesia",
+     "date": "2017-01-02",
+     "status": "consented / posted"
+    }
+   ],
+   "notes": "Consent form (sahmati patra), page 3 of the form. The handwritten identity fields are NOT redacted on the image."
+  },
+  {
+   "page": 10,
+   "doc_type": "CONSENT_FORM",
+   "doc_date": "2017-01-02",
+   "date_basis": "Dated 2/1/17",
+   "handwritten": true,
+   "language": "Hindi",
+   "continues_from_page": 9,
+   "notes": "Signature page of the consent form (page 4 of the form): patient signature, witness (nursing officer). No clinical facts."
+  },
+  {
+   "page": 11,
+   "doc_type": "HISTOPATHOLOGY",
+   "doc_date": "2016-12-19",
+   "date_basis": "Reporting Date 19-12-2016 (registered 14-12-2016)",
+   "handwritten": false,
+   "age_sex": "55 Y, F",
+   "procedures": [
+    {
+     "name": "Ultrasound-guided core biopsy of left axillary lymph node",
+     "date": "2016-12-14?"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Reactive lymphoid tissue, left axillary node",
+     "status": "present"
+    },
+    {
+     "name": "Metastasis in the left axillary node biopsy",
+     "status": "negated",
+     "evidence": "There is no evidence of metastasis in this biopsy."
+    }
+   ],
+   "notes": "Contrast with page 8: the later excisional biopsy of the left axillary node (reported 2017-01-12) shows metastatic carcinoma. An answer must not merge the two."
+  },
+  {
+   "page": 12,
+   "doc_type": "CYTOPATHOLOGY",
+   "doc_date": "2016-12-14",
+   "date_basis": "Reporting Date 14-12-2016 (registered 13-12-2016)",
+   "handwritten": false,
+   "age_sex": "55 Y, F",
+   "procedures": [
+    {
+     "name": "Pleural fluid cytology (500 ml)",
+     "date": "2016-12-13?"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Metastatic carcinoma in pleural fluid (malignant pleural effusion)",
+     "status": "present",
+     "evidence": "few clusters of atypical epithelial cells, consistent with a Metastatic Carcinoma"
+    },
+    {
+     "name": "Carcinoma breast (known case)",
+     "status": "present"
+    }
+   ],
+   "assessment": "Cancer category POS: diagnostic for cancer; correlation with clinical, radiological and other investigations is mandatory.",
+   "notes": "Fluid shows lymphocytes, reactive mesothelial cells and a few clusters of atypical epithelial cells."
+  },
+  {
+   "page": 13,
+   "doc_type": "RADIOLOGY_ULTRASOUND",
+   "doc_date": "2016-11-30",
+   "date_basis": "30th November, 2016",
+   "handwritten": false,
+   "age_sex": "55 years, F",
+   "procedures": [
+    {
+     "name": "Ultrasound whole abdomen",
+     "date": "2016-11-30"
+    }
+   ],
+   "history": "Gall bladder not visualized: history of cholecystectomy.",
+   "diagnoses": [
+    {
+     "name": "Lymph nodes near body and head of pancreas (15 mm and 13 mm)",
+     "status": "present"
+    },
+    {
+     "name": "Focal liver lesion",
+     "status": "negated"
+    },
+    {
+     "name": "Pancreatic focal lesion or calcification",
+     "status": "negated"
+    },
+    {
+     "name": "Renal calculus or hydronephrosis",
+     "status": "negated"
+    },
+    {
+     "name": "Ascites",
+     "status": "negated",
+     "evidence": "No ascites is noted in the peritoneal cavity."
+    },
+    {
+     "name": "Pleural effusion at the costophrenic angles",
+     "status": "negated",
+     "evidence": "No evidence of any pleural effusion was evident at the costophrenic angles."
+    }
+   ],
+   "assessment": "Impression: few lymph nodes in relation to the body and head of pancreas, 15 mm and 13 mm. Correlate clinically.",
+   "normal": [
+    "Liver",
+    "CBD, portal vein",
+    "Pancreas",
+    "Spleen",
+    "Both kidneys, ureters",
+    "Urinary bladder",
+    "Uterus, ovaries"
+   ],
+   "notes": "Outside diagnostic centre (Agra). The automatic splitter labelled pages 13-14 LAB_REPORT_GENERAL with no date."
+  },
+  {
+   "page": 14,
+   "doc_type": "RADIOLOGY_ULTRASOUND",
+   "doc_date": "2016-11-30",
+   "date_basis": "30th November, 2016",
+   "handwritten": false,
+   "age_sex": "55 years, F",
+   "procedures": [
+    {
+     "name": "Ultrasound chest and breast",
+     "date": "2016-11-30"
+    }
+   ],
+   "history": "Right breast not visualized: history of surgery.",
+   "diagnoses": [
+    {
+     "name": "Gross right pleural effusion with compression collapse of underlying lung",
+     "status": "present"
+    },
+    {
+     "name": "Multiple pleural deposits (15-20 mm)",
+     "status": "present"
+    },
+    {
+     "name": "Multiple nodular presternal deposits (25 x 12 mm, 25 x 15 mm): metastasis",
+     "status": "present"
+    },
+    {
+     "name": "Left pleural fluid or thickening",
+     "status": "negated"
+    },
+    {
+     "name": "Subdiaphragmatic collection",
+     "status": "negated"
+    },
+    {
+     "name": "Left breast focal lesion or calcification",
+     "status": "negated",
+     "evidence": "No definite focal lesion is noted."
+    }
+   ],
+   "normal": [
+    "Left breast glandular and fatty tissue",
+    "Subareolar regions"
+   ]
+  },
+  {
+   "page": 15,
+   "doc_type": "RADIOLOGY_PET_CT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Report Date 03-Dec-2016 (registered 02-Dec-2016)",
+   "handwritten": false,
+   "age_sex": "55 yrs, F",
+   "procedures": [
+    {
+     "name": "18F-FDG whole body PET with contrast-enhanced CT (vertex to mid-thigh)",
+     "date": "2016-12-02"
+    }
+   ],
+   "history": "Known case of carcinoma right breast, post MRM (modified radical mastectomy, 2004), post chemotherapy and post radiotherapy. Scan done for post-treatment surveillance.",
+   "labs": [
+    {
+     "test": "Blood sugar at tracer injection",
+     "value": "123",
+     "unit": "mg/dL",
+     "date": "2016-12-02"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Brain lesion or abnormal brain uptake",
+     "status": "negated"
+    },
+    {
+     "name": "Abnormal thyroid or neck uptake",
+     "status": "negated"
+    }
+   ],
+   "notes": "Page 1 of a 5-page report (pages 15-19). Outside centre (New Delhi)."
+  },
+  {
+   "page": 16,
+   "doc_type": "RADIOLOGY_PET_CT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Report Date 03-Dec-2016",
+   "handwritten": false,
+   "continues_from_page": 15,
+   "diagnoses": [
+    {
+     "name": "FDG-avid (SUVmax 16.8) soft tissue mass around the sternum extending into the anterior mediastinum, abutting the aortic arch, SVC, innominate vein and pericardium",
+     "status": "present"
+    },
+    {
+     "name": "FDG-avid (SUVmax 6.3) sclerotic changes in adjoining sternum",
+     "status": "present"
+    },
+    {
+     "name": "Small non-enhancing area at the SVC confluence, likely thrombus",
+     "status": "uncertain"
+    },
+    {
+     "name": "FDG-avid (SUVmax 11.7) lymph nodes: left infraclavicular, left axillary, anterior diaphragmatic, prevascular, right paratracheal, AP window, subcarinal, bilateral hilar, around thoracic aorta; largest 28 x 23 mm right hilar",
+     "status": "present"
+    },
+    {
+     "name": "Significant right pleural effusion with collapse-consolidation of underlying lung",
+     "status": "present"
+    },
+    {
+     "name": "FDG-avid (SUVmax 11.1) multiple focal pleural thickening / deposits, both sides (right >> left)",
+     "status": "present"
+    },
+    {
+     "name": "Cervical lymphadenopathy",
+     "status": "negated"
+    },
+    {
+     "name": "Focal liver lesion",
+     "status": "negated"
+    }
+   ],
+   "history": "Right breast not visualized: post MRM. Gall bladder not visualized: post cholecystectomy.",
+   "normal": [
+    "Liver",
+    "Spleen"
+   ]
+  },
+  {
+   "page": 17,
+   "doc_type": "RADIOLOGY_PET_CT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Report Date 03-Dec-2016",
+   "handwritten": false,
+   "continues_from_page": 16,
+   "diagnoses": [
+    {
+     "name": "FDG-avid (SUVmax 7.3) hypodense areas in head and periampullary region of pancreas, largest 19 x 18 mm",
+     "status": "present"
+    },
+    {
+     "name": "FDG-avid (SUVmax 10.2) left external iliac lymph nodes, 28 x 19 mm",
+     "status": "present"
+    },
+    {
+     "name": "FDG-avid (SUVmax 9.9) focal lytic area, right parietal bone (inner table)",
+     "status": "present"
+    },
+    {
+     "name": "FDG-avid (SUVmax 5.3) lytic-sclerotic areas: left femur (intertrochanteric), pelvic bones, multiple dorsolumbar vertebrae, left sacral ala, few ribs",
+     "status": "present"
+    },
+    {
+     "name": "Bilateral inguinal lymph nodes, non-FDG-avid, reactive",
+     "status": "present"
+    },
+    {
+     "name": "Degenerative changes of the spine",
+     "status": "present"
+    },
+    {
+     "name": "Adrenal abnormality",
+     "status": "negated",
+     "evidence": "Both adrenal glands ... no abnormal FDG uptake."
+    },
+    {
+     "name": "Hydronephrosis",
+     "status": "negated"
+    },
+    {
+     "name": "Ascites",
+     "status": "negated",
+     "evidence": "There is no evidence of ascites."
+    }
+   ],
+   "normal": [
+    "Both adrenal glands",
+    "Both kidneys",
+    "Stomach, small and large bowel"
+   ],
+   "notes": "The report says 'Prostate appear unremarkable' for a female patient: a template artifact in the source, recorded as-is. Adrenals were normal on this 2016-12 scan; adrenal involvement appears on the 2017-12 and 2018-03 scans."
+  },
+  {
+   "page": 18,
+   "doc_type": "RADIOLOGY_PET_CT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Report Date 03-Dec-2016",
+   "handwritten": false,
+   "continues_from_page": 17,
+   "assessment": "Opinion, in a known case of carcinoma right breast: (1) FDG-avid soft tissue around the sternum extending posteriorly into the mediastinum, likely metastatic; (2) left infraclavicular, left axillary, anterior diaphragmatic, mediastinal, bilateral hilar and left external iliac lymphadenopathy, likely metastatic; (3) significant right pleural effusion with collapse-consolidation of the underlying lung; (4) multiple focal pleural thickening/deposits in both lungs (right >> left), likely metastatic; (5) hypodense areas in the head and periampullary region of the pancreas, likely metastatic; (6) focal lytic area in the right parietal bone, likely metastatic; (7) skeletal lesions as described, likely metastatic. Associated: likely thrombus at the SVC confluence. Correlate clinically and histopathologically.",
+   "diagnoses": [
+    {
+     "name": "Sternal / mediastinal soft tissue metastasis",
+     "status": "uncertain",
+     "evidence": "likely metastatic"
+    },
+    {
+     "name": "Lymph node metastases (left infraclavicular, left axillary, anterior diaphragmatic, mediastinal, bilateral hilar, left external iliac)",
+     "status": "uncertain",
+     "evidence": "likely metastatic"
+    },
+    {
+     "name": "Pleural metastases (both sides, right >> left)",
+     "status": "uncertain",
+     "evidence": "likely metastatic"
+    },
+    {
+     "name": "Pancreatic metastases (head and periampullary region)",
+     "status": "uncertain",
+     "evidence": "likely metastatic"
+    },
+    {
+     "name": "Skull (right parietal) metastasis",
+     "status": "uncertain",
+     "evidence": "likely metastatic"
+    },
+    {
+     "name": "Bone metastases",
+     "status": "uncertain",
+     "evidence": "likely metastatic"
+    },
+    {
+     "name": "Right pleural effusion with lung collapse-consolidation",
+     "status": "present"
+    },
+    {
+     "name": "SVC thrombus",
+     "status": "uncertain",
+     "evidence": "likely suggestive of thrombus"
+    }
+   ]
+  },
+  {
+   "page": 19,
+   "doc_type": "RADIOLOGY_PET_CT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Report Date 03-Dec-2016",
+   "handwritten": false,
+   "continues_from_page": 18,
+   "notes": "Signature page of the PET-CT report. Handwritten note: referred to the medical oncology clinic (MOC) on 8/12/16. No clinical findings."
+  },
+  {
+   "page": 20,
+   "doc_type": "LAB_REPORT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Sample collected 03-Dec-16 10:37 AM, reported 03-Dec-2016 11:33 AM",
+   "handwritten": false,
+   "age_sex": "55 yrs, F",
+   "labs": [
+    {
+     "test": "Serum Creatinine",
+     "value": "1.10",
+     "unit": "mg/dL",
+     "ref_range": "0.6-1.20",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Blood Urea",
+     "value": "26.22",
+     "unit": "mg/dL",
+     "ref_range": "13-40",
+     "date": "2016-12-03"
+    }
+   ],
+   "notes": "Matches the flowsheet's 2016-12-03 column (page 6: urea/creatinine 26/1.1). The printed urea range 13-40 confirms the 2026-11-30 fix to the Blood Urea dictionary range."
+  },
+  {
+   "page": 21,
+   "doc_type": "LAB_REPORT",
+   "doc_date": "2016-12-03",
+   "date_basis": "Sample collected 03-Dec-16 09:46 AM, reported 03-Dec-2016 11:33 AM",
+   "handwritten": false,
+   "age_sex": "55 yrs, F",
+   "procedures": [
+    {
+     "name": "Complete blood count (CBC)",
+     "date": "2016-12-03"
+    }
+   ],
+   "labs": [
+    {
+     "test": "Total Leucocyte Count",
+     "value": "8.40",
+     "unit": "x10^3/uL",
+     "ref_range": "4.0-10.0",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Neutrophils",
+     "value": "70",
+     "unit": "%",
+     "ref_range": "40-80",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Lymphocytes",
+     "value": "23",
+     "unit": "%",
+     "ref_range": "20-40",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Monocytes",
+     "value": "06",
+     "unit": "%",
+     "ref_range": "2-10",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Eosinophils",
+     "value": "01",
+     "unit": "%",
+     "ref_range": "1-6",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Basophils",
+     "value": "00",
+     "unit": "%",
+     "ref_range": "0-1",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Absolute Neutrophil Count",
+     "value": "5.88",
+     "unit": "x10^3/uL",
+     "ref_range": "2.0-7.5",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Absolute Lymphocyte Count",
+     "value": "1.93",
+     "unit": "x10^3/uL",
+     "ref_range": "1.0-4.0",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Absolute Monocyte Count",
+     "value": "0.5",
+     "unit": "x10^3/uL",
+     "ref_range": "0.2-1.0",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Absolute Eosinophil Count",
+     "value": "0.08",
+     "unit": "x10^3/uL",
+     "ref_range": "0.04-0.44",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Absolute Basophil Count",
+     "value": "0.0",
+     "unit": "x10^3/uL",
+     "ref_range": "0.00-0.30",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Total RBC",
+     "value": "4.75",
+     "unit": "million/uL",
+     "ref_range": "3.8-4.8",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "Hemoglobin",
+     "value": "11.5",
+     "unit": "g/dL",
+     "ref_range": "12.0-15.0",
+     "date": "2016-12-03",
+     "flag": "low"
+    },
+    {
+     "test": "Platelet Count",
+     "value": "522",
+     "unit": "x10^3/uL",
+     "ref_range": "150-450",
+     "date": "2016-12-03",
+     "flag": "high"
+    },
+    {
+     "test": "Hematocrit",
+     "value": "38.0",
+     "unit": "%",
+     "ref_range": "36-46",
+     "date": "2016-12-03"
+    },
+    {
+     "test": "MCV",
+     "value": "80.0",
+     "unit": "fL",
+     "ref_range": "83-101",
+     "date": "2016-12-03",
+     "flag": "low"
+    },
+    {
+     "test": "MCH",
+     "value": "24.2",
+     "unit": "pg",
+     "ref_range": "27-32",
+     "date": "2016-12-03",
+     "flag": "low"
+    },
+    {
+     "test": "MCHC",
+     "value": "30.3",
+     "unit": "g/dL",
+     "ref_range": "31.5-34.5",
+     "date": "2016-12-03",
+     "flag": "low"
+    },
+    {
+     "test": "RDW-CV",
+     "value": "16.4",
+     "unit": "%",
+     "ref_range": "11.5-13.1",
+     "date": "2016-12-03",
+     "flag": "high"
+    },
+    {
+     "test": "RDW-SD",
+     "value": "48.5",
+     "unit": "fL",
+     "ref_range": "39-46",
+     "date": "2016-12-03",
+     "flag": "high"
+    }
+   ],
+   "notes": "Flags are the ones the printed ranges imply (printed values outside the printed interval). Agrees with the flowsheet's 2016-12-03 column on page 6 (Hb 11.5, platelets 522000, WBC 8400, ANC 5880), which confirms that the struck-out '8.4' there was corrected to 11.5."
+  },
+  {
+   "page": 22,
+   "doc_type": "CASE_FILE_COVER",
+   "doc_date": null,
+   "handwritten": false,
+   "notes": "Cover of the Medical Oncology case file (Dr. B.R.A. Institute Rotary Cancer Hospital, AIIMS). No clinical facts. Pages 23 onward are the clinical notes in this file."
+  },
+  {
+   "page": 23,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2016-12-08",
+   "date_basis": "Date: 8.12.2016 (the 2004 dates are history)",
+   "handwritten": true,
+   "age_sex": "55, F",
+   "history": "Menopause more than 12 years ago. 2004: diagnosed with adenocarcinoma of the right breast (T3N0M0), treated at SN Medical College and Hospital, Agra; presented with a painless lump in the right breast for 3 years, about 6 cm, retroareolar. FNAC suggestive of papillary adenocarcinoma breast; ER, PR, HER2 not done. Received 4 cycles of IMF chemotherapy (ifosfamide, methotrexate, 5-FU) on 8.6.2004, 29.6.2004, 29.7.2004 and 10.8.2004. MRM (modified radical mastectomy) in September 2004 at SNMC Agra. EBRT (external beam radiotherapy) 50 Gy in 25 fractions over 4-5 weeks. Tamoxifen for 5 years (till 2010). Then 6-monthly follow-up.",
+   "diagnoses": [
+    {
+     "name": "Adenocarcinoma right breast, T3N0M0 (2004)",
+     "status": "present",
+     "date": "2004"
+    },
+    {
+     "name": "Papillary adenocarcinoma breast on FNAC (2004)",
+     "status": "present",
+     "date": "2004"
+    }
+   ],
+   "staging": [
+    {
+     "system": "TNM",
+     "value": "T3N0M0",
+     "date": "2004",
+     "context": "initial diagnosis, right breast"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER, PR, HER2",
+     "value": "not done",
+     "date": "2004"
+    }
+   ],
+   "medications": [
+    {
+     "name": "IMF chemotherapy (ifosfamide, methotrexate, 5-fluorouracil)",
+     "cycles": "4",
+     "dates": [
+      "2004-06-08",
+      "2004-06-29",
+      "2004-07-29",
+      "2004-08-10"
+     ],
+     "given": true
+    },
+    {
+     "name": "Tamoxifen",
+     "duration": "5 years, till 2010",
+     "given": true
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Modified radical mastectomy (MRM), right",
+     "date": "2004-09"
+    },
+    {
+     "name": "External beam radiotherapy 50 Gy / 25 fractions",
+     "date": "2004"
+    }
+   ],
+   "symptoms": [
+    "Pain in right upper abdomen",
+    "Retrosternal chest pain",
+    "Pain in right upper limb",
+    "Dyspnea on exertion",
+    "Duration 1.5-2 months"
+   ],
+   "notes": "The MRM day and the radiotherapy dates are overwritten and partly unclear (radiotherapy written as 25.8.2004 to 3.12.2004?). The automatic splitter dated pages 22-35 to 2004 from this history; the visit is 2016-12-08."
+  },
+  {
+   "page": 24,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2016-12-08",
+   "date_basis": "Continuation of the 8.12.2016 notes",
+   "handwritten": true,
+   "continues_from_page": 23,
+   "notes": "Handwritten summary of earlier investigations, matching the typed reports: USG abdomen 30.11.2016 (page 13: nodes at pancreas body/head 1.5 and 1.3 cm); USG chest/breast 30.11.2016 (page 14: gross right pleural effusion with lung collapse, pleural deposits 1.5-2 cm, presternal nodular deposits 2.5 x 1.2 and 2.5 x 1.5 cm); PET-CT 2.12.2016 (pages 15-18: sternal mass SUV 16.8 into mediastinum, sclerotic sternum SUV 6.3, ?SVC thrombus, FDG-avid nodes incl. left infraclavicular, left axillary, anterior diaphragmatic, prevascular, right paratracheal, AP window, subcarinal, bilateral hilar (2.8 x 2.3 cm), right pleural effusion with collapse-consolidation, bilateral pleural deposits (R > L), pancreatic head/periampullary hypodense areas (1.9 x 1.8 cm), left external iliac nodes (2.8 x 1.9 cm)). No new facts."
+  },
+  {
+   "page": 25,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2016-12-08",
+   "date_basis": "Continuation of the 8.12.2016 notes",
+   "handwritten": true,
+   "continues_from_page": 24,
+   "history": "Past history: no hypertension, diabetes, TB or asthma; cholecystectomy in 2010. Personal: menopause more than 12 years ago (before the breast cancer treatment); menarche at 12; married at 18; first child at 20. Family history (pedigree drawn): no breast or ovarian cancer in the family. No insurance support.",
+   "diagnoses": [
+    {
+     "name": "Hypertension",
+     "status": "negated"
+    },
+    {
+     "name": "Diabetes mellitus",
+     "status": "negated"
+    },
+    {
+     "name": "Tuberculosis",
+     "status": "negated"
+    },
+    {
+     "name": "Asthma",
+     "status": "negated"
+    },
+    {
+     "name": "Family history of breast or ovarian cancer",
+     "status": "negated"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Cholecystectomy",
+     "date": "2010"
+    }
+   ],
+   "notes": "Top of the page repeats the PET-CT bone findings (right parietal lytic area SUVmax 9.9; lytic-sclerotic areas in left femur, pelvic bones, dorsolumbar vertebrae, left sacral ala, ribs)."
+  },
+  {
+   "page": 26,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2016-12-08",
+   "date_basis": "Continuation of the 8.12.2016 notes; follow-up set for 29/12",
+   "handwritten": true,
+   "continues_from_page": 25,
+   "vitals": {
+    "height": "150 cm",
+    "weight": "61.3 kg"
+   },
+   "examination": "Right breast: MRM scar. Left breast: normal nipple-areola complex, no lump, axilla normal. Pallor absent, facial puffiness absent. Respiratory: decreased breath sounds on the right, localized infrascapular crackles. Abdomen soft. CNS: no focal neurological deficit. CVS: S1 S2 heard.",
+   "diagnoses": [
+    {
+     "name": "Metastatic carcinoma right breast, probably ER positive, HER2 negative",
+     "status": "present",
+     "evidence": "Δ: Metastatic Ca (R) breast, probably ER(+) Her2(-)"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Anastrozole",
+     "dose": "1 mg orally once daily",
+     "status": "started",
+     "date": "2016-12-08"
+    },
+    {
+     "name": "Zoledronate (zoledronic acid)",
+     "dose": "4 mg every 3 months",
+     "status": "started",
+     "date": "2016-12-08"
+    },
+    {
+     "name": "Calcium / vitamin D",
+     "status": "started",
+     "date": "2016-12-08"
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "Biopsy of any feasible site / left axillary lymph node, with ER, PR, HER2/neu on the biopsy"
+    },
+    {
+     "name": "Pleural fluid tap with cytopathology"
+    },
+    {
+     "name": "2D echocardiography"
+    },
+    {
+     "name": "Calcium, phosphate, vitamin D, LFT, RFT"
+    }
+   ],
+   "notes": "'Pleurodesis + pleural biopsy for ER, PR, Her2' is crossed out in the plan. Follow-up on 29/12."
+  },
+  {
+   "page": 27,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2016-12-29",
+   "date_basis": "Dated 29/12/16",
+   "handwritten": true,
+   "history": "55/F. Right breast cancer 2004, T3N0M0 -> 4 cycles IMF -> MRM 2/9/2004 -> EBRT 50 Gy / 25 fractions / 4 weeks -> tamoxifen 5 years (till 2010). ER/PR/HER2 status unknown ('?!'). Now presents with pain in the right abdomen, retrosternal chest pain, pain in the right upper limb, dyspnea on exertion.",
+   "procedures": [
+    {
+     "name": "Modified radical mastectomy (MRM)",
+     "date": "2004-09-02"
+    }
+   ],
+   "staging": [
+    {
+     "system": "TNM",
+     "value": "T3N0M0",
+     "date": "2004",
+     "context": "initial diagnosis"
+    }
+   ],
+   "notes": "Summarises the 2016-12 PET-CT: soft tissue around the sternum extending into the mediastinum; left infraclavicular, left axillary, anterior diaphragmatic, mediastinal, bilateral hilar and left external iliac lymphadenopathy; right pleural effusion with collapse-consolidation; focal pleural thickening in both lungs; bony metastases. Gives the MRM date as 2/9/2004 (page 23's overwritten date)."
+  },
+  {
+   "page": 28,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2016-12-29",
+   "date_basis": "Continuation of the 29/12/16 note; second entry dated 5/1 (2017, written '5/1/16'); follow-up 12/1/17; signed 16/1/17",
+   "handwritten": true,
+   "continues_from_page": 27,
+   "vitals": {
+    "weight": "60.70 kg",
+    "height": "150 cm",
+    "bsa": "1.5 m2"
+   },
+   "diagnoses": [
+    {
+     "name": "Metastatic carcinoma breast with visceral crisis (gross pleural effusion)",
+     "status": "present"
+    },
+    {
+     "name": "SVC thrombosis",
+     "status": "present"
+    },
+    {
+     "name": "Cough",
+     "status": "present"
+    },
+    {
+     "name": "Bone metastases",
+     "status": "present",
+     "evidence": "Bone mets +"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Paclitaxel, single agent",
+     "dose": "90 mg weekly",
+     "status": "planned 2016-12-29; first dose received 2016-12-29; second weekly dose planned at the 5/1/17 visit",
+     "given": true,
+     "date": "2016-12-29"
+    },
+    {
+     "name": "Anticoagulation (for SVC thrombus)",
+     "status": "planned",
+     "date": "2016-12-29"
+    },
+    {
+     "name": "Zoledronic acid",
+     "dose": "3-monthly",
+     "status": "planned",
+     "date": "2016-12-29"
+    },
+    {
+     "name": "Anastrozole",
+     "status": "stopped",
+     "date": "2016-12-29"
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "CT-guided biopsy of the mediastinal soft tissue"
+    }
+   ],
+   "labs": [
+    {
+     "test": "Hemoglobin",
+     "value": "12.5",
+     "unit": "g/dL",
+     "date": "2017-01-04"
+    },
+    {
+     "test": "Total Leucocyte Count",
+     "value": "7340",
+     "unit": "/uL",
+     "date": "2017-01-04"
+    },
+    {
+     "test": "Platelet Count",
+     "value": "6,40,000?",
+     "unit": "/uL",
+     "date": "2017-01-04"
+    }
+   ],
+   "notes": "CBC (4-1-17) written as '12.5/7340/6,40,000' (Hb/TLC/platelets); the platelet figure is uncertain (6.4 or 6.9 lakh)."
+  },
+  {
+   "page": 29,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2017-01-16",
+   "date_basis": "Dated 16-01-2017",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Metastatic carcinoma in left axillary lymph node (excision biopsy, accession 17108)",
+     "status": "present"
+    },
+    {
+     "name": "Stenosis of right brachiocephalic vein and SVC (about 2 cm) with opacification suggestive of thrombus",
+     "status": "present",
+     "evidence": "DIRC opinion; may be the site of a prior central line; radiologically significant, clinically may not be interpretable due to collaterals"
+    },
+    {
+     "name": "Cough and orthopnea (persisting)",
+     "status": "present"
+    },
+    {
+     "name": "Decreased breath sounds, right",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "PR",
+     "value": "negative",
+     "detail": "0/8"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "1+ (negative)",
+     "detail": "1+"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Paclitaxel",
+     "status": "after 2 weekly doses; next dose 120 mg, then 3-weekly from the next cycle onwards",
+     "given": true
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "Chest X-ray, urgent"
+    },
+    {
+     "name": "Pleural tap (room 15)"
+    },
+    {
+     "name": "Discuss PET with interventional radiology for ?SVC thrombus"
+    }
+   ],
+   "notes": "Follow-up 23.01.2017. 'Pacli = 120 mg -> q3 weekly from next cycle onwards' recorded as written."
+  },
+  {
+   "page": 30,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2017-01-30",
+   "date_basis": "Entries dated 30/1/17, 20/2/17, 15/3, 17/4, 11/5 (2017)",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Metastatic breast cancer (MBC), ER positive (8/8), PR negative, HER2/neu negative",
+     "status": "present"
+    },
+    {
+     "name": "Pleural effusion",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "PR",
+     "value": "negative"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "negative"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Paclitaxel (single-agent taxane)",
+     "status": "3 weekly doses given by 30/1/17",
+     "given": true
+    },
+    {
+     "name": "Paclitaxel 3-weekly",
+     "dose": "250 mg",
+     "cycles": {
+      "1": "2017-01-30",
+      "2": "2017-02-20",
+      "3": "2017-03-15",
+      "4": "2017-04-17",
+      "5": "2017-05-11"
+     },
+     "given": true
+    }
+   ],
+   "notes": "On 30/1/17: start 3-weekly paclitaxel 250 mg (cycle 1). 20/2/17: 'Cycle 2? Pacli' (digit unclear, 2 or 3). 15/3: symptoms better, next cycle. C4 on 17/4, C5 on 11/5. Page 5's day-care form (12/5/2017) says cycle 6 with protocol 'Taxol D1,D8,D15 + Herceptin weekly'; these notes describe single-agent paclitaxel in a HER2-negative patient. Trastuzumab/Herceptin administration is not documented in the notes."
+  },
+  {
+   "page": 31,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2017-06",
+   "date_basis": "Undated first entry (after cycle 6, so about June 2017); then 21/8 and 18/9 (2017)",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Right pleural effusion on chest X-ray",
+     "status": "present",
+     "evidence": "CXR s/o (R) pleural effusion"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Paclitaxel",
+     "status": "completed 6 cycles",
+     "given": true
+    },
+    {
+     "name": "Palbociclib + letrozole",
+     "status": "started after paclitaxel; 2 cycles by 2017-08-21; 3 cycles by 2017-09-18; cycle 4 advised 2017-09-18",
+     "given": true
+    }
+   ],
+   "symptoms": [
+    "2017-08-21: symptoms OK",
+    "2017-09-18: cough"
+   ],
+   "suggested_tests": [
+    {
+     "name": "CECT chest and abdomen",
+     "date": "2017-10-16"
+    }
+   ],
+   "notes": "Follow-up 16/10/17. A struck-out date 24/7 precedes 21/8. The FNAC of page 4 was sampled on 18/9/2017, the date of this visit."
+  },
+  {
+   "page": 32,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2017-10-16",
+   "date_basis": "Dated 16/X/17",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Metastatic breast cancer",
+     "status": "present"
+    },
+    {
+     "name": "Response to single-agent Taxol: ?stable disease / partial response",
+     "status": "uncertain"
+    },
+    {
+     "name": "Febrile neutropenia",
+     "status": "negated",
+     "evidence": "No FN"
+    },
+    {
+     "name": "Shortness of breath",
+     "status": "negated",
+     "evidence": "Clinically no SOB, no new symptoms"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Palbociclib + letrozole",
+     "status": "so far 4 cycles, tolerating well; continue till progressive disease",
+     "given": true
+    },
+    {
+     "name": "Zoledronic acid?",
+     "dose": "1 injection",
+     "status": "advised",
+     "evidence": "written 'ZA? 1 inj'"
+    }
+   ],
+   "notes": "Imaging awaited. FNAC from right pleural thickening: blood only (page 4)."
+  },
+  {
+   "page": 33,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2017-12-12",
+   "date_basis": "Entries dated 12/12/17 (interventional radiology review of the current scan) and 18/12/2017",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Right-sided pleural effusion (mildly decreased)",
+     "status": "present"
+    },
+    {
+     "name": "Right pleural thickening with features of empyema and lobar consolidation",
+     "status": "present",
+     "evidence": "work-up for TB advised"
+    },
+    {
+     "name": "Consolidation decreased",
+     "status": "present"
+    },
+    {
+     "name": "Left adrenal bulky (metastasis vs not, unclear)",
+     "status": "uncertain"
+    },
+    {
+     "name": "Para-aortic node, subcentimetric, necrotic",
+     "status": "present"
+    },
+    {
+     "name": "Overall: stable disease",
+     "status": "present",
+     "evidence": "overall - Stable disease"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Right-sided pigtail drainage (planned) with cytopathology",
+     "date": "2017-12-18",
+     "status": "planned"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Palbociclib + letrozole",
+     "status": "continue (2017-12-18)",
+     "given": true
+    },
+    {
+     "name": "EC (epirubicin + cyclophosphamide, anthracycline-based) at 75% dose",
+     "status": "planned for the next cycle",
+     "date": "2017-12-18"
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "Work-up for TB"
+    },
+    {
+     "name": "Pleural fluid cytopathology"
+    }
+   ],
+   "notes": "The adrenal line reads roughly 'L adrenal bulky - least/likely unlikely mets'; recorded as uncertain."
+  },
+  {
+   "page": 34,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2017-12-21",
+   "date_basis": "Entries dated 21/12 (2017), 11/1 (2018), 22/2/18 and 09/04/18",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Progressive disease (PD) on palbociclib + letrozole",
+     "status": "present",
+     "date": "2017-12-21",
+     "evidence": "PD; hormone +ve; response 6 months"
+    },
+    {
+     "name": "Metastatic breast cancer, right breast, post MRM (2004)",
+     "status": "present",
+     "date": "2018-02-22"
+    },
+    {
+     "name": "Disease stable after 4 cycles of EC (stable disease)",
+     "status": "present",
+     "date": "2018-04-09"
+    },
+    {
+     "name": "Shortness of breath, increased over the last 3 days, on exertion, NYHA class III",
+     "status": "present",
+     "date": "2018-04-09"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "8/8",
+     "date": "2018-02-22"
+    },
+    {
+     "marker": "PR",
+     "value": "negative",
+     "detail": "0/8",
+     "date": "2018-02-22"
+    },
+    {
+     "marker": "HER2",
+     "value": "1+ (negative)",
+     "detail": "1+",
+     "date": "2018-02-22"
+    }
+   ],
+   "medications": [
+    {
+     "name": "EC chemotherapy",
+     "status": "started 2017-12-21; cycle 2 advised 2018-01-11; 3 cycles given by 2018-02-22; cycle 4 planned; cycle 5 on 2018-03-19",
+     "given": true
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "Response CT",
+     "date": "2018-03-20"
+    }
+   ],
+   "notes": "22/2/18 summary: post paclitaxel ('Pacli 4#' as written), palbociclib + letrozole, EC 3 cycles given, symptomatically better; follow-up 19/3/2018. The page 3 PET-CT (2017-12-28) and the page 1 CECT (2018-03-20) fall in this period."
+  },
+  {
+   "page": 35,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-09",
+   "date_basis": "Entries dated 09/04/18 and 12/04/18",
+   "handwritten": true,
+   "procedures": [
+    {
+     "name": "ECG",
+     "date": "2018-04-09",
+     "result": "poor R-wave progression, sinus tachycardia"
+    },
+    {
+     "name": "Chest X-ray PA",
+     "date": "2018-04-09",
+     "result": "right moderate pleural effusion (no previous CXR for comparison)"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Right moderate pleural effusion",
+     "status": "present",
+     "date": "2018-04-09"
+    },
+    {
+     "name": "Clinically ?progressive disease",
+     "status": "uncertain",
+     "date": "2018-04-09"
+    },
+    {
+     "name": "Shortness of breath on exertion, easy fatiguability",
+     "status": "present",
+     "date": "2018-04-12"
+    },
+    {
+     "name": "Pleural fluid not tappable",
+     "status": "present",
+     "date": "2018-04-12"
+    }
+   ],
+   "medications": [
+    {
+     "name": "EC cycle 6",
+     "status": "withheld on 2018-04-09; on 2018-04-12 advised to go ahead with cycle 6"
+    }
+   ],
+   "labs": [
+    {
+     "test": "CBC",
+     "value": "OK",
+     "date": "2018-04-12"
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "CECT neck, chest, abdomen, pelvis"
+    },
+    {
+     "name": "Pleural fluid tap and cytology"
+    }
+   ],
+   "notes": "Follow-up date written 12/0?/18."
+  },
+  {
+   "page": 36,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-05-28",
+   "date_basis": "Dated 28/5/18 (the printed 'Reg.Date 08/12/2016' on the hospital label is the registration date)",
+   "handwritten": true,
+   "age_sex": "55 y, F",
+   "symptoms": [
+    "Headache",
+    "Vomiting",
+    "Restlessness",
+    "Duration 7 days"
+   ],
+   "history": "Known case of metastatic breast cancer. No hypertension, diabetes, TB, asthma. Diagnosed with breast cancer in 2004. No addiction; post-menopausal (12 years back); no malignancy in the family. Treatment history: right breast T3N0M0 2004 -> chemotherapy (to 10/8/2004) -> MRM 2/9/04 -> EBRT (from 25/8/04) -> hormone therapy till 2010. PET-CT 2/12/16: mediastinal mass, SVC ?thrombus, multiple lymphadenopathy, right pleural effusion, bony metastases -> single-agent paclitaxel weekly -> stable disease -> changed to palbociclib + letrozole (until about Dec 2017) -> changed to EC-60 (written 'April 2018').",
+   "procedures": [
+    {
+     "name": "CECT brain",
+     "date": "2018-05-27"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Brain metastases: multifocal intra-axial lesions with perilesional edema in both cerebral and cerebellar regions",
+     "status": "present",
+     "date": "2018-05-27",
+     "evidence": "s/o mets"
+    },
+    {
+     "name": "Metastatic breast cancer",
+     "status": "present"
+    }
+   ],
+   "notes": "The printed hospital label at the top of this page is NOT redacted on the image (name, relative, phone, address, hospital IDs): must be blacked out (QUALITY_PLAN 7.3). Also bears a radiotherapy reference number. The latest dated event for patient A."
+  }
+ ]
+}

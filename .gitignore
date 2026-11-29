@@ -42,6 +42,7 @@ data/pageindex/
 data/reports/
 data/graph/
 data/eval_snapshot/
+data/eval_runs/
 
 # NOTE: The following are intentionally NOT gitignored:
 # - data/normalization/     (hand-curated dictionary — should be versioned)

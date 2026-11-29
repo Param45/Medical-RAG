@@ -1,0 +1,1631 @@
+{
+ "_meta": {
+  "patient_id": "patient_b",
+  "what": "Per-page clinical facts transcribed from the page images (data/pages/patient_b/page_N.png). Ground truth for the answer eval (QUALITY_PLAN.md 0.0).",
+  "method": "Read from the image, not from any OCR text. Transcription-level: records what the page says, not a clinical interpretation. No identifiers (names, phone, address, hospital IDs, dates of birth) are recorded.",
+  "conventions": [
+   "Dates are ISO. A year inferred from neighbouring columns is marked in 'notes'.",
+   "A value followed by '?' is legible but uncertain; 'unclear' means not legible.",
+   "doc_date is the date the document is about (examination, report, administration), not a registration date.",
+   "status: present | negated | uncertain."
+  ],
+  "verified": "2026-11-30, all 40 pages",
+  "cross_check": "Pending QUALITY_PLAN.md 0.2."
+ },
+ "pages": [
+  {
+   "page": 1,
+   "doc_type": "DISCHARGE_SUMMARY",
+   "doc_date": "2018-04-16",
+   "date_basis": "Note dated 04/16/2018 (the note states all its dates are MM/DD/YYYY); admitted Apr 15 2018, discharged Apr 16 2018",
+   "handwritten": false,
+   "age_sex": "63, F",
+   "diagnoses": [
+    {
+     "name": "Carcinoma breast",
+     "status": "present"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Epirubicin",
+     "dose": "110 mg in 250 ml NS over 1 hour",
+     "date": "2018-04-15",
+     "cycle": "1",
+     "given": true
+    },
+    {
+     "name": "Cyclophosphamide (Endoxan)",
+     "dose": "750 mg in 500 ml 5% dextrose over 2 hours",
+     "date": "2018-04-15",
+     "cycle": "1",
+     "given": true
+    }
+   ],
+   "regimen": {
+    "protocol": "EC (epirubicin + cyclophosphamide)",
+    "cycle": "1",
+    "date": "2018-04-15"
+   },
+   "assessment": "Admitted for cycle 1 of epirubicin + cyclophosphamide; received chemotherapy on 15/4/18 with no immediate toxicity. Follow up in the breast cancer clinic with biochemistry and hemogram reports.",
+   "notes": "One-day admission, Medical Oncology. The printed footer (name, date of birth) is NOT redacted on the image."
+  },
+  {
+   "page": 2,
+   "doc_type": "ONCOLOGY_FLOWSHEET",
+   "doc_date": null,
+   "date_basis": "Multi-date flowsheet; columns 4/1/18, 9/4/18, 26/4/1? (2018 inferred)",
+   "handwritten": true,
+   "columns": [
+    "2018-01-04",
+    "2018-04-09",
+    "2018-04-26"
+   ],
+   "labs": [
+    {
+     "test": "Hemoglobin",
+     "unit": "g/dL",
+     "values": {
+      "2018-01-04": "14.2",
+      "2018-04-09": "11.8",
+      "2018-04-26": "12.5"
+     }
+    },
+    {
+     "test": "Platelet Count",
+     "values": {
+      "2018-01-04": "252 x10^3",
+      "2018-04-09": "229 x10^3",
+      "2018-04-26": "228 x10^3?"
+     }
+    },
+    {
+     "test": "White Blood Cell Count",
+     "unit": "/uL",
+     "values": {
+      "2018-01-04": "5160",
+      "2018-04-09": "4730",
+      "2018-04-26": "3570"
+     }
+    },
+    {
+     "test": "Absolute Neutrophil Count",
+     "unit": "/uL",
+     "values": {
+      "2018-01-04": "3200",
+      "2018-04-09": "1850",
+      "2018-04-26": "2450"
+     }
+    },
+    {
+     "test": "Blood Urea / Serum Creatinine",
+     "unit": "mg/dL",
+     "values": {
+      "2018-04-09": "24 / 0.6",
+      "2018-04-26": "23 / 0.6"
+     }
+    },
+    {
+     "test": "Serum Calcium / Phosphate",
+     "unit": "mg/dL",
+     "values": {
+      "2018-04-09": "8.6 / 4.9?",
+      "2018-04-26": "8.3 / 5.2?"
+     }
+    },
+    {
+     "test": "Serum Uric Acid",
+     "unit": "mg/dL",
+     "values": {
+      "2018-04-26": "3.7?"
+     }
+    },
+    {
+     "test": "Serum Sodium / Potassium",
+     "unit": "mEq/L",
+     "values": {
+      "2018-04-26": "140 / 3.9"
+     }
+    },
+    {
+     "test": "Total Bilirubin",
+     "unit": "mg/dL",
+     "values": {
+      "2018-04-09": "0.7",
+      "2018-04-26": "0.4?"
+     }
+    },
+    {
+     "test": "Total Protein / Albumin (/ Globulin)",
+     "unit": "g/dL",
+     "values": {
+      "2018-04-09": "7.5 / 4.4",
+      "2018-04-26": "6.5 / 3.5 / 3.0"
+     }
+    },
+    {
+     "test": "SGOT / SGPT",
+     "unit": "U/L",
+     "values": {
+      "2018-04-09": "21 / 18",
+      "2018-04-26": "16 / 20"
+     }
+    },
+    {
+     "test": "Alkaline Phosphatase",
+     "unit": "U/L",
+     "values": {
+      "2018-04-09": "187",
+      "2018-04-26": "203"
+     }
+    }
+   ],
+   "notes": "Values sit about one row below their labels; the chemistry mapping follows plausible ranges and is less certain than the blood counts. The third column's year is written ambiguously (looks like '17'); it follows 9/4/18, so 2018."
+  },
+  {
+   "page": 3,
+   "doc_type": "HISTOPATHOLOGY",
+   "doc_date": "2018-01-25",
+   "date_basis": "Reporting Date 25-01-2018 (registered 10-01-2018)",
+   "handwritten": false,
+   "age_sex": "63 Y, F",
+   "procedures": [
+    {
+     "name": "Excision of left chest wall nodule with five separately sent margins (six specimens)",
+     "date": "2018-01-10?"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Recurrent carcinoma breast",
+     "status": "present",
+     "evidence": "Impression: Recurrent carcinoma breast."
+    },
+    {
+     "name": "Invasive carcinoma, NST (no special type), left chest wall nodule; tumour 2.3 x 1.8 x 0.6 cm (nodule 2.5 x 2 x 1.5 cm with skin 2.5 x 2 cm)",
+     "status": "present"
+    },
+    {
+     "name": "Tumour at the medial, lateral, inferior, deep and superior margins",
+     "status": "negated",
+     "evidence": "specimens sent separately are free of tumor"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "Estrogen receptor (ER)",
+     "value": "positive",
+     "detail": "8/8 (Allred score)"
+    },
+    {
+     "marker": "Progesterone receptor (PR)",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "positive",
+     "detail": "3+"
+    },
+    {
+     "marker": "Ki-67",
+     "value": "12-15%"
+    }
+   ],
+   "notes": "Patient B is HER2 3+ (positive); patient A is HER2 negative (1+). Answers must not mix them."
+  },
+  {
+   "page": 4,
+   "doc_type": "ECHOCARDIOGRAPHY",
+   "doc_date": "2018-04-10",
+   "date_basis": "Date 10/4/18",
+   "handwritten": true,
+   "age_sex": "63 y, F",
+   "procedures": [
+    {
+     "name": "Echocardiography",
+     "date": "2018-04-10"
+    }
+   ],
+   "findings": "Circled options: mitral valve (AML and PML) normal; tricuspid valve morphology and Doppler normal; pulmonary valve morphology and Doppler normal; aortic valve morphology and Doppler normal.",
+   "diagnoses": [
+    {
+     "name": "Valvular abnormality",
+     "status": "negated",
+     "evidence": "all four valves marked normal"
+    }
+   ],
+   "notes": "Printed form with options circled. Continues on page 5 (chamber measurements, EF)."
+  },
+  {
+   "page": 5,
+   "doc_type": "ECHOCARDIOGRAPHY",
+   "doc_date": "2018-04-10",
+   "date_basis": "Continuation of the 10/4/18 echo report",
+   "handwritten": true,
+   "continues_from_page": 4,
+   "measurements": {
+    "aorta": "20",
+    "LA es": "28",
+    "LV es": "26",
+    "LV ed": "30",
+    "IVS ed": "11 mm",
+    "PW(LV) ed": "11 mm",
+    "EF": "55-60%"
+   },
+   "findings": "LV, LA, RA, RV normal; pericardium normal. Remarks: normal chambers, no clot, no regional wall motion abnormality, normal biventricular function, EF 55-60%.",
+   "assessment": "Final impression: normal study.",
+   "diagnoses": [
+    {
+     "name": "Intracardiac clot",
+     "status": "negated"
+    },
+    {
+     "name": "Regional wall motion abnormality",
+     "status": "negated"
+    },
+    {
+     "name": "Pericardial effusion",
+     "status": "negated"
+    }
+   ],
+   "notes": "The form prints an EF normal range of 62-80%; the report itself calls EF 55-60% normal biventricular function. Recorded as written."
+  },
+  {
+   "page": 6,
+   "doc_type": "NUCLEAR_BONE_SCAN",
+   "doc_date": "2018-01-31",
+   "date_basis": "Date: 31.01.2018",
+   "handwritten": false,
+   "age_sex": "60 Y, F (as printed)",
+   "procedures": [
+    {
+     "name": "99mTc-MDP whole body bone scan",
+     "date": "2018-01-31"
+    }
+   ],
+   "history": "Indication: c/o carcinoma left breast.",
+   "diagnoses": [
+    {
+     "name": "Skeletal metastasis",
+     "status": "negated",
+     "evidence": "No definite scan evidence of skeletal metastasis."
+    },
+    {
+     "name": "Mild linear uptake in shafts of both femora and left tibia, ?stress-related ?reactive",
+     "status": "uncertain"
+    }
+   ],
+   "notes": "The report notes bone scan has low sensitivity for purely lytic lesions. The automatic splitter labelled this page RADIOLOGY_PET_CT."
+  },
+  {
+   "page": 7,
+   "doc_type": "RADIOLOGY_CECT",
+   "doc_date": "2018-02-28",
+   "date_basis": "Date of Examination: 28-FEB-2018",
+   "handwritten": false,
+   "age_sex": "63 years 9 months, F",
+   "procedures": [
+    {
+     "name": "CECT of chest, abdomen and pelvis",
+     "date": "2018-02-28"
+    }
+   ],
+   "history": "Carcinoma left breast, post MRM; now complains of a small nodule over the scar site.",
+   "diagnoses": [
+    {
+     "name": "5 mm lung nodule along the oblique fissure, likely benign",
+     "status": "present"
+    },
+    {
+     "name": "8 mm subcentimetric left axillary lymph node",
+     "status": "present"
+    },
+    {
+     "name": "Mass in the operative bed",
+     "status": "negated"
+    },
+    {
+     "name": "Metastases",
+     "status": "negated",
+     "evidence": "no obvious mass lesion in operative bed and no metastases"
+    },
+    {
+     "name": "Pleural or pericardial effusion",
+     "status": "negated"
+    },
+    {
+     "name": "Mediastinal or retroperitoneal lymph node enlargement",
+     "status": "negated"
+    },
+    {
+     "name": "Hydronephrosis",
+     "status": "negated"
+    },
+    {
+     "name": "Ascites",
+     "status": "negated"
+    }
+   ],
+   "assessment": "Impression: post-op case of carcinoma breast with no obvious mass lesion in the operative bed and no metastases.",
+   "normal": [
+    "Both lungs (apart from the 5 mm nodule)",
+    "Mediastinum",
+    "Trachea, main bronchi",
+    "Liver",
+    "CBD, gall bladder",
+    "Pancreas",
+    "Spleen",
+    "Kidneys, ureters",
+    "Urinary bladder",
+    "Uterus, adnexa"
+   ]
+  },
+  {
+   "page": 8,
+   "doc_type": "HISTOPATHOLOGY",
+   "doc_date": "2014-06-10",
+   "date_basis": "Reporting Date 2014-06-10 (received 2014-05-28)",
+   "handwritten": false,
+   "age_sex": "60 years, F",
+   "procedures": [
+    {
+     "name": "Left mastectomy with axillary lymph node dissection",
+     "date": "2014-05-28?"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Invasive duct carcinoma NOS, grade II (Nottingham), left breast; tumour 2 x 1 x 1 cm, central quadrant",
+     "status": "present"
+    },
+    {
+     "name": "Fibrocystic change in the rest of the breast",
+     "status": "present"
+    },
+    {
+     "name": "Tumour in skin, nipple, areola",
+     "status": "negated"
+    },
+    {
+     "name": "Tumour at the deep margin (separate specimen)",
+     "status": "negated"
+    },
+    {
+     "name": "Axillary lymph node metastasis (0/9 nodes; reactive lymphoid hyperplasia)",
+     "status": "negated"
+    }
+   ],
+   "staging": [
+    {
+     "system": "pTNM",
+     "value": "pT1c N0 Mx",
+     "date": "2014-06-10",
+     "context": "within the limitation of metastatic work-up"
+    }
+   ],
+   "notes": "Tumour 0.8 cm from the deep resected margin and 1 cm from skin. Hormonal profile: refer to previous histopathology accession 14-4208. Page '1 of 2'. The automatic splitter left this report undated."
+  },
+  {
+   "page": 9,
+   "doc_type": "DISCHARGE_SUMMARY",
+   "doc_date": "2014-05-31",
+   "date_basis": "Admitted 19-May-2014, surgery 28-May-2014, discharged 31-May-2014",
+   "handwritten": false,
+   "age_sex": "60, F",
+   "diagnoses": [
+    {
+     "name": "Carcinoma left breast, recurrent after lumpectomy",
+     "status": "present"
+    },
+    {
+     "name": "Comorbid conditions",
+     "status": "negated",
+     "evidence": "Comorbid Conditions: None"
+    }
+   ],
+   "staging": [
+    {
+     "system": "TNM (clinical, recurrent)",
+     "value": "rT2N1M0",
+     "date": "2014-05"
+    }
+   ],
+   "history": "Post-lumpectomy recurrent lump in the left breast for 5 months. Preoperative treatment: lumpectomy 14/1/14 (private). ECOG 1. Local examination: scar at 12 o'clock of the left breast with induration; 3 x 3 cm lump in the left central quadrant.",
+   "procedures": [
+    {
+     "name": "Lumpectomy, left breast (private)",
+     "date": "2014-01-14"
+    },
+    {
+     "name": "Left modified radical mastectomy (MRM) with axillary clearance up to level II (pectoralis minor, LD pedicle, LTN preserved)",
+     "date": "2014-05-28"
+    }
+   ],
+   "findings": "Operative: scar at the superior aspect of the nipple-areola complex with a 4 x 4 cm palpable lump; skin, NAC and chest wall normal; subcentimetric lymph node at axilla level I. Postoperative course uneventful.",
+   "medications": [
+    {
+     "name": "Flexon (tablet)",
+     "dose": "twice daily for 5 days",
+     "role": "at discharge",
+     "date": "2014-05-31"
+    },
+    {
+     "name": "Rantac (ranitidine, tablet)",
+     "dose": "twice daily for 5 days",
+     "role": "at discharge",
+     "date": "2014-05-31"
+    }
+   ],
+   "notes": "Treatment plan: as per histopathology. Follow-up 06-Jun-2014. Surgical Oncology."
+  },
+  {
+   "page": 10,
+   "doc_type": "DISCHARGE_SUMMARY",
+   "doc_date": "2014-05-31",
+   "continues_from_page": 9,
+   "handwritten": false,
+   "procedures": [
+    {
+     "name": "Chest X-ray",
+     "result": "NAD (no abnormality detected)"
+    },
+    {
+     "name": "Mammogram",
+     "date": "2014-02-01",
+     "result": "right breast normal; left breast BIRADS 2, post-op changes"
+    },
+    {
+     "name": "Ultrasound abdomen",
+     "date": "2014-02-04",
+     "result": "normal study"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Invasive ductal carcinoma (tissue diagnosis 144208)",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "tissue diagnosis 144208"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "detail": "tissue diagnosis 144208"
+    },
+    {
+     "marker": "HER2",
+     "value": "positive",
+     "detail": "tissue diagnosis 144208"
+    }
+   ],
+   "notes": "Second page of the 2014 discharge summary. Histopathology of the mastectomy: awaited at discharge (reported 2014-06-10, page 8). Haematology, tumour markers, skeletal survey, bone scan, CT, MRI, endoscopy fields are blank."
+  },
+  {
+   "page": 11,
+   "doc_type": "SURGICAL_OPERATIVE_NOTE",
+   "doc_date": "2014-05-28",
+   "date_basis": "DOS 28-May-2014",
+   "handwritten": false,
+   "age_sex": "60, F",
+   "diagnoses": [
+    {
+     "name": "Carcinoma left breast",
+     "status": "present"
+    }
+   ],
+   "staging": [
+    {
+     "system": "TNM (clinical, recurrent)",
+     "value": "rT2N1M0",
+     "date": "2014-05-28"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Left modified radical mastectomy, axillary clearance up to level II",
+     "date": "2014-05-28"
+    }
+   ],
+   "findings": "Scar at the superior aspect of the NAC with a 4 x 4 cm palpable lump; skin, NAC, chest wall normal; subcentimetric lymph node at axilla level I.",
+   "notes": "Same content as page 9's operative section. Preoperative treatment: lumpectomy 14/1/14 (private). HPE report awaited; treatment as per histopathology."
+  },
+  {
+   "page": 12,
+   "doc_type": "ANESTHESIA_RECORD",
+   "doc_date": "2014-02-06",
+   "date_basis": "Date 6.2.14",
+   "handwritten": true,
+   "age_sex": "60, F",
+   "procedures": [
+    {
+     "name": "Proposed operation: left completion mastectomy",
+     "date": "2014-02-06",
+     "status": "proposed"
+    }
+   ],
+   "history": "Pre-anaesthetic check. Diagnosis: carcinoma left breast. Previous left lumpectomy under general anaesthesia about 1 month earlier, uneventful, at Almora. Cooking on a chulha (wood stove) for about 40 years. Allergy: not known.",
+   "vitals": {
+    "weight": "40 kg",
+    "pulse": "78/min",
+    "bp": "92/64 mmHg"
+   },
+   "diagnoses": [
+    {
+     "name": "Breathlessness, palpitation, chest pain",
+     "status": "negated"
+    },
+    {
+     "name": "Cough, hemoptysis",
+     "status": "negated"
+    },
+    {
+     "name": "Hypertension, CAD, asthma, TB",
+     "status": "negated"
+    },
+    {
+     "name": "Diabetes or thyroid disease",
+     "status": "negated"
+    },
+    {
+     "name": "Pallor, icterus, cyanosis, clubbing, oedema",
+     "status": "negated"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Current/past medication (anti-hypertensive, anti-diabetic, anti-thyroid, bronchodilators, steroids, chemotherapy, radiotherapy, other)",
+     "status": "none recorded (all marked negative)"
+    }
+   ],
+   "findings": "CVS S1 S2 normal, no murmur; respiratory: bilateral air entry equal; abdomen/CNS: no abnormality. Airway: mouth opening 3 fingers, loose lower incisor, broken and chipped teeth, poor dental hygiene, Mallampati III, neck movements adequate, thyromental distance 3 fingers; difficult airway not anticipated.",
+   "notes": "Continues on page 13."
+  },
+  {
+   "page": 13,
+   "doc_type": "ANESTHESIA_RECORD",
+   "doc_date": "2014-05-28",
+   "date_basis": "Undated intra-operative chart (08:15-10:15); its drugs match the 28/5/14 anaesthesia record on page 15",
+   "handwritten": true,
+   "findings": "SpO2 100% throughout; EtCO2 36-40; sevoflurane 0.6-0.8; induction fentanyl 100, rocuronium 30, propofol 100; IV 18G (right) with normal saline; urine output: not catheterised.",
+   "medications": [
+    {
+     "name": "Paracetamol IV (Perfalgan)",
+     "dose": "1 g",
+     "date": "2014-05-28",
+     "given": true
+    },
+    {
+     "name": "Diclofenac (Dynapar)",
+     "dose": "75 mg",
+     "date": "2014-05-28",
+     "given": true
+    },
+    {
+     "name": "Ondansetron (Emeset)",
+     "dose": "4 mg?",
+     "date": "2014-05-28",
+     "given": true
+    }
+   ],
+   "notes": "The automatic splitter grouped this chart with the 2014-02-06 pre-anaesthetic check."
+  },
+  {
+   "page": 14,
+   "doc_type": "ANESTHESIA_RECORD",
+   "doc_date": "2014-05-27",
+   "date_basis": "Page 2 of the pre-anaesthetic check form: investigations, with entries dated 20/5/14 and 27/5/14",
+   "handwritten": true,
+   "labs": [
+    {
+     "test": "Hemoglobin",
+     "value": "13.1",
+     "unit": "g/dL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "White Blood Cell Count",
+     "value": "4500",
+     "unit": "/uL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Platelet Count",
+     "value": "284000",
+     "unit": "/uL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Blood sugar",
+     "value": "92.7",
+     "unit": "mg/dL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Blood Urea / Serum Creatinine",
+     "value": "33 / 0.7",
+     "unit": "mg/dL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Serum Sodium / Potassium",
+     "value": "141 / 4.4",
+     "unit": "mEq/L",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Total Protein / Albumin / Globulin",
+     "value": "7.4 / 4.1 / 3.3",
+     "unit": "g/dL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Total Bilirubin",
+     "value": "1.0",
+     "unit": "mg/dL",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "SGOT / SGPT",
+     "value": "36 / 32",
+     "unit": "U/L",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Alkaline Phosphatase",
+     "value": "142",
+     "unit": "U/L",
+     "date": "2014-02-06?"
+    },
+    {
+     "test": "Hemoglobin",
+     "value": "11.1",
+     "unit": "g/dL",
+     "date": "2014-05-20"
+    },
+    {
+     "test": "Platelet Count",
+     "value": "143 x10^3",
+     "date": "2014-05-20"
+    },
+    {
+     "test": "Total Leucocyte Count",
+     "value": "4300",
+     "unit": "/uL",
+     "date": "2014-05-20"
+    },
+    {
+     "test": "Blood Urea",
+     "value": "31",
+     "unit": "mg/dL",
+     "date": "2014-05-20"
+    },
+    {
+     "test": "Serum Creatinine",
+     "value": "0.7",
+     "unit": "mg/dL",
+     "date": "2014-05-20"
+    },
+    {
+     "test": "Total Protein / Albumin / Globulin",
+     "value": "7.0 / 4.0 / 3.0",
+     "unit": "g/dL",
+     "date": "2014-05-20"
+    },
+    {
+     "test": "Random Blood Sugar",
+     "value": "113",
+     "unit": "mg/dL",
+     "date": "2014-05-27"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Chest X-ray",
+     "result": "NAD; s/o emphysematous changes"
+    },
+    {
+     "name": "ECG",
+     "result": "within normal limits"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Emphysematous changes on chest X-ray",
+     "status": "uncertain",
+     "evidence": "s/o (suggestive of) emphysematous changes"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Ranitidine (Rantac)",
+     "dose": "150 mg at bedtime and 6 am",
+     "role": "pre-operative"
+    },
+    {
+     "name": "Alprazolam (Alprax)",
+     "dose": "0.25 mg at bedtime and 6 am",
+     "role": "pre-operative"
+    }
+   ],
+   "notes": "'Date for surgery can be given' ticked. PAC review 27/5/14: no fresh complaints, chest and CVS normal, pulse 80/min; advised blood sugar and serum electrolytes on the morning of surgery, nil by mouth from midnight. The undated table values are taken as the original 6.2.14 check (assumption). The automatic splitter labelled this page RADIOLOGY_MRI."
+  },
+  {
+   "page": 15,
+   "doc_type": "ANESTHESIA_RECORD",
+   "doc_date": "2014-05-28",
+   "date_basis": "Date 28/5/14",
+   "handwritten": true,
+   "age_sex": "60, F",
+   "procedures": [
+    {
+     "name": "Left MRM under general anaesthesia (i-gel no. 3 supraglottic airway)",
+     "date": "2014-05-28"
+    }
+   ],
+   "medications": [
+    {
+     "name": "Amoxicillin-clavulanate (Augmentin)",
+     "dose": "1.2 g IV",
+     "role": "antibiotic",
+     "date": "2014-05-28",
+     "given": true
+    },
+    {
+     "name": "Diclofenac (Dynapar)",
+     "dose": "75 mg",
+     "date": "2014-05-28",
+     "given": true
+    },
+    {
+     "name": "Ondansetron (Emeset)",
+     "dose": "4 mg?",
+     "date": "2014-05-28",
+     "given": true
+    },
+    {
+     "name": "Paracetamol IV (Perfalgan)",
+     "dose": "1 g",
+     "date": "2014-05-28",
+     "given": true
+    },
+    {
+     "name": "Neostigmine 2.5 mg + glycopyrrolate 0.4 mg (reversal)",
+     "date": "2014-05-28",
+     "given": true
+    }
+   ],
+   "findings": "Induction O2 + fentanyl 100 + propofol 100 + rocuronium 30; maintenance O2 + air + sevoflurane; one attempt; tidal volume 325 ml, rate 12/min. Before shifting: pulse 80/min, BP 124/80, respiration 16/min, SpO2 100%. Uneventful. Blood loss minimal, no blood or colloid, crystalloids 600 ml, not catheterised.",
+   "diagnoses": [
+    {
+     "name": "Anaesthetic complications",
+     "status": "negated",
+     "evidence": "Events/complications: uneventful"
+    }
+   ]
+  },
+  {
+   "page": 16,
+   "doc_type": "ANESTHESIA_RECORD",
+   "doc_date": "2014-05-28",
+   "date_basis": "Date 28/5/14",
+   "handwritten": true,
+   "continues_from_page": 15,
+   "procedures": [
+    {
+     "name": "Left MRM (anaesthesia summary)",
+     "date": "2014-05-28"
+    }
+   ],
+   "vitals": {
+    "weight": "40 kg",
+    "pulse": "78/min",
+    "bp": "120/86 mmHg"
+   },
+   "findings": "PAC: ASA I. Induction IV propofol; maintenance balanced (O2 + air + sevoflurane); laryngeal mask (i-gel no. 3). Blood loss minimal; blood, colloids nil; crystalloids 600 ml; uneventful; shifted to the recovery room."
+  },
+  {
+   "page": 17,
+   "doc_type": "ANESTHESIA_RECORD",
+   "doc_date": "2014-05-28",
+   "date_basis": "28/5/14 @ 12:00 pm",
+   "handwritten": true,
+   "findings": "Post-operative: patient conscious and oriented; pulse 73; BP 100/70; SpO2 98% on room air; pain score (VAS) below 3. Shift to ward.",
+   "medications": [
+    {
+     "name": "Paracetamol IV (Perfalgan)",
+     "dose": "1 g IV three times daily",
+     "date": "2014-05-28",
+     "status": "advised"
+    },
+    {
+     "name": "Diclofenac (Dynapar)",
+     "dose": "75 mg IV twice daily",
+     "date": "2014-05-28",
+     "status": "advised"
+    }
+   ]
+  },
+  {
+   "page": 18,
+   "doc_type": "RADIOLOGY_ULTRASOUND",
+   "doc_date": "2014-02-04",
+   "date_basis": "Date: 04/02/2014",
+   "handwritten": false,
+   "age_sex": "60, F",
+   "procedures": [
+    {
+     "name": "Ultrasound of abdomen and pelvis",
+     "date": "2014-02-04"
+    }
+   ],
+   "history": "Carcinoma left breast.",
+   "diagnoses": [
+    {
+     "name": "Focal liver lesion",
+     "status": "negated"
+    },
+    {
+     "name": "Hydronephrosis",
+     "status": "negated"
+    },
+    {
+     "name": "Retroperitoneal lymph node enlargement",
+     "status": "negated"
+    },
+    {
+     "name": "Ascites or pleural effusion",
+     "status": "negated"
+    }
+   ],
+   "assessment": "Impression: normal scan.",
+   "normal": [
+    "Liver",
+    "Bile ducts",
+    "Gall bladder",
+    "Pancreas",
+    "Spleen",
+    "Kidneys, ureters",
+    "Urinary bladder",
+    "Uterus, adnexa"
+   ],
+   "notes": "The automatic splitter labelled this page ONCOLOGY_FLOWSHEET."
+  },
+  {
+   "page": 19,
+   "doc_type": "HISTOPATHOLOGY",
+   "doc_date": "2014-01-14",
+   "date_basis": "Drawn 08/01/2014, received 10/01/2014, reported 14/01/2014",
+   "handwritten": false,
+   "age_sex": "42 years, F (as printed; other records give 60)",
+   "procedures": [
+    {
+     "name": "Breast lump biopsy / excision (specimen in multiple pieces, 5 x 4 x 2 cm aggregate)",
+     "date": "2014-01-08"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Invasive ductal carcinoma, NOS, breast; Nottingham score 8 (tubules 3, pleomorphism 2, mitoses 3), grade 3",
+     "status": "present"
+    },
+    {
+     "name": "Lymphovascular emboli",
+     "status": "negated",
+     "evidence": "Lymphovascular emboli not seen."
+    }
+   ],
+   "notes": "Outside laboratory (Gurgaon reference lab, referred from Almora). Margin status not assessable: specimen received in multiple parts. The 2014-06 mastectomy pathology (page 8) reports grade II; recorded as written in each."
+  },
+  {
+   "page": 20,
+   "doc_type": "OPD_NOTE",
+   "doc_date": "2014-01-30",
+   "date_basis": "OPD ticket date 30/1/2014",
+   "handwritten": true,
+   "age_sex": "60, F",
+   "history": "Known case of ductal carcinoma, left breast. Lumpectomy done 14/01/2014.",
+   "diagnoses": [
+    {
+     "name": "Palpable lump at the excision site",
+     "status": "present"
+    },
+    {
+     "name": "Chest wall involvement",
+     "status": "negated"
+    },
+    {
+     "name": "Palpable axillary lymph node",
+     "status": "negated"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Lumpectomy, left breast",
+     "date": "2014-01-14"
+    }
+   ],
+   "notes": "Surgery OPD at a Delhi government hospital; referred to the Department of Oncology, AIIMS."
+  },
+  {
+   "page": 21,
+   "doc_type": "HISTOPATHOLOGY",
+   "doc_date": "2014-02-13",
+   "date_basis": "Reporting Date 2014-02-13 (received 2014-02-04)",
+   "handwritten": false,
+   "age_sex": "60 years, F",
+   "procedures": [
+    {
+     "name": "Slide and block review of the excision biopsy of the left breast lump",
+     "date": "2014-02-04"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Infiltrating duct carcinoma NOS, grade 2 (Nottingham score 7), left breast",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "Estrogen receptor (ER)",
+     "value": "positive",
+     "detail": "3, 90% = 8/8 Allred",
+     "date": "2014-02-13"
+    },
+    {
+     "marker": "Progesterone receptor (PR)",
+     "value": "positive",
+     "detail": "3, 90% = 8/8 Allred",
+     "date": "2014-02-13"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "positive",
+     "detail": "3+",
+     "date": "2014-02-13"
+    }
+   ],
+   "notes": "This is the hormonal profile the 2014-06 mastectomy report refers to (accession 14-4208). The outside lab graded the same lump grade 3 (page 19). The automatic splitter left this report undated."
+  },
+  {
+   "page": 22,
+   "doc_type": "RADIOLOGY_MAMMOGRAM",
+   "doc_date": "2014-02-01",
+   "date_basis": "Date: 01/02/2014",
+   "handwritten": false,
+   "age_sex": "60, F",
+   "procedures": [
+    {
+     "name": "Bilateral mammogram",
+     "date": "2014-02-01"
+    }
+   ],
+   "history": "Carcinoma left breast; history of lumpectomy (private).",
+   "diagnoses": [
+    {
+     "name": "Left breast: retracted nipple with architectural distortion in the deep central quadrant (post-op change), no mass",
+     "status": "present"
+    },
+    {
+     "name": "Small benign intramammary node, infero-medial quadrant of left breast",
+     "status": "present"
+    },
+    {
+     "name": "Right breast mass or abnormal calcification",
+     "status": "negated"
+    },
+    {
+     "name": "Suspicious axillary lymph nodes (either side)",
+     "status": "negated"
+    }
+   ],
+   "assessment": "Right breast normal, BIRADS 1. Left breast post-op change, BIRADS 2 (benign).",
+   "staging": [
+    {
+     "system": "BIRADS",
+     "value": "1",
+     "context": "right breast",
+     "date": "2014-02-01"
+    },
+    {
+     "system": "BIRADS",
+     "value": "2",
+     "context": "left breast",
+     "date": "2014-02-01"
+    }
+   ]
+  },
+  {
+   "page": 23,
+   "doc_type": "CASE_FILE_COVER",
+   "doc_date": null,
+   "handwritten": false,
+   "notes": "Cover of the Medical Oncology case file. No clinical facts. The automatic splitter merged pages 23-40 into one 'flowsheet' dated 2014-05-28."
+  },
+  {
+   "page": 24,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2014-01-30",
+   "date_basis": "Dated 30/1/14",
+   "handwritten": true,
+   "history": "Seen by the surgical oncology senior resident. Lump in the left breast for 6 months, about 5 x 5 cm; operated for excision of the lump 15 days back. Ultrasound 8/1/14 (private): left breast 4.6 x 2.7 cm hypoechoic lump. Histopathology (private) 14/1/14: IDC NOS grade 3.",
+   "examination": "ECOG 0, no comorbidities. One scar at 12 o'clock of the left breast just above the nipple-areola complex, with seropurulent discharge; surrounding skin indurated with peau d'orange (written 'c PDO'). Left axilla: one mobile 1 x 1 cm lymph node.",
+   "diagnoses": [
+    {
+     "name": "Carcinoma left breast",
+     "status": "present"
+    },
+    {
+     "name": "Left axillary lymph node, mobile, 1 x 1 cm",
+     "status": "present"
+    }
+   ],
+   "staging": [
+    {
+     "system": "TNM (clinical)",
+     "value": "T2N1M0",
+     "date": "2014-01-30"
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "Slide review"
+    },
+    {
+     "name": "Routine investigations"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Completion mastectomy (left MRM), planned after discussion with the consultant",
+     "status": "planned",
+     "date": "2014-01-30"
+    }
+   ]
+  },
+  {
+   "page": 25,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2014-02-06",
+   "date_basis": "Dated 6/2/14",
+   "handwritten": true,
+   "procedures": [
+    {
+     "name": "Bilateral mammography",
+     "result": "right breast normal study; left breast BIRADS 2, post-op changes"
+    },
+    {
+     "name": "Completion mastectomy",
+     "status": "planned"
+    }
+   ],
+   "notes": "Discussed with the consultant: pre-anaesthetic check; completion mastectomy; admission date to be given after the histopathology slide review is available. Referred for PAC."
+  },
+  {
+   "page": 26,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2014-05-19",
+   "date_basis": "Dated 19/5/14 (reviewed in ward)",
+   "handwritten": true,
+   "age_sex": "60 y, F",
+   "history": "Postmenopausal, multiparous (P5L5). No comorbidities; no family history of malignancy. Left breast lump for 1 year; evaluated outside, diagnosed carcinoma breast; lumpectomy on 14/1/14 (private). Histopathology (private, SRL): IDC, margins unknown. No adjuvant treatment received.",
+   "examination": "No neck nodes. Left breast: 3 x 2 cm lump in the central quadrant, previous operation scar, skin tethering present, no axillary lymph nodes. Right breast and axilla: no abnormality. Abdomen: no abnormality.",
+   "diagnoses": [
+    {
+     "name": "Carcinoma left breast, recurrent lump after lumpectomy",
+     "status": "present"
+    },
+    {
+     "name": "Axillary lymph nodes on examination",
+     "status": "negated"
+    },
+    {
+     "name": "Comorbidities",
+     "status": "negated"
+    },
+    {
+     "name": "Family history of malignancy",
+     "status": "negated"
+    }
+   ],
+   "staging": [
+    {
+     "system": "TNM (clinical)",
+     "value": "T2N0M0",
+     "date": "2014-05-19",
+     "context": "written '?cT2N0M0'"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "slide review 144208, 4/2/14"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "detail": "slide review 144208, 4/2/14"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "3+ (positive)",
+     "detail": "slide review 144208, 4/2/14"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Chest X-ray",
+     "result": "NAD"
+    },
+    {
+     "name": "Bilateral mammogram",
+     "date": "2014-02-01",
+     "result": "right normal; left BIRADS II"
+    },
+    {
+     "name": "Ultrasound abdomen",
+     "date": "2014-02-04",
+     "result": "normal"
+    }
+   ],
+   "notes": "Stage differs across 2014 documents: clinical T2N1M0 on 30/1/14 (page 24), T2N0M0 here, rT2N1M0 on the discharge summary (page 9), pathological pT1c N0 Mx (page 8)."
+  },
+  {
+   "page": 27,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2014-05-19",
+   "date_basis": "Continuation of 19/5/14; entries 28/5/14 and 24/6/14",
+   "handwritten": true,
+   "continues_from_page": 26,
+   "diagnoses": [
+    {
+     "name": "Carcinoma left breast (T2N0M0), post lumpectomy (outside) with unknown margins",
+     "status": "present"
+    },
+    {
+     "name": "Invasive duct carcinoma NOS grade II, tumour 2 x 1 x 1 cm, margins free, 0/9 lymph nodes (HPR 1417588)",
+     "status": "present",
+     "date": "2014-06-24"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Left MRM; pectoralis minor, LD pedicle, LTN preserved; axillary clearance up to level II",
+     "date": "2014-05-28",
+     "result": "scar at the superior aspect of the NAC with about 4 x 4 cm palpable lump; NAC, chest wall, skin normal; subcentimetric axillary level I node"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "date": "2014-06-24"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "date": "2014-06-24"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "positive",
+     "date": "2014-06-24"
+    }
+   ],
+   "notes": "Plan left MRM, PAC cleared (19/5/14). 24/6/14: wound healthy, flap well stuck; advised referral to the breast cancer clinic (Mon/Fri 2 pm) for an opinion on adjuvant chemotherapy and hormonal therapy."
+  },
+  {
+   "page": 28,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-01-04",
+   "date_basis": "Dated 4/1/18",
+   "handwritten": true,
+   "history": "Known case of carcinoma left breast [cT2N0M0] (post lumpectomy with unknown margins), ER positive, PR positive, HER2/neu 3+ -> left MRM at IRCH on 28/5/14 -> HPR 1417588: tumour 2 x 1 x 1 cm, IDC grade 2, deep margin free, 0/9 nodes, pT1c N0 Mx -> referred to the breast cancer clinic for adjuvant chemotherapy and hormonal therapy on 24/6/14 -> patient defaulted for 3.5 years -> now presents with a nodular swelling over the left chest wall at the scar site.",
+   "diagnoses": [
+    {
+     "name": "Nodule on the left chest wall at the mastectomy scar, 1.5 x 1 cm, hard, mobile; overlying skin ?involved",
+     "status": "present",
+     "date": "2018-01-04"
+    }
+   ],
+   "staging": [
+    {
+     "system": "pTNM",
+     "value": "pT1c N0 Mx",
+     "date": "2014-06"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive"
+    },
+    {
+     "marker": "PR",
+     "value": "positive"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "3+ (positive)"
+    }
+   ],
+   "notes": "Adjuvant therapy after the 2014 surgery was advised but not received: the patient defaulted for 3.5 years."
+  },
+  {
+   "page": 29,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-01-04",
+   "date_basis": "Continuation of 4/1/18; a later entry headed '5/4/18? Pt. defaulted' (day/month partly unclear) summarises results",
+   "handwritten": true,
+   "continues_from_page": 28,
+   "suggested_tests": [
+    {
+     "name": "Core needle biopsy of the nodule"
+    },
+    {
+     "name": "Routine investigations"
+    },
+    {
+     "name": "Metastatic work-up"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "Excision of the left chest wall nodule under local anaesthesia",
+     "date": "2018-01-15"
+    },
+    {
+     "name": "Bone scan (MDP)",
+     "date": "2018-01-31",
+     "result": "no definite evidence of skeletal metastases"
+    },
+    {
+     "name": "CT (IRCH)",
+     "date": "2018-02-28",
+     "result": "lung: 5 mm nodule along the oblique fissure, likely benign; left breast: no obvious mass lesion; impression: no evidence of metastasis"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Metastasis (on CT and bone scan)",
+     "status": "negated"
+    }
+   ],
+   "notes": "Patient defaulted again before the later entry. The excision date (15/1/18) is later than the pathology registration date printed on page 3 (10-01-2018); recorded as written."
+  },
+  {
+   "page": 30,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-05",
+   "date_basis": "Entry dated 05/04/18; the first part reports HPR of 25/1/18",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Local recurrence of carcinoma left breast (chest wall nodule), invasive carcinoma NST, tumour 2.3-2.5 x 1.8 x 0.6 cm, margins free (HPR 181578, 25/1/18)",
+     "status": "present"
+    },
+    {
+     "name": "Left axillary node 8 mm (clinically negative axilla)",
+     "status": "uncertain"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "date": "2018-01-25"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "date": "2018-01-25"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "3+ (positive)",
+     "date": "2018-01-25"
+    }
+   ],
+   "staging": [
+    {
+     "system": "pTNM (2014)",
+     "value": "pT1c N0 Mx"
+    }
+   ],
+   "history": "Carcinoma left breast, post MRM, pT1c N0 Mx -> defaulted (no adjuvant chemotherapy or hormonal therapy) -> now local recurrence. Bone scan 31/1/18: no evidence of skeletal metastases.",
+   "notes": "Referred to medical oncology for an opinion on adjuvant chemotherapy and hormonal therapy; kept on surgical oncology follow-up for the 8 mm axillary node."
+  },
+  {
+   "page": 31,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-05",
+   "date_basis": "Continuation of 05/04/18",
+   "handwritten": true,
+   "continues_from_page": 30,
+   "procedures": [
+    {
+     "name": "CECT chest, abdomen, pelvis",
+     "date": "2018-02-28",
+     "result": "about 5 mm nodule along the oblique fissure, benign; left breast not seen (post-op); 8 mm left axillary lymph node; abdomen and pelvis normal"
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Recurrent carcinoma left breast, post excision of the recurrent nodule (ER+/PR+/HER2+)",
+     "status": "present"
+    }
+   ],
+   "assessment": "New performance status 1.",
+   "suggested_tests": [
+    {
+     "name": "2D echo"
+    },
+    {
+     "name": "Radiotherapy opinion"
+    },
+    {
+     "name": "CBC and biochemistry"
+    }
+   ],
+   "notes": "Follow-up 13/04/18."
+  },
+  {
+   "page": 32,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-13",
+   "date_basis": "Dated 13/04/18 (written '13/04/18'), on a printed 'Surgery performed after presentation at Dr. B.R.A. IRCH' sheet",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Invasive carcinoma NST, left chest wall nodule (excisional biopsy 181578), margins free",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "3+ (positive)"
+    },
+    {
+     "marker": "Ki-67",
+     "value": "12-15%"
+    }
+   ],
+   "procedures": [
+    {
+     "name": "2D echo",
+     "result": "normal"
+    }
+   ],
+   "vitals": {
+    "height": "145 cm",
+    "weight": "39 kg",
+    "bsa": "1.26? m2"
+   },
+   "regimen": {
+    "protocol": "Plan: 4 cycles EC -> 4 cycles taxane +/- trastuzumab, then radiotherapy",
+    "cycle": "1 (EC) planned"
+   },
+   "medications": [
+    {
+     "name": "Epirubicin",
+     "dose": "90 mg/m2, about 110 mg",
+     "status": "planned (cycle 1 EC)"
+    },
+    {
+     "name": "Cyclophosphamide (Endoxan)",
+     "dose": "600 mg/m2, about 750 mg",
+     "status": "planned (cycle 1 EC)"
+    },
+    {
+     "name": "Trastuzumab",
+     "status": "not affordable",
+     "evidence": "Not affordable for trastuzumab"
+    }
+   ],
+   "notes": "BSA written as '1.26' (figure partly unclear). Cycle 1 EC was given on 2018-04-15 (page 1)."
+  },
+  {
+   "page": 33,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-05",
+   "date_basis": "Entry dated ?/5/18 (day unclear, 4 or 9)",
+   "handwritten": true,
+   "medications": [
+    {
+     "name": "EC chemotherapy",
+     "status": "post 2 cycles: cycle 1 on 2018-04-15, cycle 2 on 2018-05-01; cycle 3 planned (written '15/5/18?')",
+     "given": true
+    }
+   ],
+   "diagnoses": [
+    {
+     "name": "Chemotherapy toxicity",
+     "status": "negated",
+     "evidence": "No toxicities so far"
+    }
+   ],
+   "suggested_tests": [
+    {
+     "name": "CBC at follow-up",
+     "date": "2018-05-28"
+    }
+   ],
+   "notes": "Follow-up on 28/05/2018 with CBC."
+  },
+  {
+   "page": 34,
+   "doc_type": "CASE_FILE_COVER",
+   "doc_date": null,
+   "handwritten": false,
+   "notes": "Cover of the Radiotherapy section of the case file. No clinical facts."
+  },
+  {
+   "page": 35,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-17",
+   "date_basis": "Radiotherapy registration date (DOR) 17/4/18",
+   "handwritten": true,
+   "age_sex": "63, F",
+   "history": "Radiotherapy intake summary. No medical or surgical comorbidities. Lump in the left breast 2014 -> lumpectomy (private, 14/1/2014); post-op histopathology (private, 14/1/14): invasive ductal carcinoma, lymphovascular emboli negative. AIIMS review 13/2/14 (144208): infiltrating ductal carcinoma NOS, grade 2, score 7; ER 8/8, PR 8/8, HER2/neu 3+. Mammogram 1/2/14 (AIIMS): left breast BIRADS 2 post-op change with a small benign intramammary node in the infero-medial quadrant; right breast BIRADS 1. USG abdomen 4/2/14: normal. Completion mastectomy (surgical oncology, AIIMS) 28/5/14: scar on the superior aspect of the NAC with about 4 x 4 cm palpable lump; NAC, chest wall, skin normal; subcentimetric axillary level I node. Post-op histopathology 1417588: tumour 2 x 1 x 1 cm, invasive ductal carcinoma, 0.8 cm from the deep resected margin, 1 cm from overlying skin, lymph nodes 0/9, pT1c N0 M0.",
+   "staging": [
+    {
+     "system": "pTNM",
+     "value": "pT1c N0 M0",
+     "date": "2014-06",
+     "context": "as written in the radiotherapy summary (page 8 writes Mx)"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "3+ (positive)"
+    }
+   ],
+   "notes": "The handwritten name and hospital numbers at the top of this page are NOT redacted on the image (QUALITY_PLAN 7.3). Menopausal status is written 'perimenopausal' here and 'postmenopausal' on page 26."
+  },
+  {
+   "page": 36,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-17",
+   "date_basis": "Continuation of the radiotherapy intake summary",
+   "handwritten": true,
+   "continues_from_page": 35,
+   "history": "No adjuvant treatment received -> defaulted for 3.5 years -> presented with a nodular swelling over the left chest wall at the scar site. CECT chest/abdomen/pelvis 28/2/18 (AIIMS): 5 mm nodule along the oblique fissure, likely benign; left breast not seen, post-op bed without obvious mass; 8 mm subcentimetric axillary node; otherwise normal. Bone scan 31/1/18: no evidence of skeletal metastases. Underwent excision of the left chest wall nodule (surgical oncology, 15/1/18). Post-op histopathology 25/1/18 (181578): tumour 2.3 x 1.8 x 0.6 cm, invasive carcinoma NST, ER 8/8, PR 8/8, HER2/neu 3+, Ki-67 12-15%, all margins free of tumour. Planned for adjuvant chemotherapy 4 EC -> 4 T +/- H; trastuzumab not affordable. 1st EC on 15/4/18.",
+   "diagnoses": [
+    {
+     "name": "Local recurrence on the left chest wall (excised, margins free)",
+     "status": "present"
+    },
+    {
+     "name": "Skeletal metastases",
+     "status": "negated"
+    },
+    {
+     "name": "Distant metastases on CT",
+     "status": "negated"
+    }
+   ],
+   "medications": [
+    {
+     "name": "EC chemotherapy",
+     "status": "cycle 1 on 2018-04-15",
+     "given": true
+    },
+    {
+     "name": "Trastuzumab",
+     "status": "not affordable"
+    }
+   ],
+   "notes": "Examination line partly unclear (performance status and 'S/E: NAD')."
+  },
+  {
+   "page": 37,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-17",
+   "date_basis": "Faint carbon copy of page 35 (radiotherapy intake, DOR 17/4/18)",
+   "handwritten": true,
+   "duplicate_of_page": 35,
+   "notes": "Duplicate (faint copy) of page 35; no new facts. Identifiers at the top are not redacted on the image."
+  },
+  {
+   "page": 38,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-17",
+   "date_basis": "Clearer copy of page 36",
+   "handwritten": true,
+   "duplicate_of_page": 36,
+   "assessment": "On examination: ECOG performance status 1; systemic examination: no abnormality detected.",
+   "notes": "Same content as page 36 (no adjuvant treatment, defaulted 3.5 years, chest wall recurrence excised 15/1/18, HP 181578 ER 8/8 PR 8/8 HER2 3+ Ki-67 12-15%, margins free, planned 4 EC -> 4 T +/- H, trastuzumab not affordable, 1st EC 15/4/18)."
+  },
+  {
+   "page": 39,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-17",
+   "date_basis": "Continuation of the radiotherapy intake (pages 35-36)",
+   "handwritten": true,
+   "diagnoses": [
+    {
+     "name": "Recurrent carcinoma left breast (2014, post MRM), post excision of the chest wall recurrence",
+     "status": "present"
+    }
+   ],
+   "biomarkers": [
+    {
+     "marker": "ER",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "PR",
+     "value": "positive",
+     "detail": "8/8"
+    },
+    {
+     "marker": "HER2/neu",
+     "value": "3+ (positive)"
+    }
+   ],
+   "regimen": {
+    "protocol": "Plan: continue chemotherapy (medical oncology) 4 cycles EC -> 4 cycles docetaxel, followed by local radiotherapy to the left chest wall with electrons 50 Gy / 25 fractions / 5 weeks, followed by hormonal therapy"
+   },
+   "procedures": [
+    {
+     "name": "Radiotherapy to the left chest wall with electrons, 50 Gy in 25 fractions over 5 weeks",
+     "status": "planned"
+    }
+   ],
+   "medications": [
+    {
+     "name": "EC chemotherapy (4 cycles)",
+     "status": "continue"
+    },
+    {
+     "name": "Docetaxel (4 cycles)",
+     "status": "planned after EC"
+    },
+    {
+     "name": "Hormonal therapy",
+     "status": "planned after radiotherapy"
+    }
+   ],
+   "notes": "Local examination diagram shows the left mastectomy scar. The taxane is written 'D' (docetaxel) here; page 32 wrote 'T +/- H'."
+  },
+  {
+   "page": 40,
+   "doc_type": "CLINICAL_NOTES",
+   "doc_date": "2018-04-17",
+   "date_basis": "Faint carbon copy of page 39",
+   "handwritten": true,
+   "duplicate_of_page": 39,
+   "notes": "Faint copy of page 39 with the plan left blank; no new facts. The latest dated event for patient B is the EC cycle 2 on 2018-05-01 and the 2018-05-28 follow-up plan (page 33)."
+  }
+ ]
+}
