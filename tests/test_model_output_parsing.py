@@ -10,7 +10,7 @@ produced a graph containing no clinical facts.
 
 import pytest
 
-from llm_client import (
+from core.llm_client import (
     parse_json_list,
     parse_json_object,
     strip_model_preamble,

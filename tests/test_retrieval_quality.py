@@ -7,14 +7,14 @@ per-patient prompt budgeting, and unfabricated structured facts.
 from unittest.mock import MagicMock
 import pytest
 
-from normalize import resolve_lab_test_name
+from pipeline.normalize import resolve_lab_test_name
 from graph_backend.retrieve import (
     assert_read_only_patient_scoped,
     classify_intent,
     classify_intents,
     get_improvement_trend,
 )
-from orchestrate import build_facts_block, extract_and_filter_citations
+from services.orchestrate import build_facts_block, extract_and_filter_citations
 from pageindex_backend.retrieve import resolve_structured_query
 
 

@@ -71,7 +71,7 @@ def load_normalization_dictionaries(
         return _MEDICAL_TERMS, _HINDI_TERMS
 
     if dict_dir is None:
-        dict_dir = Path(__file__).parent / "data" / "normalization"
+        dict_dir = Path(__file__).parent.parent / "data" / "normalization"
     else:
         dict_dir = Path(dict_dir)
 
@@ -128,7 +128,7 @@ def load_lab_reference_ranges(
         return _LAB_REFERENCE_RANGES
 
     if dict_dir is None:
-        dict_dir = Path(__file__).parent / "data" / "normalization"
+        dict_dir = Path(__file__).parent.parent / "data" / "normalization"
     else:
         dict_dir = Path(dict_dir)
 
@@ -801,7 +801,7 @@ def llm_normalize(
     to return a JSON object or null if none apply.
     """
     try:
-        from llm_client import chat
+        from core.llm_client import chat
     except ImportError:
         return None
 
@@ -821,7 +821,7 @@ def llm_normalize(
         response = chat([{"role": "user", "content": prompt}], task="build")
         if not response or response.strip() == "null":
             return None
-        from llm_client import parse_json_object
+        from core.llm_client import parse_json_object
         data = parse_json_object(response)
         if isinstance(data, dict) and "canonical" in data and "type" in data:
             return NormalizedEntity(
@@ -843,7 +843,7 @@ def normalize_date(raw: str) -> Optional[str]:
     Normalize raw date string to ISO format YYYY-MM-DD (SRS §5.4.4).
     Reuses date extractor from split_reports.py.
     """
-    from split_reports import extract_report_date
+    from pipeline.split_reports import extract_report_date
     return extract_report_date(raw)
 
 

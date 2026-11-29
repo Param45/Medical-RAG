@@ -6,9 +6,7 @@ import os
 from unittest.mock import MagicMock, patch
 import pytest
 
-import device_utils
-
-
+from core import device_utils
 def test_device_info_structure():
     """Verify get_device_info returns expected keys and types."""
     info = device_utils.get_device_info()
@@ -45,9 +43,9 @@ def test_local_llm_n_gpu_layers_explicit_override(monkeypatch):
     assert device_utils.get_llama_gpu_layers() == 16
 
 
-@patch("device_utils.check_torch_gpu")
-@patch("device_utils.check_llama_gpu")
-@patch("device_utils.check_nvidia_smi")
+@patch("core.device_utils.check_torch_gpu")
+@patch("core.device_utils.check_llama_gpu")
+@patch("core.device_utils.check_nvidia_smi")
 def test_torch_gpu_detection(mock_smi, mock_llama, mock_torch, monkeypatch):
     """Verify PyTorch CUDA detection triggers GPU mode."""
     monkeypatch.delenv("FORCE_CPU", raising=False)
@@ -66,9 +64,9 @@ def test_torch_gpu_detection(mock_smi, mock_llama, mock_torch, monkeypatch):
     assert "RTX 4090" in info["device_name"]
 
 
-@patch("device_utils.check_torch_gpu")
-@patch("device_utils.check_llama_gpu")
-@patch("device_utils.check_nvidia_smi")
+@patch("core.device_utils.check_torch_gpu")
+@patch("core.device_utils.check_llama_gpu")
+@patch("core.device_utils.check_nvidia_smi")
 def test_no_gpu_fallback_to_cpu(mock_smi, mock_llama, mock_torch, monkeypatch):
     """Verify all checks returning False results in CPU mode."""
     monkeypatch.delenv("FORCE_CPU", raising=False)

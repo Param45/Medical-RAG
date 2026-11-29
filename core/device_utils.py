@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from typing import Any, Dict, Optional, Tuple
 
-_ROOT_DIR = Path(__file__).resolve().parent
+_ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
 def check_torch_gpu() -> Tuple[bool, Optional[str], int]:
@@ -146,7 +146,7 @@ def sync_mineru_config(config_path: Optional[Path] = None) -> Path:
     matching current hardware capabilities.
     Sets MINERU_TOOLS_CONFIG_JSON environment variable.
     """
-    cfg_path = config_path or (_ROOT_DIR / "magic-pdf.json")
+    cfg_path = config_path or (_ROOT_DIR / "config" / "magic-pdf.json")
     desired_mode = get_mineru_device_mode()
 
     if cfg_path.exists():

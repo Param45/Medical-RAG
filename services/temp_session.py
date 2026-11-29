@@ -2,7 +2,7 @@
 Medical Records RAG — Temporary User Report & Session Sandbox Manager
 
 Manages ephemeral single-report uploads, end-to-end ingestion into the active
-engine's index (the temporary isolated Neo4j database af2857f2 for GraphRAG, a
+engine's index (the isolated sandbox Neo4j instance for GraphRAG, a
 PageIndex tree for PageIndex), and complete cleanup upon session termination.
 
 Every upload gets its own unguessable patient id (new_temp_patient_id), so concurrent
@@ -21,24 +21,24 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 # Ensure project root is in sys.path
-_ROOT_DIR = Path(__file__).resolve().parent
+_ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
-from chunk import chunk_patient
-from engine import get_engine, neo4j_enabled
-from evidence_store import load_evidence
+from pipeline.chunk import chunk_patient
+from core.engine import get_engine, neo4j_enabled
+from pipeline.evidence_store import load_evidence
 from graph_backend.build import (
     TEMP_NEO4J_CONFIG,
     build_graph_for_patient,
     get_temp_driver,
     run_schema_init,
 )
-from ingest import render_pdf_to_pages
-from ocr import ocr_all_pages
+from pipeline.ingest import render_pdf_to_pages
+from pipeline.ocr import ocr_all_pages
 from pageindex_backend.build import build_pageindex_for_patient
-from patients import get_display_label, register_patient, unregister_patient
-from split_reports import split_patient_reports
+from core.patients import get_display_label, register_patient, unregister_patient
+from pipeline.split_reports import split_patient_reports
 
 _TEMP_PATIENT_ID_RE = re.compile(r"^temp_[0-9a-f]{12}$")
 
@@ -75,7 +75,7 @@ def get_temp_patient_paths(patient_id: str) -> Dict[str, Path]:
 
 def wipe_temp_neo4j_database() -> int:
     """
-    Clears all nodes and relationships from the temporary isolated Neo4j database (af2857f2).
+    Clears all nodes and relationships from the temporary isolated (sandbox) Neo4j instance.
     Returns count of deleted nodes/relationships or 0.
     """
     try:

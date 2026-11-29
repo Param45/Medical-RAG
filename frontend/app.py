@@ -4,7 +4,7 @@ Medical Records RAG Demo — Streamlit Web Application (SRS §9, BUILD_GUIDE Pha
 A locally hosted clinical workstation enabling multi-modal retrieval-augmented generation:
 - Dual Roles: Individual (patient self-lookup) & Group (hospital staff multi-patient review)
 - One retrieval engine per deployment (RAG_ENGINE): GraphRAG on Neo4j or PageIndex
-  (pure LLM reasoning tree). Launch through app_graph.py or app_pageindex.py.
+  (pure LLM reasoning tree). Launch through frontend/app_graph.py or frontend/app_pageindex.py.
 - Interactive Chat Interface with Evidence Tracking & Grounded Citations
 - Ephemeral Single-Report Sandbox for user-uploaded clinical PDF reports
 
@@ -21,7 +21,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 # Ensure project root is in sys.path
-_ROOT_DIR = Path(__file__).resolve().parent
+_ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
@@ -31,26 +31,26 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-import api_client
-from device_utils import get_device_info
-from engine import ENGINE_LABELS, get_engine
-from patients import all_patient_ids, get_display_label, is_temp_patient, register_patient, unregister_patient
+from frontend import api_client
+from core.device_utils import get_device_info
+from core.engine import ENGINE_LABELS, get_engine
+from core.patients import all_patient_ids, get_display_label, is_temp_patient, register_patient, unregister_patient
 
 # Local backend modules (active in local direct mode, optional on Streamlit Community Cloud)
 try:
-    from orchestrate import answer_question
+    from services.orchestrate import answer_question
 except ImportError:
     answer_question = None
 
 try:
-    from evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
+    from pipeline.evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
 except ImportError:
     EvidenceRecord = None
     get_evidence_by_id = None
     load_evidence = None
 
 try:
-    from temp_session import (
+    from services.temp_session import (
         cleanup_temp_patient,
         ingest_user_report,
         new_temp_patient_id,
@@ -742,7 +742,7 @@ def render_sidebar() -> Tuple[str, List[str]]:
         st.sidebar.markdown(
             """
             <div style="margin-top: 0.75rem; padding: 0.5rem 0.75rem; background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 6px; font-size: 0.72rem; color: #a5b4fc; font-family: var(--font-mono);">
-                Isolated Sandbox: af2857f2
+                Isolated Sandbox: local Neo4j
             </div>
             """,
             unsafe_allow_html=True,
@@ -957,12 +957,12 @@ def render_user_report_tab() -> None:
     """
     Renders the 'Upload & Query My Report' section where users can upload their own medical
     report PDF, run the full document intelligence pipeline into this deployment's engine
-    (an isolated temporary Neo4j database af2857f2 for GraphRAG, or a PageIndex tree),
+    (an isolated local sandbox Neo4j instance for GraphRAG, or a PageIndex tree),
     query their report with grounded citations, and clean up the entire session upon completion.
     """
     is_graph = get_engine() == "graph"
     index_desc = (
-        "GraphRAG nodes are saved to a temporary Neo4j database instance (<code>af2857f2</code>)"
+        "GraphRAG nodes are saved to an isolated local sandbox Neo4j instance"
         if is_graph
         else "the hierarchical reasoning tree is saved to a temporary PageIndex file"
     )
@@ -1046,7 +1046,7 @@ def render_user_report_tab() -> None:
             )
         with mcol4:
             if is_graph:
-                index_label, index_value, index_sub = "NEO4J TRIPLES", summary.get("triples_written", "—"), "Sandbox: af2857f2"
+                index_label, index_value, index_sub = "NEO4J TRIPLES", summary.get("triples_written", "—"), "Sandbox: local Neo4j"
             else:
                 index_label, index_value, index_sub = "PAGEINDEX TREE", "Ready" if summary.get("pageindex_ready") else "—", "Reasoning Tree"
             st.markdown(

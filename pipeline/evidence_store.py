@@ -65,7 +65,7 @@ class EvidenceRecord:
 
 def get_default_evidence_dir() -> Path:
     """Get the default path to data/evidence/."""
-    return Path(__file__).parent / "data" / "evidence"
+    return Path(__file__).parent.parent / "data" / "evidence"
 
 
 def load_evidence(

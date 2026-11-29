@@ -23,10 +23,10 @@ pyclipper>=1.3.0
 shapely>=2.0.7
 PyYAML>=6.0.2
 
-# Cloud LLM providers. google-genai is required whenever LLM_PROVIDER_EXTERNAL is
-# gemini, which is how the persistent GraphRAG/PageIndex rebuild runs — the local
-# GGUF model is used for query answering and the ephemeral upload sandbox only.
-google-genai>=1.0.0
+# Cloud LLM for the persistent GraphRAG/PageIndex rebuild (EXTERNAL_LLM_PROVIDER=openai,
+# OpenAI or Azure OpenAI Responses API) — the local GGUF model is used for query
+# answering and the ephemeral upload sandbox only.
+openai>=1.66.0
 # Uncomment for the other providers llm_client supports:
+# google-genai>=1.0.0
 # anthropic>=0.40.0
-# openai>=1.40.0

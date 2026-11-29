@@ -5,7 +5,7 @@ Unit tests for End-to-End Phase 1 Pipeline Runner (Task 1.8).
 from pathlib import Path
 import pytest
 
-from run_pipeline_phase1 import run_phase1_pipeline
+from scripts.run_pipeline_phase1 import run_phase1_pipeline
 
 
 class TestPhase1PipelineRunner:

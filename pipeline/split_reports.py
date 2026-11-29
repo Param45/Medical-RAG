@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from patients import all_patient_ids, get_display_label
+from core.patients import all_patient_ids, get_display_label
 
 
 @dataclass
@@ -273,7 +273,7 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> Li
     4. Extracts report dates from opening pages.
     """
     if ocr_dir is None:
-        ocr_dir = Path(__file__).parent / "data" / "ocr" / patient_id
+        ocr_dir = Path(__file__).parent.parent / "data" / "ocr" / patient_id
     else:
         ocr_dir = Path(ocr_dir) / patient_id
 
@@ -346,7 +346,7 @@ def save_patient_reports(patient_id: str, reports: List[ReportSpan], output_dir:
     Persist detected reports to data/reports/{patient_id}.json.
     """
     if output_dir is None:
-        output_dir = Path(__file__).parent / "data" / "reports"
+        output_dir = Path(__file__).parent.parent / "data" / "reports"
     else:
         output_dir = Path(output_dir)
 

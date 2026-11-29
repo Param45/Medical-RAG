@@ -3,6 +3,11 @@ Medical Records RAG Demo — Rebuild GraphRAG & PageIndex Backends
 
 Wipes existing Neo4j knowledge graph nodes and PageIndex JSON trees,
 then rebuilds both from the existing OCR, reports, chunks, and normalized entities.
+The persistent patients go to the external LLM (EXTERNAL_LLM_*), and the graph's
+triples are saved to data/graph/ so the Docker image can ship them.
+
+    python scripts/rebuild_backends.py                    # full rebuild (paid LLM calls)
+    python scripts/rebuild_backends.py --graph-from-cache # refill Neo4j from data/graph/, free
 """
 
 import os
@@ -11,7 +16,7 @@ import time
 from pathlib import Path
 
 # Ensure project root is in sys.path
-_ROOT = Path(__file__).resolve().parent
+_ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -81,6 +86,13 @@ def rebuild_pageindex():
 
 
 def main():
+    if "--graph-from-cache" in sys.argv[1:]:
+        # Refill Neo4j from data/graph/*_triples.json: no LLM calls, PageIndex untouched.
+        from graph_backend.build import load_persistent_graph_if_empty
+        wipe_neo4j()
+        load_persistent_graph_if_empty()
+        return
+
     print("=" * 70)
     print("      REBUILDING GRAPHRAG & PAGEINDEX BACKENDS (PRESERVING CHUNKS)     ")
     print("=" * 70)

@@ -73,7 +73,7 @@ def discover_patients(base_dir: Optional[Path] = None) -> List[str]:
     Returns sorted list of all patient IDs.
     """
     if base_dir is None:
-        base_dir = Path(__file__).resolve().parent / "data"
+        base_dir = Path(__file__).resolve().parent.parent / "data"
     else:
         base_dir = Path(base_dir)
 

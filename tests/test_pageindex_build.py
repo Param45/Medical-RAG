@@ -14,7 +14,7 @@ from pageindex_backend.build import (
     generate_root_summary,
     save_tree,
 )
-from evidence_store import EvidenceRecord, save_evidence_list
+from pipeline.evidence_store import EvidenceRecord, save_evidence_list
 
 
 class TestPageIndexSummaries:

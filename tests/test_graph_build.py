@@ -256,3 +256,67 @@ class TestBuildGraphForPatient:
         assert stats["total_chunks"] == 1
         assert stats["triples_extracted"] == 1
         assert stats["triples_written"] == 1
+
+    @staticmethod
+    def _write_chunks(tmp_path, patient_id):
+        (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
+        chunks = [{"evidence_record": {"evidence_id": f"{patient_id}__c0", "report_id": "report_0001",
+                                       "raw_text": "text", "confidence": 0.9}, "normalized_entities": []}]
+        (tmp_path / "reports" / f"{patient_id}_chunks.json").write_text(json.dumps(chunks), encoding="utf-8")
+
+    @patch("graph_backend.build.extract_triples")
+    @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
+    def test_cached_triples_replay_without_the_llm(self, mock_write, mock_extract, tmp_path):
+        from graph_backend.build import triples_cache_path
+
+        self._write_chunks(tmp_path, "patient_a")
+        triples = [{"relation": "STATES_DIAGNOSIS", "object_name": "Cancer"}]
+        mock_extract.return_value = triples
+
+        build_graph_for_patient("patient_a", driver=MagicMock(), data_dir=tmp_path)
+        assert json.loads(triples_cache_path("patient_a", tmp_path).read_text(encoding="utf-8")) == {
+            "patient_a__c0": triples
+        }
+
+        mock_extract.reset_mock()
+        mock_write.reset_mock()
+        stats = build_graph_for_patient("patient_a", driver=MagicMock(), data_dir=tmp_path, from_cache=True)
+
+        mock_extract.assert_not_called()
+        assert mock_write.call_args.kwargs["triples"] == triples
+        assert stats["triples_written"] == 1
+
+    @patch("graph_backend.build.extract_triples", return_value=[])
+    @patch("graph_backend.build.write_triples_to_neo4j", return_value=0)
+    def test_sandbox_patients_are_never_cached(self, mock_write, mock_extract, tmp_path):
+        from graph_backend.build import triples_cache_path
+
+        self._write_chunks(tmp_path, "temp_0123456789ab")
+        build_graph_for_patient("temp_0123456789ab", driver=MagicMock(), data_dir=tmp_path)
+        assert not triples_cache_path("temp_0123456789ab", tmp_path).exists()
+
+    @patch("graph_backend.build.build_graph_for_patient")
+    def test_startup_load_skips_a_populated_database(self, mock_build):
+        from graph_backend.build import load_persistent_graph_if_empty
+
+        driver = MagicMock()
+        driver.session.return_value.__enter__.return_value.run.return_value.single.return_value = {"n": 2}
+        assert load_persistent_graph_if_empty(driver=driver) == []
+        mock_build.assert_not_called()
+
+    @patch("graph_backend.build.run_schema_init")
+    @patch("graph_backend.build.build_graph_for_patient")
+    def test_startup_load_fills_an_empty_database_from_cache(self, mock_build, mock_schema, tmp_path):
+        from graph_backend.build import load_persistent_graph_if_empty, triples_cache_path
+
+        cache = triples_cache_path("patient_a", tmp_path)
+        cache.parent.mkdir(parents=True)
+        cache.write_text("{}", encoding="utf-8")
+        driver = MagicMock()
+        driver.session.return_value.__enter__.return_value.run.return_value.single.return_value = {"n": 0}
+
+        with patch("graph_backend.build.all_patient_ids", return_value=["patient_a", "patient_b"]):
+            loaded = load_persistent_graph_if_empty(driver=driver, data_dir=tmp_path)
+
+        assert loaded == ["patient_a"]  # patient_b has no cache and is skipped with a warning
+        mock_build.assert_called_once_with("patient_a", driver=driver, data_dir=tmp_path, from_cache=True)

@@ -5,7 +5,7 @@ Tests for Streamlit Chat Interface & Orchestration Wiring (SRS §9.1.2, BUILD_GU
 from unittest.mock import MagicMock, patch
 import pytest
 
-from app import (
+from frontend.app import (
     execute_query,
     init_session_state,
     clear_chat_history,
@@ -29,7 +29,7 @@ def engine(request, monkeypatch):
 @pytest.fixture
 def mock_streamlit():
     """Mocks Streamlit session state and chat components."""
-    with patch("app.st") as mock_st:
+    with patch("frontend.app.st") as mock_st:
         session_state = MockSessionState()
         mock_st.session_state = session_state
         mock_st.chat_message.return_value.__enter__ = MagicMock(return_value=mock_st)
@@ -62,7 +62,7 @@ class TestChatInterfaceWiring:
         mock_streamlit.warning.assert_called_once()
         assert len(mock_streamlit.session_state.messages) == 0
 
-    @patch("app.answer_question")
+    @patch("frontend.app.answer_question")
     def test_execute_query_uses_only_the_deployment_engine(self, mock_answer, engine, mock_streamlit):
         init_session_state()
         mock_answer.return_value = {
@@ -93,7 +93,7 @@ class TestChatInterfaceWiring:
         assert messages[1]["content"] == "Diagnosed with IDC Grade 3 [ev_1]."
         assert messages[1]["citations"] == ["ev_1"]
 
-    @patch("app.answer_question")
+    @patch("frontend.app.answer_question")
     def test_temp_report_query_records_in_temp_history(self, mock_answer, engine, mock_streamlit):
         init_session_state()
         mock_answer.return_value = {"answer": "Report answer", "citations": [], "backend_used": engine}
@@ -114,7 +114,7 @@ class TestChatInterfaceWiring:
         assert mock_streamlit.session_state.messages == []
         assert [m["role"] for m in mock_streamlit.session_state.temp_messages] == ["user", "assistant"]
 
-    @patch("app.answer_question")
+    @patch("frontend.app.answer_question")
     def test_execute_query_error_handling(self, mock_answer, engine, mock_streamlit):
         init_session_state()
         mock_answer.side_effect = RuntimeError("Database connection timeout")
@@ -143,8 +143,8 @@ class TestUploadSessionIsolation:
     """Each browser session sees persistent patients plus only its own uploaded report."""
 
     def test_other_sessions_uploads_are_hidden(self, mock_streamlit):
-        from app import get_label_to_id_mapping, resolve_selected_patients, visible_patient_ids
-        from patients import register_patient, unregister_patient
+        from frontend.app import get_label_to_id_mapping, resolve_selected_patients, visible_patient_ids
+        from core.patients import register_patient, unregister_patient
 
         register_patient("temp_aaaaaaaaaaaa", "My Report (Mine)", is_temp=True)
         register_patient("temp_bbbbbbbbbbbb", "My Report (Someone Else)", is_temp=True)
@@ -160,10 +160,10 @@ class TestUploadSessionIsolation:
             unregister_patient("temp_aaaaaaaaaaaa")
             unregister_patient("temp_bbbbbbbbbbbb")
 
-    @patch("app.api_client")
+    @patch("frontend.app.api_client")
     def test_remote_upload_appears_in_this_frontend_and_cleanup_removes_it(self, mock_client, mock_streamlit):
-        from app import end_temp_session, execute_ingest_user_report, visible_patient_ids
-        from patients import PATIENTS
+        from frontend.app import end_temp_session, execute_ingest_user_report, visible_patient_ids
+        from core.patients import PATIENTS
 
         mock_client.is_remote_mode.return_value = True
         mock_client.upload_temp_report.return_value = {

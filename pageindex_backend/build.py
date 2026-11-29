@@ -29,10 +29,10 @@ if hasattr(sys.stdout, "reconfigure"):
 # Ensure .env is loaded
 load_dotenv()
 
-from engine import neo4j_enabled
-from llm_client import chat
-from normalize import resolve_lab_test_name
-from patients import all_patient_ids, get_display_label
+from core.engine import neo4j_enabled
+from core.llm_client import chat
+from pipeline.normalize import resolve_lab_test_name
+from core.patients import all_patient_ids, get_display_label
 
 
 def _use_cloud_for(patient_id: Optional[str]) -> bool:
@@ -42,7 +42,7 @@ def _use_cloud_for(patient_id: Optional[str]) -> bool:
     """
     if not patient_id:
         return True
-    from patients import is_temp_patient
+    from core.patients import is_temp_patient
     return not is_temp_patient(patient_id)
 
 

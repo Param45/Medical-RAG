@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from dotenv import load_dotenv
 
 # Ensure project root is in sys.path
-_ROOT_DIR = Path(__file__).resolve().parent
+_ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
@@ -27,8 +27,8 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-from llm_client import chat
-from patients import get_display_label
+from core.llm_client import chat
+from core.patients import get_display_label
 import graph_backend.retrieve as graph_retriever
 import pageindex_backend.retrieve as pageindex_retriever
 

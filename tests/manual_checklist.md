@@ -6,7 +6,7 @@
 ---
 
 ## 🚀 Pre-Flight Checklist
-- [x] Streamlit web application launched (`streamlit run app.py`).
+- [x] Streamlit web application launched (`streamlit run frontend/app_graph.py` or `frontend/app_pageindex.py`).
 - [x] Neo4j instance reachable and populated with knowledge graph nodes/relationships.
 - [x] PageIndex tree JSON files present under `data/pageindex/`.
 - [x] Raw scanned page images available under `data/pages/`.

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from reportlab.pdfgen import canvas
 
-from ingest import discover_patient_pdfs, render_pdf_to_pages, ingest_all
+from pipeline.ingest import discover_patient_pdfs, render_pdf_to_pages, ingest_all
 
 
 def create_dummy_pdf(output_path: Path, text: str = "Test PDF Page") -> Path:

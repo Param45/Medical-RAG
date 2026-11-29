@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import pytest
 
-from split_reports import (
+from pipeline.split_reports import (
     ReportSpan,
     extract_report_date,
     match_report_anchor,

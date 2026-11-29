@@ -7,7 +7,7 @@ Gastroenterology, Neurology, Infectious Diseases, and General Medicine).
 from pathlib import Path
 import pytest
 
-from normalize import (
+from pipeline.normalize import (
     compute_abnormal_flag,
     dictionary_match,
     load_normalization_dictionaries,
@@ -15,9 +15,9 @@ from normalize import (
     regex_parsers,
     canonicalize_lab_name,
 )
-from split_reports import match_report_anchor
+from pipeline.split_reports import match_report_anchor
 from graph_backend.retrieve import classify_intent
-from patients import (
+from core.patients import (
     PATIENTS,
     get_display_label,
     all_patient_ids,

@@ -6,21 +6,21 @@ import json
 from pathlib import Path
 import pytest
 
-from chunk import (
+from pipeline.chunk import (
     Chunk,
     chunk_all_patients,
     chunk_patient,
     chunk_report,
     source_type_for_page,
 )
-from evidence_store import (
+from pipeline.evidence_store import (
     EvidenceRecord,
     append_evidence,
     get_evidence_by_id,
     load_evidence,
     save_evidence_list,
 )
-from split_reports import ReportSpan
+from pipeline.split_reports import ReportSpan
 
 
 class TestEvidenceStore:

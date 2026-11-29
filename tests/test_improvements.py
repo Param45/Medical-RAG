@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 
-from normalize import canonicalize_lab_name, compute_abnormal_flag
+from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag
 from graph_backend.retrieve import (
     get_chemo_cycle_status,
     get_suggested_vs_performed,
@@ -24,7 +24,7 @@ from pageindex_backend.retrieve import (
     is_structured_query,
     resolve_structured_query,
 )
-from orchestrate import is_numeric_or_count_query
+from services.orchestrate import is_numeric_or_count_query
 
 
 class TestNormalizationImprovements:

@@ -16,16 +16,21 @@ import sys
 import time
 from typing import Any, Dict, List
 
+# Ensure project root is in sys.path (this script lives in scripts/)
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 # Ensure UTF-8 stdout on Windows
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from chunk import chunk_all_patients, Chunk
-from evidence_store import load_evidence
-from ingest import ingest_all
-from ocr import ocr_all_pages
-from patients import all_patient_ids, get_display_label
-from split_reports import split_all_reports, ReportSpan
+from pipeline.chunk import chunk_all_patients, Chunk
+from pipeline.evidence_store import load_evidence
+from pipeline.ingest import ingest_all
+from pipeline.ocr import ocr_all_pages
+from core.patients import all_patient_ids, get_display_label
+from pipeline.split_reports import split_all_reports, ReportSpan
 
 
 def print_stage_banner(stage_num: int, title: str) -> None:

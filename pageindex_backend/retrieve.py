@@ -28,9 +28,9 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-from llm_client import chat
-from normalize import resolve_lab_test_name
-from patients import get_display_label
+from core.llm_client import chat
+from pipeline.normalize import resolve_lab_test_name
+from core.patients import get_display_label
 
 
 def get_default_pageindex_dir() -> Path:

@@ -30,9 +30,9 @@ if hasattr(sys.stdout, "reconfigure"):
 # Ensure .env is loaded
 load_dotenv()
 
-from patients import all_patient_ids, get_display_label
-from llm_client import chat, parse_json_list
-from normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
+from core.patients import all_patient_ids, get_display_label
+from core.llm_client import chat, parse_json_list
+from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
 
 
 _REPORT_ID_RE = re.compile(r"^(?:[\w-]+__)?report_\d+$", re.IGNORECASE)
@@ -53,7 +53,9 @@ def get_driver(
 ):
     """
     Creates and returns an authenticated Neo4j driver using provided or .env credentials.
-    Supports fallback to neo4j+ssc:// if standard SSL verification fails.
+    Both databases are local Neo4j instances (bolt://localhost:7687 persistent,
+    bolt://localhost:7688 upload sandbox): bundled in the GraphRAG Docker image, or run
+    with docker/neo4j-dev.yml for local development.
     """
     try:
         from neo4j import GraphDatabase
@@ -71,61 +73,18 @@ def get_driver(
             "NEO4J_URI or NEO4J_PASSWORD is not set in environment / .env file."
         )
 
-    # The +ssc schemes encrypt but do not verify the server certificate, so falling
-    # back to them silently turns off authentication of the database on a link
-    # carrying patient records — and makes a TLS-intercepting proxy indistinguishable
-    # from an attacker. The fallback therefore has to be asked for explicitly.
-    allow_unverified = (os.getenv("NEO4J_ALLOW_SELF_SIGNED_CERT", "").strip().lower()
-                        in ("1", "true", "yes"))
-
-    uris_to_try = [uri]
-    if allow_unverified:
-        if uri.startswith("neo4j+s://"):
-            uris_to_try.append(uri.replace("neo4j+s://", "neo4j+ssc://"))
-        elif uri.startswith("bolt+s://"):
-            uris_to_try.append(uri.replace("bolt+s://", "bolt+ssc://"))
-
-    last_error: Optional[Exception] = None
-    for target_uri in uris_to_try:
-        try:
-            driver = GraphDatabase.driver(target_uri, auth=(username, password))
-            driver.verify_connectivity()
-            if target_uri != uri:
-                print(
-                    "[NEO4J] WARNING: connected with certificate verification DISABLED "
-                    f"({target_uri.split('://')[0]}://) because "
-                    "NEO4J_ALLOW_SELF_SIGNED_CERT is set. The server's identity is NOT "
-                    "verified. Use this only against a trusted network or a local instance."
-                )
-            return driver
-        except Exception as exc:
-            last_error = exc
-
-    # The driver buries a cert failure two levels inside an ExceptionGroup under a
-    # generic ServiceUnavailable, so search the formatted traceback rather than
-    # trying to match a particular nesting shape.
-    hint = ""
-    if not allow_unverified and uri.startswith(("neo4j+s://", "bolt+s://")):
-        import traceback
-        detail = "".join(
-            traceback.format_exception(type(last_error), last_error, last_error.__traceback__)
-        ) if last_error else ""
-        if "CERTIFICATE_VERIFY" in detail.upper():
-            hint = (
-                "\nThe server certificate could not be verified, which usually means a "
-                "TLS-intercepting proxy or antivirus sits on the path. Fix the trust store, "
-                "or — accepting that the database identity will then NOT be checked — set "
-                "NEO4J_ALLOW_SELF_SIGNED_CERT=true."
-            )
-
-    raise RuntimeError(
-        f"Failed to connect to Neo4j instance at {uri}: {last_error}{hint}"
-    ) from last_error
+    driver = GraphDatabase.driver(uri, auth=(username, password))
+    try:
+        driver.verify_connectivity()
+    except Exception as exc:
+        driver.close()
+        raise RuntimeError(f"Failed to connect to Neo4j instance at {uri}: {exc}") from exc
+    return driver
 
 
 def get_temp_driver():
     """
-    Returns a driver for the temporary-session Neo4j instance (af2857f2).
+    Returns a driver for the temporary-session (upload sandbox) Neo4j instance.
     Raises instead of falling back to the persistent NEO4J_URI database, which session
     cleanup would otherwise wipe.
     """
@@ -144,10 +103,10 @@ def get_temp_driver():
 
 def get_driver_for_patient(patient_id: str):
     """
-    Returns appropriate driver: temporary Neo4j instance (af2857f2) for temporary session patients,
+    Returns appropriate driver: the sandbox Neo4j instance for temporary session patients,
     or the default .env instance for baseline patients.
     """
-    from patients import is_temp_patient
+    from core.patients import is_temp_patient
     if is_temp_patient(patient_id):
         return get_temp_driver()
     return get_driver()
@@ -614,7 +573,7 @@ def extract_triples(
 
     # Permanent patients are extracted with the cloud model; the ephemeral upload
     # sandbox stays on the local model so an uploaded report never leaves the host.
-    from patients import is_temp_patient
+    from core.patients import is_temp_patient
     use_cloud = not is_temp_patient(patient_id)
 
     # One narrow pass per category. MEASURED WORSE, so off by default; kept because
@@ -1077,14 +1036,24 @@ def write_triples_to_neo4j(
     return written_count
 
 
+def triples_cache_path(patient_id: str, data_dir: Optional[Path | str] = None) -> Path:
+    """data/graph/{patient_id}_triples.json: the extracted triples, keyed by evidence_id."""
+    base = Path(data_dir) if data_dir is not None else Path(__file__).parent.parent / "data"
+    return base / "graph" / f"{patient_id}_triples.json"
+
+
 def build_graph_for_patient(
     patient_id: str,
     driver=None,
     data_dir: Optional[Path | str] = None,
+    from_cache: bool = False,
 ) -> Dict[str, Any]:
     """
     Constructs the knowledge graph for a patient sequentially (SRS FR-6.1.5).
     Reads chunks from data/reports/{patient_id}_chunks.json.
+
+    A persistent patient's extracted triples are saved to triples_cache_path(), so the
+    graph can be rewritten into a fresh Neo4j (from_cache=True) without any LLM call.
     """
     if data_dir is None:
         data_dir = Path(__file__).parent.parent / "data"
@@ -1097,6 +1066,15 @@ def build_graph_for_patient(
 
     with open(chunks_file, "r", encoding="utf-8") as f:
         chunks_data = json.load(f)
+
+    cache_file = triples_cache_path(patient_id, data_dir)
+    if from_cache:
+        if not cache_file.exists():
+            raise FileNotFoundError(
+                f"No cached triples at {cache_file}; run scripts/rebuild_backends.py once to extract them."
+            )
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+    extracted: Dict[str, List[Dict[str, Any]]] = {}
 
     should_close_driver = False
     if driver is None:
@@ -1126,8 +1104,12 @@ def build_graph_for_patient(
                 "report_date": ev.get("report_date", ""),
             }
 
-            print(f"[{idx}/{len(chunks_data)}] Extracting triples for {evidence_id} ...", end=" ", flush=True)
-            triples = extract_triples(raw_text, norm_entities, report_meta)
+            if from_cache:
+                triples = cached.get(evidence_id, [])
+            else:
+                print(f"[{idx}/{len(chunks_data)}] Extracting triples for {evidence_id} ...", end=" ", flush=True)
+                triples = extract_triples(raw_text, norm_entities, report_meta)
+                extracted[evidence_id] = triples
             stats["triples_extracted"] += len(triples)
 
             written = write_triples_to_neo4j(
@@ -1139,10 +1121,17 @@ def build_graph_for_patient(
                 confidence=confidence,
             )
             stats["triples_written"] += written
-            print(f"extracted: {len(triples)}, written: {written}")
+            if not from_cache:
+                print(f"extracted: {len(triples)}, written: {written}")
+                # Short delay between chunks for rate limiting
+                time.sleep(0.2)
 
-            # Short delay between chunks for rate limiting
-            time.sleep(0.2)
+        # Only after every chunk succeeded, so a build that dies midway keeps the old cache.
+        # Upload-sandbox patients are never cached: their data must not outlive the session.
+        from core.patients import is_temp_patient
+        if not from_cache and not is_temp_patient(patient_id):
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(json.dumps(extracted, ensure_ascii=False, indent=1), encoding="utf-8")
 
     finally:
         if should_close_driver and driver is not None:
@@ -1191,6 +1180,37 @@ def build_all_patients(driver=None) -> Dict[str, Dict[str, Any]]:
             )
     print("==================================================")
     return all_stats
+
+
+def load_persistent_graph_if_empty(driver=None, data_dir: Optional[Path | str] = None) -> List[str]:
+    """
+    Fills an empty persistent Neo4j from the cached triples (no LLM calls) and returns the
+    patients loaded. The bundled database starts empty in every new container, so the
+    GraphRAG backend runs this at startup; a database that already has patients is left alone.
+    """
+    from core.patients import is_temp_patient
+
+    should_close_driver = driver is None
+    driver = driver or get_driver()
+    loaded: List[str] = []
+    try:
+        with driver.session() as session:
+            if session.run("MATCH (p:Patient) RETURN count(p) AS n").single()["n"]:
+                return loaded
+        run_schema_init(driver=driver)
+        for p_id in all_patient_ids():
+            if is_temp_patient(p_id):
+                continue
+            if not triples_cache_path(p_id, data_dir).exists():
+                print(f"[NEO4J] WARNING: no cached triples for {p_id}; its graph stays empty until a rebuild.")
+                continue
+            build_graph_for_patient(p_id, driver=driver, data_dir=data_dir, from_cache=True)
+            loaded.append(p_id)
+    finally:
+        if should_close_driver:
+            driver.close()
+    print(f"[NEO4J] Loaded persistent graph from cache for: {', '.join(loaded) or 'nobody'}")
+    return loaded
 
 
 if __name__ == "__main__":

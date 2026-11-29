@@ -3,11 +3,11 @@ Tests for Streamlit App Skeleton & Sidebar Resolution Logic (SRS §9.1, BUILD_GU
 """
 
 import pytest
-from app import (
+from frontend.app import (
     get_label_to_id_mapping,
     resolve_selected_patients,
 )
-from patients import PATIENTS, all_patient_ids
+from core.patients import PATIENTS, all_patient_ids
 
 
 class TestAppSidebarResolution:

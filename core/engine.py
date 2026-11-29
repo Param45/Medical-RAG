@@ -3,7 +3,7 @@ Medical Records RAG — Retrieval Engine Selection
 
 Each deployment serves exactly one engine, chosen by the RAG_ENGINE environment
 variable: 'graph' (GraphRAG on Neo4j) or 'pageindex' (PageIndex reasoning tree).
-The frontend entry points (app_graph.py, app_pageindex.py) and the Docker build arg
+The frontend entry points (frontend/app_graph.py, frontend/app_pageindex.py) and the Docker build arg
 set it; nothing else picks an engine.
 """
 
@@ -21,7 +21,7 @@ def get_engine() -> str:
     if engine not in ENGINE_LABELS:
         raise RuntimeError(
             f"RAG_ENGINE must be 'graph' or 'pageindex' (got {engine!r}). "
-            "Run app_graph.py / app_pageindex.py, or build the image with --build-arg RAG_ENGINE=..."
+            "Run frontend/app_graph.py / frontend/app_pageindex.py, or build the image with --build-arg RAG_ENGINE=..."
         )
     return engine
 

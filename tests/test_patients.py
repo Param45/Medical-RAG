@@ -1,5 +1,5 @@
 import unittest
-from patients import PATIENTS, get_display_label, all_patient_ids
+from core.patients import PATIENTS, get_display_label, all_patient_ids
 
 
 class TestPatientsRegistry(unittest.TestCase):

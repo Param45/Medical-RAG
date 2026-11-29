@@ -17,10 +17,10 @@ from typing import Any, Dict, List, Optional, Union
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from evidence_store import EvidenceRecord, save_evidence_list
-from normalize import NormalizedEntity, normalize_chunk_text
-from patients import all_patient_ids, get_display_label
-from split_reports import ReportSpan
+from pipeline.evidence_store import EvidenceRecord, save_evidence_list
+from pipeline.normalize import NormalizedEntity, normalize_chunk_text
+from core.patients import all_patient_ids, get_display_label
+from pipeline.split_reports import ReportSpan
 
 
 @dataclass
@@ -77,7 +77,7 @@ def _extract_row_date(row: Any, fallback_date: Optional[str] = None) -> Optional
             if raw_date:
                 # Try to normalize via split_reports date extractor
                 try:
-                    from split_reports import extract_report_date
+                    from pipeline.split_reports import extract_report_date
                     normalized = extract_report_date(raw_date)
                     if normalized:
                         return normalized
@@ -128,7 +128,7 @@ def chunk_report(
     else:
         span = report_span
 
-    base_dir = Path(__file__).parent
+    base_dir = Path(__file__).parent.parent
     if ocr_dir is None:
         patient_ocr_dir = base_dir / "data" / "ocr" / patient_id
     else:
@@ -264,7 +264,7 @@ def chunk_patient(
     - data/evidence/{patient_id}.json (flat list of EvidenceRecord dicts)
     - data/reports/{patient_id}_chunks.json (list of Chunk dicts with normalized entities)
     """
-    base_dir = Path(__file__).parent
+    base_dir = Path(__file__).parent.parent
     if reports_dir is None:
         reports_dir = base_dir / "data" / "reports"
     else:

@@ -21,6 +21,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
+# Neo4j Community and its Java runtime, taken from the official image. The GraphRAG build
+# runs two local instances (docker/entrypoint.sh) instead of a cloud database; the
+# PageIndex build carries the files but never starts them.
+COPY --from=neo4j:5.26.0-community /opt/java/openjdk /opt/java/openjdk
+COPY --from=neo4j:5.26.0-community /var/lib/neo4j /opt/neo4j
+ENV JAVA_HOME=/opt/java/openjdk \
+    NEO4J_HOME=/opt/neo4j \
+    PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}" \
+    NEO4J_URI=bolt://localhost:7687 \
+    NEO4J_USERNAME=neo4j \
+    TEMP_NEO4J_URI=bolt://localhost:7688 \
+    TEMP_NEO4J_USERNAME=neo4j
+
 WORKDIR /app
 
 # Install Python backend dependencies
@@ -34,7 +47,7 @@ RUN pip install --no-cache-dir -U pip wheel && \
     pip install --no-cache-dir -r requirements-backend.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 
 # magic-pdf's packaged OCR configs predate the PP-OCRv5 weights in models/OCR
-COPY ocr_resources/ ./ocr_resources/
+COPY config/ocr_resources/ ./config/ocr_resources/
 COPY scripts/install_ocr_resources.py ./scripts/
 RUN python scripts/install_ocr_resources.py
 
@@ -46,18 +59,20 @@ ARG RAG_ENGINE
 RUN case "$RAG_ENGINE" in graph|pageindex) ;; *) echo "Build with --build-arg RAG_ENGINE=graph or RAG_ENGINE=pageindex" >&2; exit 1 ;; esac
 ENV RAG_ENGINE=${RAG_ENGINE}
 
-# Copy application source code and pre-indexed data structures (models/ already has its own layer)
+# Copy application source code and pre-indexed data structures (models/ already has its own layer).
+# data/graph/ holds the extracted triples the GraphRAG image loads into its Neo4j at startup.
 COPY --exclude=models . .
 
 # Ensure data directories exist with proper write permissions for ephemeral processing
-RUN mkdir -p /app/data/raw /app/data/pages /app/data/ocr /app/data/reports /app/data/evidence /app/data/pageindex /app/models
+RUN mkdir -p /app/data/raw /app/data/pages /app/data/ocr /app/data/reports /app/data/evidence /app/data/pageindex /app/data/graph /app/models
 
 # Expose backend service port
 EXPOSE 8000
 
-# Health check probe
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+# Health check probe (start period covers Neo4j startup plus the graph load)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
-# Start FastAPI server
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Start the bundled Neo4j (GraphRAG build only), then the FastAPI server.
+# Run through sh so a checkout without the executable bit still works.
+CMD ["sh", "/app/docker/entrypoint.sh"]

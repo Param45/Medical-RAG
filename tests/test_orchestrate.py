@@ -6,7 +6,7 @@ All retrieval and LLM calls are mocked.
 from unittest.mock import MagicMock, patch
 import pytest
 
-from orchestrate import (
+from services.orchestrate import (
     MEDICAL_DISCLAIMER,
     answer_question,
     extract_and_filter_citations,
@@ -35,8 +35,8 @@ class TestValidationAndDispatch:
                 backend="sql_db",
             )
 
-    @patch("orchestrate.graph_retriever.retrieve")
-    @patch("orchestrate.generate_answer")
+    @patch("services.orchestrate.graph_retriever.retrieve")
+    @patch("services.orchestrate.generate_answer")
     def test_dispatch_to_graph_backend(self, mock_generate, mock_retrieve):
         mock_retrieve.return_value = [{"text": "Fact 1", "patient_id": "patient_a", "evidence_id": "ev_1"}]
         mock_generate.return_value = ("Answer from graph [ev_1]", ["ev_1"])
@@ -53,8 +53,8 @@ class TestValidationAndDispatch:
         assert res["answer"] == "Answer from graph [ev_1]"
         assert res["citations"] == ["ev_1"]
 
-    @patch("orchestrate.pageindex_retriever.retrieve")
-    @patch("orchestrate.generate_answer")
+    @patch("services.orchestrate.pageindex_retriever.retrieve")
+    @patch("services.orchestrate.generate_answer")
     def test_dispatch_to_pageindex_backend(self, mock_generate, mock_retrieve):
         mock_retrieve.return_value = [{"text": "Fact 2", "patient_id": "patient_b", "evidence_id": "ev_2"}]
         mock_generate.return_value = ("Answer from pageindex [ev_2]", ["ev_2"])
@@ -107,7 +107,7 @@ class TestGroundingAndAnswerGeneration:
         assert "patient_a__report_0002__page_2__chunk_0" in valid_cites
         assert "hallucinated_citation_9999" not in valid_cites
 
-    @patch("orchestrate.chat")
+    @patch("services.orchestrate.chat")
     def test_generate_answer_individual_mode(self, mock_chat):
         mock_chat.return_value = (
             "Patient was diagnosed with invasive ductal carcinoma [patient_a__report_0001__page_1__chunk_0]."
@@ -124,7 +124,7 @@ class TestGroundingAndAnswerGeneration:
         assert "invasive ductal carcinoma" in ans
         assert cites == ["patient_a__report_0001__page_1__chunk_0"]
 
-    @patch("orchestrate.chat")
+    @patch("services.orchestrate.chat")
     def test_generate_answer_group_mode_multi_patient_prompt(self, mock_chat):
         mock_chat.return_value = (
             "Patient A had ER+ disease [ev_a]. Patient B had HER2+ disease [ev_b]."

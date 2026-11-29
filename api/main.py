@@ -38,11 +38,11 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-from engine import ENGINE_LABELS, get_engine
-from evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
-from orchestrate import answer_question
-from patients import all_patient_ids, get_display_label, is_temp_patient
-from temp_session import (
+from core.engine import ENGINE_LABELS, get_engine
+from pipeline.evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
+from services.orchestrate import answer_question
+from core.patients import all_patient_ids, get_display_label, is_temp_patient
+from services.temp_session import (
     cleanup_temp_patient,
     ingest_user_report,
     is_valid_temp_patient_id,
@@ -93,6 +93,10 @@ async def lifespan(app: FastAPI):
         print("[FastAPI Backend] WARNING: BACKEND_API_KEY is not set; patient records and uploads are open to anyone who can reach this server.")
     # Startup: ensure clean state
     purge_all_temporary_data()
+    if engine == "graph":
+        # The bundled Neo4j starts empty in a new container; refill it from data/graph/ (no LLM calls).
+        from graph_backend.build import load_persistent_graph_if_empty
+        load_persistent_graph_if_empty()
     janitor_task = asyncio.create_task(_background_ttl_janitor())
     print(f"[FastAPI Backend] Medical Records RAG API started successfully ({ENGINE_LABELS[engine]}).")
     try:

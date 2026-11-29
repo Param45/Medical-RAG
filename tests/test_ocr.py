@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from PIL import Image
 
-from ocr import (
+from pipeline.ocr import (
     PageOCRResult,
     OCRProvider,
     detect_table_heuristic,
@@ -75,7 +75,7 @@ class TestOCR(unittest.TestCase):
         self.assertFalse(detect_table_heuristic([], prose_text))
 
     def test_get_ocr_provider_factory(self):
-        with patch("ocr.PytorchPaddleOCR", object):
+        with patch("pipeline.ocr.PytorchPaddleOCR", object):
             with patch.dict("os.environ", {"OCR_ENGINE": "mineru"}):
                 provider = get_ocr_provider()
                 self.assertIsInstance(provider, MinerUProvider)
@@ -185,7 +185,7 @@ class TestMinerUProviderPage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             img_path = Path(tmp) / "page_3.png"
             Image.new("RGB", (40, 20), "white").save(img_path)
-            with patch("ocr.PytorchPaddleOCR", FakeEngine),                  patch("ocr.score_paddle_ocr_result", return_value=(0.9, 12, 0, [("Hemoglobin 11.2", 0.9)])):
+            with patch("pipeline.ocr.PytorchPaddleOCR", FakeEngine),                  patch("pipeline.ocr.score_paddle_ocr_result", return_value=(0.9, 12, 0, [("Hemoglobin 11.2", 0.9)])):
                 res = MinerUProvider().ocr_page(img_path)
 
         self.assertEqual(res.page_number, 3)
@@ -193,7 +193,7 @@ class TestMinerUProviderPage(unittest.TestCase):
         self.assertEqual(seen, [("en", (20, 40, 3)), ("hi", (20, 40, 3))])
 
     def test_ocr_page_missing_image_raises(self):
-        with patch("ocr.PytorchPaddleOCR", object):
+        with patch("pipeline.ocr.PytorchPaddleOCR", object):
             with self.assertRaises(FileNotFoundError):
                 MinerUProvider().ocr_page(Path(tempfile.gettempdir()) / "no_such_dir" / "page_1.png")
 
@@ -211,7 +211,7 @@ class TestMinerUProviderPage(unittest.TestCase):
             img_path = data / "pages" / "temp_0123456789ab" / "page_1.png"
             Image.new("RGB", (10, 10)).save(img_path)
 
-            with patch("ocr.PytorchPaddleOCR", None):
+            with patch("pipeline.ocr.PytorchPaddleOCR", None):
                 res = MinerUProvider().ocr_page(img_path)
 
         self.assertIn("Serum creatinine 1.1", res.raw_text)

@@ -28,8 +28,8 @@ if hasattr(sys.stdout, "reconfigure"):
 load_dotenv()
 
 from graph_backend.build import get_driver, get_driver_for_patient
-from llm_client import chat
-from normalize import resolve_lab_test_name
+from core.llm_client import chat
+from pipeline.normalize import resolve_lab_test_name
 
 
 def _resolve_lab_rows(

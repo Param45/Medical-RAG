@@ -1,137 +1,144 @@
 # Medical Records RAG — Clinical Workstation
 
-A multi-modal Retrieval-Augmented Generation (RAG) clinical workstation designed for oncology electronic health records (EHR). Ships as two independent builds, one per retrieval engine (GraphRAG on Neo4j, or PageIndex hierarchical reasoning trees), each with its own frontend and backend image, strict evidence grounding, dual access roles, and an ephemeral upload sandbox.
+A Retrieval-Augmented Generation (RAG) workstation over scanned oncology patient records. It ships as two independent builds, one per retrieval engine: **GraphRAG** on a local Neo4j, or **PageIndex** hierarchical reasoning trees. Each build has its own Streamlit frontend and Docker backend image, strict evidence grounding, patient and staff views, and a private upload sandbox.
+
+For the project's aim, history, status and open issues, see [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
 
 ---
 
 ## Key Features
 
-- **Dual Clinical Access Roles**:
-  - **Individual Patient View**: Streamlined patient self-lookup, focused clinical summaries, and timeline browsing.
-  - **Group / Hospital Staff View**: Multi-patient cohort review, cross-patient comparisons, and multi-disciplinary tumor board workflows.
-- **Two Single-Engine Builds** (selected by `RAG_ENGINE`; each build serves persistent patients and the upload sandbox on its engine only):
-  - **GraphRAG (Neo4j)**: Deterministic, high-precision Cypher queries for laboratory trends, TNM staging, receptor biomarkers (ER/PR/HER2/Ki-67), and surgical/chemotherapy histories.
-  - **PageIndex (Hierarchical Tree Traversal)**: LLM reasoning traversal over document summaries and page-level chunks for unstructured clinical narratives.
-- **Strict Evidence Grounding & Confidence Badges**:
-  - Every clinical claim is backed by explicit citations linking to source document page numbers and chunk IDs.
-  - Interactive Evidence Inspector with color-coded confidence indicators (High $\ge 80\%$, Medium $50\text{--}79\%$, Low $< 50\%$).
-- **Ephemeral Sandbox**:
-  - Drag-and-drop clinical PDF upload allowing instant, isolated ingestion and querying without polluting permanent database records.
-- **Hardware-Adaptive Inference**:
-  - Automatic GPU detection (CUDA / llama.cpp GPU offloading) with crash-proof fallback to CPU.
-  - Supports cloud LLMs (Google Gemini, Anthropic Claude, OpenAI) and local weights (MedGemma GGUF).
+- **Two access roles**: an *Individual* (patient) view scoped to one patient, and a *Group* (hospital staff) view for one, several or all patients, including comparisons.
+- **Two single-engine builds**, selected by `RAG_ENGINE`:
+  - **GraphRAG**: an LLM extracts facts into a fixed Neo4j schema, answered by parameterized Cypher (lab values, TNM staging, ER/PR/HER2/Ki-67, treatment history).
+  - **PageIndex**: the LLM navigates a per-patient tree of report summaries. No embeddings.
+- **Evidence grounding**: every claim cites a source page and chunk; citations that don't match retrieved evidence are dropped; confidence badges (High ≥ 80%, Medium 50–79%, Low < 50%).
+- **Upload sandbox**: a user's own PDF is ingested into an isolated, per-session index and purged afterwards.
+- **No cloud database**: Neo4j runs locally, bundled inside the GraphRAG image. That rules out a cloud database pausing after inactivity.
+- **Two-tier LLMs**: answers and uploaded reports use a local GGUF model (nothing leaves the host); the persistent Patient A/B indexes are built once with an external model (Azure OpenAI `gpt-5.4-mini`).
 
 ---
 
 ## Repository Structure
 
 ```text
-├── app.py                      # Streamlit clinical dashboard (shared by both frontends)
-├── app_graph.py                # GraphRAG-only frontend entry point
-├── app_pageindex.py            # PageIndex-only frontend entry point
-├── engine.py                   # RAG_ENGINE selection ('graph' or 'pageindex')
-├── orchestrate.py              # Query classification, routing, and answer synthesis
-├── patients.py                 # Registry and metadata for enrolled patients
-├── evidence_store.py           # Structured evidence records and citation schemas
-├── ingest.py                   # PDF rendering and page image extraction
-├── ocr.py                      # Bilingual (English + Devanagari) OCR engine
-├── split_reports.py            # Clinical report segmentation and anchor detection
-├── chunk.py                    # Semantic chunking and evidence record packaging
-├── normalize.py                # Oncology terminology normalization & regex extractors
-├── llm_client.py               # Unified LLM wrapper (Gemini, Claude, OpenAI, Local GGUF)
-├── device_utils.py             # Hardware auto-detection (CUDA/CPU) and runtime synchronization
-├── temp_session.py             # Ephemeral single-report sandbox session manager
-├── download_models.py          # Automated downloader for OCR and GGUF model weights
-├── rebuild_backends.py         # Utility script to wipe and rebuild GraphRAG and PageIndex
-├── run_pipeline_phase1.py      # Core data preparation pipeline runner
-├── magic-pdf.json              # MinerU OCR configuration
-├── requirements.txt            # Python dependencies
-├── pytest.ini                  # Pytest configuration
-├── .env.example                # Environment variables template
-├── docs/                       # Specifications and architecture guides
-│   ├── Medical_RAG_System_SRS_v2.md
-│   └── BUILD_GUIDE_v2.md
-├── scripts/                    # Maintenance utilities
-│   └── install_ocr_resources.py  # Patches magic-pdf OCR configs to match models/OCR
-├── graph_backend/              # GraphRAG implementation
-│   ├── build.py                # Neo4j knowledge graph construction
-│   ├── retrieve.py             # Cypher query templates and fact extraction
-│   └── schema.cypher           # Graph constraints and node schemas
-├── pageindex_backend/          # PageIndex implementation
-│   ├── build.py                # Hierarchical tree index builder
-│   └── retrieve.py             # LLM reasoning tree traversal
-├── data/                       # Data directory
-│   ├── raw/                    # Source patient PDFs
-│   └── normalization/          # Curated medical & oncology term dictionaries
-└── tests/                      # Automated test suite (200 test cases)
+├── api/                     FastAPI backend (the Docker image's server)
+│   └── main.py              /health, /patients, /query, /evidence, /upload_report, /cleanup_session
+├── frontend/                Streamlit UI (deployed on Streamlit Community Cloud)
+│   ├── app_graph.py         entry point: GraphRAG build
+│   ├── app_pageindex.py     entry point: PageIndex build
+│   ├── app.py               the shared dashboard both entry points run
+│   ├── api_client.py        HTTP client for the backend
+│   └── requirements.txt     frontend-only dependencies
+├── core/                    shared foundations
+│   ├── engine.py            RAG_ENGINE selection ('graph' | 'pageindex')
+│   ├── llm_client.py        local GGUF / OpenAI & Azure OpenAI / Gemini / Anthropic wrapper
+│   ├── patients.py          patient registry
+│   └── device_utils.py      CPU/GPU detection
+├── pipeline/                ingestion: PDF → evidence records
+│   ├── ingest.py            PDF → page images
+│   ├── ocr.py               bilingual (English + Devanagari) OCR
+│   ├── split_reports.py     report boundaries and dates
+│   ├── normalize.py         medical terminology normalization
+│   ├── chunk.py             chunking + evidence records
+│   └── evidence_store.py    evidence JSON read/write
+├── graph_backend/           GraphRAG: build.py, retrieve.py, schema.cypher
+├── pageindex_backend/       PageIndex: build.py, retrieve.py
+├── services/
+│   ├── orchestrate.py       question → retrieval → cited answer
+│   └── temp_session.py      upload sandbox lifecycle
+├── scripts/                 command-line tools
+│   ├── run_pipeline_phase1.py    OCR → split → normalize → chunk → evidence
+│   ├── rebuild_backends.py       rebuild the graph + PageIndex (external LLM)
+│   ├── download_models.py        fetch OCR and GGUF weights
+│   └── install_ocr_resources.py  patch magic-pdf configs to match models/OCR
+├── config/                  magic-pdf.json (MinerU) and ocr_resources/
+├── docker/
+│   ├── entrypoint.sh        starts the bundled Neo4j instances, then the API
+│   └── neo4j-dev.yml        the same two Neo4j instances for local development
+├── eval/                    extraction-quality eval against a hand-annotated gold set
+├── tests/                   pytest suite + manual acceptance checklist
+├── data/                    patient data (gitignored except data/normalization/)
+├── models/                  GGUF and OCR weights (gitignored)
+├── Dockerfile               one backend image per engine
+├── requirements.txt         full local install (frontend + backend)
+└── requirements-backend.txt backend image dependencies
 ```
+
+### Data layout
+
+| Folder | Contents | Produced by |
+|---|---|---|
+| `data/raw/` | source PDFs (`patient_a.pdf`, `patient_b.pdf`) | you |
+| `data/pages/`, `data/ocr/` | page images, per-page OCR | `run_pipeline_phase1.py` |
+| `data/reports/`, `data/evidence/` | report spans, chunks, evidence records | `run_pipeline_phase1.py` |
+| `data/graph/` | extracted graph triples, shipped in the GraphRAG image | `rebuild_backends.py` |
+| `data/pageindex/` | PageIndex trees | `rebuild_backends.py` |
+| `data/normalization/` | curated term dictionaries (tracked in git) | hand-maintained |
 
 ---
 
 ## Prerequisites
 
-- **Python**: 3.10 to 3.13
-- **Neo4j**: Neo4j AuraDB (cloud) or a local Neo4j 5.x instance with Bolt enabled
-- **Poppler** (for PDF rasterization via `pdf2image`):
-  - **Ubuntu/Debian**: `sudo apt-get install -y poppler-utils`
-  - **macOS**: `brew install poppler`
-  - **Windows**: Install via `winget install -e --id osdn.poppler` or download binary releases and add to `PATH`.
+- **Python** 3.10–3.13
+- **Docker**, for the local Neo4j (development) and the backend images
+- **Poppler** for `pdf2image`: `apt-get install poppler-utils`, `brew install poppler`, or on Windows `winget install -e --id osdn.poppler` (or set `POPPLER_PATH`)
+- An **Azure OpenAI** (or OpenAI) key with a `gpt-5.4-mini` deployment, needed only to rebuild the persistent indexes
 
 ---
 
-## Quickstart
-
-### 1. Clone & Set Up Virtual Environment
+## Quickstart (local development)
 
 ```bash
-git clone https://github.com/Param45/Medical-RAG.git
-cd Medical-RAG
-
 python -m venv .venv
-# On Windows:
-.venv\Scripts\activate
-# On Linux/macOS:
-source .venv/bin/activate
+.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+python scripts/install_ocr_resources.py
+python scripts/download_models.py --all
+
+cp .env.example .env              # fill in passwords, EXTERNAL_LLM_*, LLM_API_KEY
+
+# Local Neo4j (GraphRAG only): persistent on 7687, upload sandbox on 7688
+docker compose -f docker/neo4j-dev.yml --env-file .env up -d
+
+python scripts/run_pipeline_phase1.py      # PDFs in data/raw/ → evidence records
+python scripts/rebuild_backends.py         # graph + PageIndex (external LLM, paid)
+
+streamlit run frontend/app_graph.py        # or: streamlit run frontend/app_pageindex.py
 ```
 
-### 2. Install Dependencies
+The app opens at `http://localhost:8501`. Run one frontend at a time from the same checkout: both use the same `data/temp_*` sandbox paths.
+
+If the local Neo4j volume is ever reset, refill it from the saved triples without paying for another rebuild:
 
 ```bash
-pip install --upgrade pip
-pip install -r requirements.txt
+python scripts/rebuild_backends.py --graph-from-cache
 ```
 
-### 3. Configure Environment Variables
+---
 
-Copy the template file to `.env` and fill in your connection details:
+## Configuration
 
-```bash
-cp .env.example .env
-```
+All settings live in `.env` (template: [.env.example](.env.example)).
 
-Key variables to configure:
-- `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`: Your Neo4j instance credentials.
-- `LLM_PROVIDER`: Set to `gemini`, `anthropic`, `openai`, or `local`.
-- `LLM_API_KEY`: Required for cloud LLM providers.
+| Setting | Purpose |
+|---|---|
+| `LLM_PROVIDER`, `LLM_MODEL`, `LOCAL_MODEL_PATH` | local GGUF model for answers and the upload sandbox |
+| `EXTERNAL_LLM_PROVIDER`, `EXTERNAL_LLM_MODEL` | external model for persistent rebuilds (`openai`, `gpt-5.4-mini`) |
+| `EXTERNAL_LLM_BASE_URL` | Azure: the full Responses URL with `?api-version=`; blank for api.openai.com |
+| `LLM_API_KEY` | key for the external model |
+| `LLM_CLOUD_RPM` / `TPM` / `RPD` | quotas the build throttles itself to |
+| `NEO4J_URI` / `USERNAME` / `PASSWORD` | persistent Neo4j, `bolt://localhost:7687` |
+| `TEMP_NEO4J_URI` / `USERNAME` / `PASSWORD` | sandbox Neo4j, `bolt://localhost:7688` |
+| `RAG_ENGINE` | set by the entry points and the Docker build arg |
 
-### 4. Launch the Application
+Neo4j passwords must be at least 8 characters; they are applied the first time each instance starts.
 
-Each engine has its own frontend; run the one you want:
+---
 
-```bash
-streamlit run app_graph.py       # GraphRAG (Neo4j) build
-streamlit run app_pageindex.py   # PageIndex (Tree Index) build
-```
+## Backend Docker Images
 
-The workstation will be accessible at `http://localhost:8501`. Run only one at a time
-from the same checkout: both use the same `data/temp_*` sandbox paths.
-
-On Streamlit Community Cloud, deploy the two frontends as two apps, with `app_graph.py`
-or `app_pageindex.py` as the main file and `BACKEND_API_URL` pointing at the matching backend.
-
-### 5. Backend Docker Images
-
-One image per engine, from the same Dockerfile (`RAG_ENGINE` is required):
+One image per engine, from the same Dockerfile:
 
 ```bash
 docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
@@ -140,41 +147,19 @@ docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
 docker run --env-file .env -p 8000:8000 medrag-graph   # or medrag-pageindex
 ```
 
-A backend answers only for its own engine (`/health` reports it; a `/query` for the other
-engine returns 400). The PageIndex build never connects to Neo4j.
+- **GraphRAG image**: contains Neo4j Community 5.26. On start, `docker/entrypoint.sh` launches two instances inside the container, bound to `127.0.0.1` (persistent on 7687, sandbox on 7688). The API then loads the persistent graph from `data/graph/` with no LLM calls. **Run `rebuild_backends.py` before building the image**, so `data/graph/` exists.
+- **PageIndex image**: never starts or contacts Neo4j.
+- A backend answers only for its own engine: `/health` reports it, and a `/query` for the other engine returns 400.
+
+On Streamlit Community Cloud, deploy two apps with main file `frontend/app_graph.py` or `frontend/app_pageindex.py`, and `BACKEND_API_URL` pointing at the matching backend. Streamlit Cloud picks up `frontend/requirements.txt`.
 
 ---
 
-## Pipeline Administration
-
-The application contains an integrated **Admin & Ingestion Control Panel** in the Streamlit UI. Alternatively, data operations can be triggered via CLI:
-
-- **Run Full Phase 1 Ingestion Pipeline**:
-  ```bash
-  python run_pipeline_phase1.py
-  ```
-- **Wipe and Rebuild GraphRAG & PageIndex**:
-  ```bash
-  python rebuild_backends.py
-  ```
-- **Download Local Model Weights (Optional)**:
-  ```bash
-  python download_models.py --all
-  ```
-
----
-
-## Verification & Testing
-
-The repository includes a comprehensive test suite covering all modules:
+## Testing
 
 ```bash
-pytest tests/
+pytest -q                                          # full suite, ~30 s, no network needed
+python eval/run_extraction_eval.py --label mylabel --n 8   # extraction quality (local model)
 ```
 
-To run a specific test suite:
-```bash
-pytest tests/test_orchestrate.py
-pytest tests/test_graph_retrieve.py
-pytest tests/test_pageindex_retrieve.py
-```
+Manual acceptance checklist: [tests/manual_checklist.md](tests/manual_checklist.md).

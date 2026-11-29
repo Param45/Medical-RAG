@@ -42,7 +42,7 @@ def _resolve_local_model_path(model_path_or_name: Optional[str] = None) -> str:
         return str(path_obj.resolve())
 
     # 2. Check within ./models directory
-    project_root = Path(__file__).parent
+    project_root = Path(__file__).parent.parent
     models_dir = project_root / "models"
     in_models = models_dir / path_obj.name
     if in_models.exists() and in_models.is_file():
@@ -50,7 +50,7 @@ def _resolve_local_model_path(model_path_or_name: Optional[str] = None) -> str:
 
     # 3. If not found, attempt auto-download using download_models
     try:
-        from download_models import download_llm_model
+        from scripts.download_models import download_llm_model
         print(f"[LOCAL LLM] Model '{path_obj.name}' not found locally. Auto-downloading...")
         downloaded = download_llm_model(filename=path_obj.name, target_dir=models_dir)
         return str(Path(downloaded).resolve())
@@ -76,7 +76,7 @@ def _get_local_llama_client(model_path: Optional[str] = None) -> Any:
             "Install it via `pip install llama-cpp-python`."
         ) from e
 
-    from device_utils import get_llama_gpu_layers
+    from core.device_utils import get_llama_gpu_layers
 
     # 8192 matches .env.example; the 4096 default used to truncate or reject the
     # answer prompt whenever .env was absent, as it is inside the backend image.
@@ -316,33 +316,48 @@ def _call_openai(
     messages: List[Dict[str, str]],
     system: Optional[str] = None,
 ) -> str:
-    """Call OpenAI or OpenAI-compatible API using openai SDK."""
+    """
+    Call OpenAI, or Azure OpenAI when EXTERNAL_LLM_BASE_URL is an Azure endpoint, through
+    the Responses API. On Azure, `model` is the deployment name.
+    """
     try:
         import openai
     except ImportError as e:
         raise ImportError(
             "openai package is required for LLM_PROVIDER=openai. Run `pip install openai`."
         ) from e
+    from urllib.parse import parse_qs, urlsplit
 
-    client = openai.OpenAI(api_key=api_key)
-    formatted_messages: List[Dict[str, str]] = []
-    if system:
-        formatted_messages.append({"role": "system", "content": system})
-
-    for m in messages:
-        formatted_messages.append(
-            {
-                "role": m.get("role", "user"),
-                "content": m.get("content", ""),
-            }
+    base_url = os.getenv("EXTERNAL_LLM_BASE_URL", "").strip()
+    url = urlsplit(base_url)
+    if url.hostname and url.hostname.endswith(".azure.com"):
+        # The resource host is the endpoint; the api-version rides in the URL's query string.
+        api_version = parse_qs(url.query).get("api-version", [None])[0]
+        if not api_version:
+            raise ValueError("EXTERNAL_LLM_BASE_URL for Azure must include ?api-version=...")
+        client = openai.AzureOpenAI(
+            api_key=api_key,
+            azure_endpoint=f"{url.scheme}://{url.netloc}",
+            api_version=api_version,
         )
+    else:
+        client = openai.OpenAI(api_key=api_key, base_url=base_url or None)
 
-    response = client.chat.completions.create(
-        model=model,
-        messages=formatted_messages,
-    )
-    choice = response.choices[0]
-    return choice.message.content or ""
+    kwargs: Dict[str, Any] = {
+        "model": model,
+        "input": [
+            {"role": m.get("role", "user"), "content": m.get("content", "")} for m in messages
+        ],
+    }
+    if system:
+        kwargs["instructions"] = system
+    # GPT-5.1+ bill reasoning as output tokens; pinning 'none' (the documented default)
+    # keeps a rebuild's cost predictable whatever the deployment's default is.
+    if re.match(r"gpt-5\.\d", model):
+        kwargs["reasoning"] = {"effort": "none"}
+
+    response = client.responses.create(**kwargs)
+    return response.output_text or ""
 
 
 # ==============================================================================
@@ -465,7 +480,7 @@ def parse_json_object(text: str) -> Optional[Dict[str, Any]]:
 # ==============================================================================
 # CLOUD PROVIDER RATE LIMITING
 #
-# Free-tier Gemini quotas are enforced per minute and per day. A rebuild issues
+# Cloud quotas (Azure OpenAI deployment limits) are enforced per minute and per day. A rebuild issues
 # ~110 calls back to back, so without throttling the provider starts returning 429
 # a few seconds in and the build dies partway through, leaving a half-populated
 # graph. Cloud calls therefore pass through a sliding window sized from .env.
@@ -532,7 +547,7 @@ def throttle_cloud_call(est_tokens: int) -> None:
 # query classification, and final clinical answer synthesis).
 #
 # If the Local LLM degrades results or makes things worse on heavy ingestion tasks,
-# you can switch back to the External Cloud LLM (Gemini) by changing this single
+# you can switch back to the External Cloud LLM (EXTERNAL_LLM_*, gpt-5.4-mini) by changing this single
 # line in code:
 #     USE_LOCAL_LLM_EVERYWHERE = False
 #
@@ -558,7 +573,7 @@ def chat(
 
     By default, routes ALL tasks to the Local LLM (MedGemma GGUF).
     If USE_LOCAL_LLM_EVERYWHERE is set to False (or use_external=True is passed),
-    ingestion / build tasks route to the configured external cloud provider (Gemini).
+    ingestion / build tasks route to the configured external cloud provider (EXTERNAL_LLM_PROVIDER, default openai).
 
     Args:
         messages: List of message dicts with keys 'role' ('user'|'assistant'|'model') and 'content'.
@@ -584,21 +599,9 @@ def chat(
         if USE_LOCAL_LLM_EVERYWHERE and not use_external:
             # Default everywhere to Local LLM
             provider = os.getenv("LLM_PROVIDER", "local").strip().lower()
-        elif use_external:
-            # Explicit call-level override for external LLM
-            provider = (
-                os.getenv("LLM_PROVIDER_EXTERNAL")
-                or os.getenv("LLM_BUILD_PROVIDER")
-                or "gemini"
-            ).strip().lower()
-        elif task_norm in ("build", "ingestion", "rebuild"):
-            # When USE_LOCAL_LLM_EVERYWHERE is False, route build tasks to external LLM
-            provider = (
-                os.getenv("LLM_PROVIDER_EXTERNAL")
-                or os.getenv("LLM_BUILD_PROVIDER")
-                or os.getenv("LLM_PROVIDER_INGESTION")
-                or "gemini"
-            ).strip().lower()
+        elif use_external or task_norm in ("build", "ingestion", "rebuild"):
+            # Explicit external call, or a build task while USE_LOCAL_LLM_EVERYWHERE is False
+            provider = (os.getenv("EXTERNAL_LLM_PROVIDER") or "openai").strip().lower()
         elif task_norm in ("inference", "query", "retrieve"):
             provider = (
                 os.getenv("LLM_INFERENCE_PROVIDER")
@@ -616,12 +619,7 @@ def chat(
                 or "medgemma-1.5-4b-it-Q4_K_M.gguf"
             ).strip()
         elif use_external or (not USE_LOCAL_LLM_EVERYWHERE and task_norm in ("build", "ingestion", "rebuild")):
-            model = (
-                os.getenv("LLM_MODEL_EXTERNAL")
-                or os.getenv("LLM_BUILD_MODEL")
-                or os.getenv("LLM_MODEL_INGESTION")
-                or ("gemini-3.5-flash-lite" if provider in ("gemini", "google") else "")
-            ).strip()
+            model = os.getenv("EXTERNAL_LLM_MODEL", "").strip()
         elif task_norm in ("inference", "query", "retrieve"):
             model = (
                 os.getenv("LLM_INFERENCE_MODEL")
@@ -633,11 +631,7 @@ def chat(
 
     if not api_key:
         if use_external or (not USE_LOCAL_LLM_EVERYWHERE and task_norm in ("build", "ingestion", "rebuild")):
-            api_key = (
-                os.getenv("LLM_API_KEY")
-                or os.getenv("LLM_BUILD_API_KEY")
-                or ""
-            ).strip()
+            api_key = os.getenv("LLM_API_KEY", "").strip()
         elif task_norm in ("inference", "query", "retrieve"):
             api_key = (
                 os.getenv("LLM_INFERENCE_API_KEY")
@@ -662,12 +656,12 @@ def chat(
             "llama_cpp": "medgemma-1.5-4b-it-Q4_K_M.gguf",
             "gguf": "medgemma-1.5-4b-it-Q4_K_M.gguf",
             "medgemma": "medgemma-1.5-4b-it-Q4_K_M.gguf",
-            "gemini": os.getenv("LLM_MODEL_EXTERNAL", "gemini-3.1-flash-lite"),
-            "google": os.getenv("LLM_MODEL_EXTERNAL", "gemini-3.1-flash-lite"),
+            "gemini": "gemini-3.1-flash-lite",
+            "google": "gemini-3.1-flash-lite",
             "anthropic": "claude-3-5-sonnet-20241022",
-            "openai": "gpt-4o",
+            "openai": "gpt-5.4-mini",
         }
-        model = defaults.get(provider, "medgemma-1.5-4b-it-Q4_K_M.gguf" if is_local else "gemini-3.1-flash-lite")
+        model = defaults.get(provider, "medgemma-1.5-4b-it-Q4_K_M.gguf" if is_local else "gpt-5.4-mini")
 
     last_error: Optional[Exception] = None
     total_attempts = 1 + max_retries

@@ -26,10 +26,10 @@ if hasattr(sys.stdout, "reconfigure"):
 
 # Ensure magic-pdf config is synchronized with detected hardware (CUDA or CPU)
 try:
-    from device_utils import sync_mineru_config
+    from core.device_utils import sync_mineru_config
     sync_mineru_config()
 except Exception:
-    os.environ.setdefault("MINERU_TOOLS_CONFIG_JSON", str(Path(__file__).parent / "magic-pdf.json"))
+    os.environ.setdefault("MINERU_TOOLS_CONFIG_JSON", str(Path(__file__).parent.parent / "config" / "magic-pdf.json"))
 
 try:
     from magic_pdf.model.sub_modules.ocr.paddleocr2pytorch.pytorch_paddle import PytorchPaddleOCR
@@ -332,7 +332,7 @@ def ocr_all_pages(
 
 
 if __name__ == "__main__":
-    from patients import all_patient_ids
+    from core.patients import all_patient_ids
 
     for pid in all_patient_ids():
         print(f"\n{'='*50}\nStarting OCR for patient: {pid}\n{'='*50}")

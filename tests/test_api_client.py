@@ -6,9 +6,7 @@ import os
 from unittest.mock import MagicMock, patch
 import pytest
 
-import api_client
-
-
+from frontend import api_client
 def test_api_client_unconfigured():
     with patch.dict(os.environ, {}, clear=True):
         assert api_client.is_remote_mode() is False

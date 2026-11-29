@@ -4,17 +4,18 @@ Tests for LLM Client Wrapper (SRS §5.6, BUILD_GUIDE Task 2.1).
 All tests use mocks to avoid spending live API credits or loading large models.
 """
 
+import json
 from unittest.mock import MagicMock, patch
 import pytest
 
-import llm_client
-from normalize import llm_normalize, NormalizedEntity
+from core import llm_client
+from pipeline.normalize import llm_normalize, NormalizedEntity
 
 
 class TestLLMClientLocal:
     """Tests for Local LLM (MedGemma / Llama-cpp) provider dispatch."""
 
-    @patch("llm_client._call_local")
+    @patch("core.llm_client._call_local")
     def test_local_dispatch_basic(self, mock_local, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "local")
         monkeypatch.setenv("LLM_MODEL", "medgemma-1.5-4b-it-Q4_K_M.gguf")
@@ -39,7 +40,7 @@ class TestLLMClientLocal:
             "choices": [{"message": {"content": "Local inference reply"}}]
         }
 
-        with patch("llm_client._get_local_llama_client", return_value=mock_llama_instance):
+        with patch("core.llm_client._get_local_llama_client", return_value=mock_llama_instance):
             messages = [{"role": "user", "content": "Test prompt"}]
             result = llm_client._call_local(
                 model="medgemma-1.5-4b-it-Q4_K_M.gguf",
@@ -56,7 +57,7 @@ class TestLLMClientLocal:
 class TestLLMClientGemini:
     """Tests for Gemini provider dispatch."""
 
-    @patch("llm_client._call_gemini")
+    @patch("core.llm_client._call_gemini")
     def test_gemini_dispatch_basic(self, mock_gemini, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("LLM_API_KEY", "test_key_123")
@@ -127,7 +128,7 @@ class TestLLMClientGemini:
 class TestLLMClientAnthropic:
     """Tests for Anthropic provider dispatch."""
 
-    @patch("llm_client._call_anthropic")
+    @patch("core.llm_client._call_anthropic")
     def test_anthropic_dispatch(self, mock_anthropic, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "anthropic")
         monkeypatch.setenv("LLM_API_KEY", "sk-ant-test")
@@ -150,7 +151,7 @@ class TestLLMClientAnthropic:
 class TestLLMClientOpenAI:
     """Tests for OpenAI provider dispatch."""
 
-    @patch("llm_client._call_openai")
+    @patch("core.llm_client._call_openai")
     def test_openai_dispatch(self, mock_openai, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "openai")
         monkeypatch.setenv("LLM_API_KEY", "sk-test")
@@ -170,6 +171,62 @@ class TestLLMClientOpenAI:
         )
 
 
+class TestCallOpenAIWire:
+    """What _call_openai actually sends, captured offline by a mock HTTP transport."""
+
+    def _capture(self, monkeypatch, base_url, model="gpt-5.4-mini"):
+        import httpx
+        import openai
+
+        seen = {}
+
+        def handler(request):
+            seen["url"] = str(request.url)
+            seen["headers"] = request.headers
+            seen["body"] = json.loads(request.content)
+            return httpx.Response(200, json={
+                "id": "resp_1", "object": "response", "created_at": 0, "model": model,
+                "status": "completed",
+                "output": [{"type": "message", "id": "msg_1", "status": "completed", "role": "assistant",
+                            "content": [{"type": "output_text", "text": "[]", "annotations": []}]}],
+            })
+
+        transport = httpx.Client(transport=httpx.MockTransport(handler))
+        for cls in ("AzureOpenAI", "OpenAI"):
+            real = getattr(openai, cls)
+            monkeypatch.setattr(openai, cls, lambda real=real, **kw: real(**kw, http_client=transport))
+        monkeypatch.setenv("EXTERNAL_LLM_BASE_URL", base_url)
+
+        reply = llm_client._call_openai(
+            api_key="azure-key", model=model,
+            messages=[{"role": "user", "content": "chunk"}], system="rules",
+        )
+        return reply, seen
+
+    def test_azure_responses_endpoint(self, monkeypatch):
+        reply, seen = self._capture(
+            monkeypatch,
+            "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview",
+        )
+        assert reply == "[]"
+        assert seen["url"] == "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview"
+        assert seen["headers"]["api-key"] == "azure-key"
+        assert seen["body"]["model"] == "gpt-5.4-mini"
+        assert seen["body"]["instructions"] == "rules"
+        assert seen["body"]["input"] == [{"role": "user", "content": "chunk"}]
+        assert seen["body"]["reasoning"] == {"effort": "none"}
+
+    def test_plain_openai_without_reasoning_for_older_models(self, monkeypatch):
+        _, seen = self._capture(monkeypatch, "", model="gpt-4o")
+        assert seen["url"] == "https://api.openai.com/v1/responses"
+        assert "reasoning" not in seen["body"]
+
+    def test_azure_url_without_api_version_is_rejected(self, monkeypatch):
+        monkeypatch.setenv("EXTERNAL_LLM_BASE_URL", "https://res.cognitiveservices.azure.com/openai/responses")
+        with pytest.raises(ValueError, match="api-version"):
+            llm_client._call_openai(api_key="k", model="gpt-5.4-mini", messages=[])
+
+
 class TestLLMClientErrorsAndRetry:
     """Tests for retry logic and error reporting."""
 
@@ -185,7 +242,7 @@ class TestLLMClientErrorsAndRetry:
         with pytest.raises(RuntimeError, match="Unsupported LLM_PROVIDER"):
             llm_client.chat([{"role": "user", "content": "test"}])
 
-    @patch("llm_client._call_gemini")
+    @patch("core.llm_client._call_gemini")
     def test_retry_on_transient_failure_succeeds(self, mock_gemini, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("LLM_API_KEY", "test_key")
@@ -198,7 +255,7 @@ class TestLLMClientErrorsAndRetry:
         assert result == "Recovered!"
         assert mock_gemini.call_count == 2
 
-    @patch("llm_client._call_gemini")
+    @patch("core.llm_client._call_gemini")
     def test_retry_exhaustion_raises_runtime_error(self, mock_gemini, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("LLM_API_KEY", "test_key")
@@ -215,7 +272,7 @@ class TestLLMClientErrorsAndRetry:
 class TestLLMNormalizeIntegration:
     """Tests for normalize.llm_normalize integration with llm_client."""
 
-    @patch("llm_client.chat")
+    @patch("core.llm_client.chat")
     def test_llm_normalize_success(self, mock_chat):
         mock_chat.return_value = '{"canonical": "Modified Radical Mastectomy", "type": "Procedure"}'
 
@@ -230,7 +287,7 @@ class TestLLMNormalizeIntegration:
         # 0.90 - 0.1 penalty = 0.80
         assert result.confidence == 0.80
 
-    @patch("llm_client.chat")
+    @patch("core.llm_client.chat")
     def test_llm_normalize_with_code_fences(self, mock_chat):
         mock_chat.return_value = '```json\n{"canonical": "Paclitaxel", "type": "Medication"}\n```'
 
@@ -242,21 +299,21 @@ class TestLLMNormalizeIntegration:
         assert result.method == "llm"
         assert result.confidence == 0.90
 
-    @patch("llm_client.chat")
+    @patch("core.llm_client.chat")
     def test_llm_normalize_null_response(self, mock_chat):
         mock_chat.return_value = "null"
 
         result = llm_normalize("unknown random gibberish", context="some text")
         assert result is None
 
-    @patch("llm_client.chat")
+    @patch("core.llm_client.chat")
     def test_llm_normalize_error_graceful_fallback(self, mock_chat):
         mock_chat.side_effect = RuntimeError("API unavailable")
 
         result = llm_normalize("some term", context="some context")
         assert result is None
 
-    @patch("llm_client.chat")
+    @patch("core.llm_client.chat")
     def test_llm_normalize_with_thought_tags_and_preamble(self, mock_chat):
         mock_chat.return_value = (
             "<thought>Analyzing clinical context...</thought>\n"
@@ -274,8 +331,8 @@ class TestLLMNormalizeIntegration:
 class TestTaskRouting:
     """Tests for task-specific routing: Local LLM everywhere by default, minimal-change external fallback."""
 
-    @patch("llm_client._call_gemini")
-    @patch("llm_client._call_local")
+    @patch("core.llm_client._call_gemini")
+    @patch("core.llm_client._call_local")
     def test_default_local_everywhere_routes_build_to_local(self, mock_local, mock_gemini, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "local")
         monkeypatch.setenv("LLM_MODEL", "medgemma-1.5-4b-it-Q4_K_M.gguf")
@@ -294,8 +351,8 @@ class TestTaskRouting:
         )
         mock_gemini.assert_not_called()
 
-    @patch("llm_client._call_gemini")
-    @patch("llm_client._call_local")
+    @patch("core.llm_client._call_gemini")
+    @patch("core.llm_client._call_local")
     def test_default_local_everywhere_routes_inference_to_local(self, mock_local, mock_gemini, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "local")
         monkeypatch.setenv("LLM_MODEL", "medgemma-1.5-4b-it-Q4_K_M.gguf")
@@ -314,33 +371,44 @@ class TestTaskRouting:
         )
         mock_gemini.assert_not_called()
 
-    @patch("llm_client._call_gemini")
-    @patch("llm_client._call_local")
-    def test_use_external_flag_routes_to_gemini(self, mock_local, mock_gemini, monkeypatch):
-        monkeypatch.setenv("LLM_PROVIDER_EXTERNAL", "gemini")
-        monkeypatch.setenv("LLM_MODEL_EXTERNAL", "gemini-3.5-flash-lite")
-        monkeypatch.setenv("LLM_API_KEY", "test_gemini_key")
+    @patch("core.llm_client._call_openai")
+    @patch("core.llm_client._call_local")
+    def test_use_external_flag_routes_to_openai(self, mock_local, mock_openai, monkeypatch):
+        monkeypatch.setenv("EXTERNAL_LLM_PROVIDER", "openai")
+        monkeypatch.setenv("EXTERNAL_LLM_MODEL", "gpt-5.4-mini")
+        monkeypatch.setenv("LLM_API_KEY", "test_openai_key")
 
-        mock_gemini.return_value = "External Gemini output"
+        mock_openai.return_value = "External OpenAI output"
 
         messages = [{"role": "user", "content": "Extract triples"}]
         res = llm_client.chat(messages, task="build", use_external=True)
 
-        assert res == "External Gemini output"
-        mock_gemini.assert_called_once_with(
-            api_key="test_gemini_key",
-            model="gemini-3.5-flash-lite",
+        assert res == "External OpenAI output"
+        mock_openai.assert_called_once_with(
+            api_key="test_openai_key",
+            model="gpt-5.4-mini",
             messages=messages,
             system=None,
         )
         mock_local.assert_not_called()
 
-    @patch("llm_client._call_gemini")
-    @patch("llm_client._call_local")
+    @patch("core.llm_client._call_openai")
+    def test_external_defaults_to_openai_gpt_5_4_mini(self, mock_openai, monkeypatch):
+        monkeypatch.delenv("EXTERNAL_LLM_PROVIDER", raising=False)
+        monkeypatch.delenv("EXTERNAL_LLM_MODEL", raising=False)
+        monkeypatch.setenv("LLM_API_KEY", "k")
+        mock_openai.return_value = "ok"
+
+        llm_client.chat([{"role": "user", "content": "x"}], use_external=True)
+
+        assert mock_openai.call_args.kwargs["model"] == "gpt-5.4-mini"
+
+    @patch("core.llm_client._call_gemini")
+    @patch("core.llm_client._call_local")
     def test_toggle_off_routes_build_to_gemini(self, mock_local, mock_gemini, monkeypatch):
         monkeypatch.setattr(llm_client, "USE_LOCAL_LLM_EVERYWHERE", False)
-        monkeypatch.setenv("LLM_BUILD_PROVIDER", "gemini")
-        monkeypatch.setenv("LLM_BUILD_MODEL", "gemini-3.5-flash-lite")
+        monkeypatch.setenv("EXTERNAL_LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("EXTERNAL_LLM_MODEL", "gemini-3.5-flash-lite")
         monkeypatch.setenv("LLM_API_KEY", "test_gemini_key")
 
         mock_gemini.return_value = "Gemini build output"
@@ -357,7 +425,7 @@ class TestTaskRouting:
         )
         mock_local.assert_not_called()
 
-    @patch("llm_client._call_local")
+    @patch("core.llm_client._call_local")
     def test_chat_build_convenience_helper_defaults_to_local(self, mock_local, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "local")
         monkeypatch.setenv("LLM_MODEL", "medgemma-1.5-4b-it-Q4_K_M.gguf")
@@ -369,7 +437,7 @@ class TestTaskRouting:
         assert res == "Build summary"
         mock_local.assert_called_once()
 
-    @patch("llm_client._call_local")
+    @patch("core.llm_client._call_local")
     def test_chat_inference_convenience_helper(self, mock_local, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "local")
         monkeypatch.setenv("LLM_MODEL", "medgemma-1.5-4b-it-Q4_K_M.gguf")

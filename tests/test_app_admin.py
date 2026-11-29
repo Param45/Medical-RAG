@@ -8,12 +8,12 @@ import re
 
 import pytest
 
-from app import render_user_report_tab
+from frontend.app import render_user_report_tab
 import graph_backend.build as graph_build
 from graph_backend.build import TEMP_NEO4J_CONFIG, get_driver_for_patient, get_temp_driver
 from pageindex_backend.build import build_structured_facts
-from patients import PATIENTS, is_temp_patient, register_patient, unregister_patient
-from temp_session import (
+from core.patients import PATIENTS, is_temp_patient, register_patient, unregister_patient
+from services.temp_session import (
     cleanup_temp_patient,
     get_temp_patient_paths,
     ingest_user_report,
@@ -89,16 +89,16 @@ def test_no_neo4j_secret_defaults_in_source():
 
 
 @pytest.mark.parametrize("engine", ["graph", "pageindex"])
-@patch("temp_session.cleanup_temp_patient")
-@patch("temp_session.build_pageindex_for_patient")
-@patch("temp_session.build_graph_for_patient")
-@patch("temp_session.run_schema_init")
-@patch("temp_session.get_temp_driver")
-@patch("temp_session.chunk_patient")
-@patch("temp_session.split_patient_reports")
-@patch("temp_session.ocr_all_pages")
-@patch("temp_session.render_pdf_to_pages")
-@patch("temp_session.load_evidence")
+@patch("services.temp_session.cleanup_temp_patient")
+@patch("services.temp_session.build_pageindex_for_patient")
+@patch("services.temp_session.build_graph_for_patient")
+@patch("services.temp_session.run_schema_init")
+@patch("services.temp_session.get_temp_driver")
+@patch("services.temp_session.chunk_patient")
+@patch("services.temp_session.split_patient_reports")
+@patch("services.temp_session.ocr_all_pages")
+@patch("services.temp_session.render_pdf_to_pages")
+@patch("services.temp_session.load_evidence")
 def test_ingest_user_report_pipeline(
     mock_load_ev,
     mock_render_pdf,
@@ -168,8 +168,8 @@ def test_ingest_user_report_pipeline(
 
 
 @pytest.mark.parametrize("engine", ["graph", "pageindex"])
-@patch("temp_session.delete_temp_patient_graph")
-@patch("temp_session.wipe_temp_neo4j_database")
+@patch("services.temp_session.delete_temp_patient_graph")
+@patch("services.temp_session.wipe_temp_neo4j_database")
 def test_cleanup_temp_patient(mock_wipe_all, mock_delete_graph, engine, monkeypatch):
     """Verify cleanup removes only this session: its disk paths, and its subgraph in the GraphRAG build."""
     monkeypatch.setenv("RAG_ENGINE", engine)
@@ -210,9 +210,9 @@ def test_cleanup_temp_patient(mock_wipe_all, mock_delete_graph, engine, monkeypa
         unregister_patient(other_pid)
 
 
-@patch("temp_session.get_temp_driver")
+@patch("services.temp_session.get_temp_driver")
 def test_delete_temp_patient_graph_is_scoped_to_one_patient(mock_get_temp_driver):
-    from temp_session import delete_temp_patient_graph
+    from services.temp_session import delete_temp_patient_graph
 
     session = mock_get_temp_driver.return_value.session.return_value.__enter__.return_value
     session.run.return_value.consume.return_value.counters.nodes_deleted = 3
@@ -228,7 +228,7 @@ def test_delete_temp_patient_graph_is_scoped_to_one_patient(mock_get_temp_driver
     mock_get_temp_driver.return_value.close.assert_called_once()
 
 
-@patch("temp_session.wipe_temp_neo4j_database")
+@patch("services.temp_session.wipe_temp_neo4j_database")
 def test_purge_skips_neo4j_in_pageindex_build(mock_wipe_neo4j, monkeypatch):
     monkeypatch.setenv("RAG_ENGINE", "pageindex")
     purge_all_temporary_data()

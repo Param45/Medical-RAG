@@ -1,7 +1,7 @@
 # Medical Records RAG — full local development install.
 #
 # The deployed split installs the two files below separately: the Streamlit
-# Community Cloud frontend uses requirements-frontend.txt, the Azure container
+# Community Cloud frontend uses frontend/requirements.txt, the Azure container
 # uses requirements-backend.txt. Running app.py locally in direct mode exercises
 # both halves in one process, so this file pulls in both rather than repeating
 # either list (which previously duplicated the frontend list and left the
@@ -15,5 +15,5 @@
 # pdf2image also needs the poppler binaries, either on PATH or pointed at by
 # POPPLER_PATH. See the Prerequisites section of README.md.
 
--r requirements-frontend.txt
+-r frontend/requirements.txt
 -r requirements-backend.txt

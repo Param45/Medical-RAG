@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api.main import app
-from patients import register_patient, unregister_patient
-from temp_session import is_valid_temp_patient_id, new_temp_patient_id
+from core.patients import register_patient, unregister_patient
+from services.temp_session import is_valid_temp_patient_id, new_temp_patient_id
 
 client = TestClient(app)
 

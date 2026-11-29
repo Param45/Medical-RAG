@@ -5,13 +5,13 @@ Unit tests for Task 5.3: Evidence Panel in Streamlit UI (SRS §9.1.3, FR-9.1.3).
 from unittest.mock import MagicMock, patch
 import pytest
 
-from app import (
+from frontend.app import (
     get_confidence_badge_markdown,
     parse_patient_id_from_evidence_id,
     render_citations_list,
     render_evidence_expander,
 )
-from evidence_store import EvidenceRecord
+from pipeline.evidence_store import EvidenceRecord
 
 
 def test_confidence_badge_markdown():
@@ -48,7 +48,7 @@ def test_parse_patient_id_from_evidence_id():
     assert parse_patient_id_from_evidence_id("") == ""
 
 
-@patch("app.get_evidence_by_id")
+@patch("frontend.app.get_evidence_by_id")
 @patch("streamlit.expander")
 @patch("streamlit.columns")
 @patch("streamlit.tabs")
@@ -101,7 +101,7 @@ def test_render_evidence_expander_found(
     mock_code.assert_called_once_with("Infiltrating duct carcinoma, Grade III", language=None)
 
 
-@patch("app.get_evidence_by_id")
+@patch("frontend.app.get_evidence_by_id")
 @patch("streamlit.expander")
 @patch("streamlit.warning")
 def test_render_evidence_expander_missing(mock_warning, mock_expander, mock_get_ev):
@@ -117,7 +117,7 @@ def test_render_evidence_expander_missing(mock_warning, mock_expander, mock_get_
     mock_warning.assert_called_once()
 
 
-@patch("app.render_evidence_expander")
+@patch("frontend.app.render_evidence_expander")
 @patch("streamlit.markdown")
 def test_render_citations_list(mock_md, mock_render_exp):
     """Verify render_citations_list renders each citation."""
@@ -129,7 +129,7 @@ def test_render_citations_list(mock_md, mock_render_exp):
     mock_render_exp.assert_any_call("patient_a__chunk_1")
 
 
-@patch("app.render_evidence_expander")
+@patch("frontend.app.render_evidence_expander")
 def test_render_citations_list_empty(mock_render_exp):
     """Verify render_citations_list does nothing on empty list."""
     render_citations_list([])
@@ -138,7 +138,7 @@ def test_render_citations_list_empty(mock_render_exp):
 
 def test_extract_and_strip_evidence_brackets():
     """Verify extraction of evidence IDs and clean stripping of raw brackets."""
-    from app import extract_evidence_ids_from_line, strip_evidence_brackets
+    from frontend.app import extract_evidence_ids_from_line, strip_evidence_brackets
 
     line = "Metastatic Breast Cancer [patient_a__report_0022__page_30__chunk_0, patient_a__report_0022__page_32__chunk_0]"
     ids = extract_evidence_ids_from_line(line)
