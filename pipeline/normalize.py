@@ -169,12 +169,23 @@ def compute_abnormal_flag(
         if "-" in clean_val and not clean_val.startswith("-"):
             clean_val = clean_val.split("-")[0].strip()
         # Remove any trailing non-numeric chars (e.g., "142mg" -> "142")
-        match = re.match(r"^([+-]?\d+\.?\d*)", clean_val)
+        match = re.match(r"^([+-]?\d+\.?\d*)\s*(lakhs?|lacs?|l\b)?", clean_val, re.IGNORECASE)
         if not match:
             return None
         numeric_val = float(match.group(1))
     except (ValueError, TypeError):
         return None
+
+    # Count tests are ranged in x10^3/uL or x10^6/uL, but Indian reports write counts
+    # absolute ("8400", "522000") or in lakhs ("5.09L" = 509,000). Comparing those raw
+    # flagged a normal WBC of 8400 as high and a high platelet count of 5.09L as low.
+    unit = str(ref.get("unit", ""))
+    scale = 1e3 if unit.startswith("x10^3") else 1e6 if unit.startswith("x10^6") else None
+    if scale:
+        if match.group(2):
+            numeric_val = numeric_val * 1e5 / scale
+        elif numeric_val >= 1000:
+            numeric_val /= scale
 
     low = float(ref.get("low", 0))
     high = float(ref.get("high", float("inf")))

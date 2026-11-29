@@ -40,6 +40,16 @@ class TestNormalizationImprovements:
         assert canonicalize_lab_name("Custom Novel Marker") == "Custom Novel Marker"
         assert canonicalize_lab_name("") == ""
 
+    def test_abnormal_flag_reads_counts_as_reports_write_them(self):
+        # Values as written on patient_a's flowsheets (pages 2 and 6).
+        assert compute_abnormal_flag("White Blood Cell Count", "8400") == "normal"
+        assert compute_abnormal_flag("White Blood Cell Count", "15000") == "high"
+        assert compute_abnormal_flag("Platelet Count", "265000") == "normal"
+        assert compute_abnormal_flag("Platelet Count", "5.09L") == "high"   # 5.09 lakh = 509,000
+        assert compute_abnormal_flag("Platelet Count", "250") == "normal"   # already x10^3
+        assert compute_abnormal_flag("Absolute Neutrophil Count", "5880") == "normal"
+        assert compute_abnormal_flag("Blood Urea", "26") == "normal"        # urea, not BUN
+
     def test_compute_abnormal_flag_numeric_ranges(self):
         # Hemoglobin (12.0 - 17.5)
         assert compute_abnormal_flag("Hemoglobin", 10.5) == "low"

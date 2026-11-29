@@ -1,0 +1,256 @@
+# Answer-Quality Plan: getting good answers out of local OCR and a local LLM
+
+Status: proposal, 2026-11-30. Only the data fixes in §2.1 are done; the workstreams are not started. §5 gives the order of execution. Companion to [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
+
+## 1. The problem in one paragraph
+
+Every answer is written by the local Qwen2.5-7B on CPU, and every uploaded report is read by local OCR and indexed by that same model. Only the Patient A/B build may use Azure OCR and `gpt-5.4-mini`. A 7B model can't be made as good as the external model by better prompting. The plan therefore stops relying on it for anything code can do, and hands it a small, clean, pre-verified context. Four levers do that:
+
+1. **Do it in code.** Wherever a deterministic parser, template or check can do the job, use it instead of the local model.
+2. **Do the hard work at build time.** For Patient A/B, the reasoning-heavy work moves into the one-time external build: verification, timelines, lab series.
+3. **Show the 7B less, better chosen.** Give it a short context of relevant passages, with short citation labels.
+4. **Check every answer after it is written.** Citations must exist, numbers must match the cited text, and uncited claims are flagged.
+
+None of this can be judged without an answer-level evaluation, which doesn't exist yet. That comes first (§4, WS0).
+
+## 2. Where quality is lost today (findings, with evidence)
+
+Ranked by estimated effect on the final answer. "Measured" means I ran it on the repo's data; the rest comes from reading the code.
+
+### 2.1 Verification of the existing data (2026-11-30)
+
+Everything in `data/` except the two PDFs was generated automatically, and nobody on the project has a medical background. So the generated files were checked against the page images themselves. This is a transcription-level check (does the page say this?), not a clinical review.
+
+| # | Finding | Status |
+|---|---|---|
+| D1 | **The extraction gold set (`eval/gold_patient_a.json`) had errors.** Page 5 required Trastuzumab (Herceptin) as *administered*, but the page lists it only in the protocol; only Taxol 250 mg was given. Page 7 forbade "Hemoglobin" and "Platelet Count", which the image shows are true. Pages 1 and 3 omitted the impression's metastases (bone, adrenal, nodal, pleural) and the recurrence, and the scorer counts any unlisted prediction as wrong, so correct extractions lowered precision. The recorded F1 of 0.40 is therefore not trustworthy. | **Fixed:** gold v2, checked fact by fact against pages 1–8. It is anchored to page numbers (the chunk index would have broken on re-OCR) and adds "acceptable" facts, which are excluded from precision. Old `eval/results/*` files aren't comparable with v2. |
+| D2 | **Abnormal flags were wrong on most real lab values.** Ranges are in thousands per µL, but reports write absolute counts ("8400") or lakhs ("5.09L" = 509,000). Measured on values from these flowsheets: a normal WBC of 8,400, normal platelets of 265,000 and a normal ANC of 5,880 were all flagged **high**, and a high platelet count of 5.09 lakh was flagged **low**. "Blood Urea" carried the BUN range (7–20), so a normal urea of 26 was flagged high. 5 of 6 test values were wrong. | **Fixed** in `compute_abnormal_flag` plus `lab_reference_ranges.json`, with a regression test. The ranges are still not sex-adjusted (both patients are female; Hb uses 12.0–17.5). |
+| D3 | **Report dates and boundaries are often wrong.** The FNAC on page 4 is dated 2016-12-08 (the hospital registration date); the test was done 18 Sep 2017 and reported 25 Sep 2017. Patient A pages 22–35 are dated 2004, a year mentioned in the history, though the visit is 8 Dec 2016. Patient B pages 23–40 (18 pages) were merged into one "flowsheet". Several reports have no date or the wrong type. Dates drive timelines and trends, so these errors reach answers directly. | Open: WS2.4 |
+| D4 | **The generated text contains unredacted personal details.** Names are blacked out on the page images, but the local OCR text of Patient A page 36 contains the patient's full name, a relative's name, a phone number, a home address and the hospital ID. The PDFs' hidden scanner-OCR text layer also keeps a name that is blacked out on the page image (page 1). All of this flows into the evidence store, the indexes, the Docker image, the evidence viewer and the answers. | Decided: treat as de-identified. 7.4 done; 7.2 and 7.3 open (WS7) |
+| D5 | Flowsheet pages carry several dated columns (e.g. 3/12/16 to 17/4/17), but each page gets one report date. | Open: covered by WS2.1 (row chunks carry the column date) |
+
+### Local OCR (all uploads)
+
+| # | Finding | Evidence |
+|---|---|---|
+| O1 | **The local OCR detector shrinks each page to 960 px before finding text.** A 250-dpi page is about 2,067 × 2,923 px, so detection runs at roughly one-third scale and small print disappears. **Measured** on Patient A page 1: the whole "Patient Name" line and the "3" in "56 Years and 3 Months" are missing from the local OCR output. | `det_limit_side_len=960`, `det_limit_type='max'` in magic-pdf's `pytorchocr_utility.py:33-34`; the engine is built with no override at [pipeline/ocr.py:149](pipeline/ocr.py#L149) |
+| O2 | **The OCR output is a bag of fragments, not lines or rows.** Each detected box becomes its own line, joined in detection order. Sentences break into words ("RADIOLOGY / UNIT / Dr. B. / R. / Ambedkar"), and a lab row's test, value and range become separate lines with no tie between them. This is the root of the "lab trends have no data" problem (overview §8 item 1) for uploads. | [pipeline/ocr.py:222](pipeline/ocr.py#L222); **measured** on Patient A pages 1 and 20 |
+| O3 | **Born-digital PDFs are OCR'd anyway.** Many uploaded lab reports are digital and already carry exact text. PyMuPDF is used only when the OCR engine can't be imported. **Measured:** the two dataset PDFs are scans whose text layer is a scanner's hidden OCR (render mode 3, poor quality: "CIICT olChest"), so they must not use it, but a real digital upload should. | [pipeline/ocr.py:158-159](pipeline/ocr.py#L158) |
+| O4 | **Both language models run on every page.** The Hindi (Devanagari) pass runs even on all-English pages, which doubles OCR time. | [pipeline/ocr.py:201-207](pipeline/ocr.py#L201) |
+| O5 | **Uploads are never flagged as handwritten or low quality**, so nothing tells the answer that a page was hard to read. | [pipeline/ocr.py:227](pipeline/ocr.py#L227) |
+
+### What the answer model sees
+
+| # | Finding | Evidence |
+|---|---|---|
+| A1 | **Each piece of evidence is cut to its first 1,000 characters.** **Measured:** this drops 26% of Patient A's page text and 11% of Patient B's (12 and 11 pages are longer). PageIndex passes whole pages, so the cut often removes the lines that answer the question. Azure's markdown tables will make pages longer still. | [services/orchestrate.py:135](services/orchestrate.py#L135) |
+| A2 | **The evidence block is up to 15,000 characters (~4k tokens).** On CPU, reading the prompt is the slow part of each answer. A 7B model also uses long contexts poorly and misses facts in the middle. | [services/orchestrate.py:98](services/orchestrate.py#L98) |
+| A3 | **The model must copy long citation IDs** (`patient_a__report_0001__page_1__chunk_0`) character-perfectly. A repeat penalty of 1.1 is applied to every reply, answers included. It penalises tokens seen recently, exactly what a repeated ID prefix or a number that appears twice ("1.10" in a value and its range) is made of. | [core/llm_client.py:222](core/llm_client.py#L222) |
+| A4 | **The citation check checks nothing.** `extract_and_filter_citations` collects the valid IDs but returns the text unchanged. Invalid citations stay in the answer, uncited sentences pass, and a wrong number with a valid citation passes. | [services/orchestrate.py:41-75](services/orchestrate.py#L41) |
+| A5 | **Graph facts arrive as bare one-liners** ("Diagnosis 'X' documented in CECT (2018-03-20)"), without the source sentence. The model can't explain them, and nothing can check a number against its source. | e.g. [graph_backend/retrieve.py:113-157](graph_backend/retrieve.py#L113) |
+| A6 | **Uncovered graph questions go to the local model writing Cypher**, which a 7B does unreliably. On failure the result is an empty fact list, so the answer is "Not documented" even when the text holds the answer. There is no text-search fallback. | [graph_backend/retrieve.py:830-911](graph_backend/retrieve.py#L830) |
+| A7 | **The routing calls parse free text.** Picking report nodes and classifying intent both ask the 7B for a free-form answer and parse it, though the code already has a schema mechanism that could restrict each answer to the valid IDs or intent names. | [pageindex_backend/retrieve.py:591](pageindex_backend/retrieve.py#L591), [graph_backend/retrieve.py:785](graph_backend/retrieve.py#L785) |
+
+### How the answer is written
+
+| # | Finding | Evidence |
+|---|---|---|
+| G1 | **Style is chosen by a number-word check, not by the view.** Hospital staff asking a non-numeric question get the patient-friendly "reassuring" style; patients asking about values get terse output. | [services/orchestrate.py:185-204](services/orchestrate.py#L185) |
+| G2 | **"If the facts are insufficient to *fully* answer, say Not documented"** pushes a small model to all-or-nothing answers: it either refuses a question it could half-answer or pads it. | [services/orchestrate.py:211](services/orchestrate.py#L211) |
+| G3 | **The disclaimer depends on the model choosing to add it.** | [services/orchestrate.py:214-216](services/orchestrate.py#L214) |
+| G4 | **Structured answers are re-written by the LLM.** Cycle counts, biomarker values and lab values are already computed exactly, then the 7B paraphrases them and can drop or alter one. | [services/orchestrate.py:187-192](services/orchestrate.py#L187) |
+
+### Upload-sandbox indexing (local LLM)
+
+| # | Finding | Evidence |
+|---|---|---|
+| B1 | **Every fact in an upload comes from the 7B extractor** (F1 0.40, valid JSON on 75% of chunks, 60–70 s per chunk). The normalizer already finds lab tests, biomarkers, staging and drugs by dictionary and regex, but that output is only shown to the model as hints and never written to the graph. | [graph_backend/build.py:534-566](graph_backend/build.py#L534); **measured** on Patient A's chunks: 40 LabTest, 10 Biomarker, 14 Medication, 2 Staging mentions |
+
+### Runtime
+
+| # | Finding | Evidence |
+|---|---|---|
+| R1 | **The thread count is wrong inside Azure Container Apps.** It is computed from `os.cpu_count()`, which in a container reports the host's cores, not the container's vCPU limit. The model can then run far more threads than it has CPUs, which slows it badly. | [core/llm_client.py:92](core/llm_client.py#L92) |
+
+## 3. Principles
+
+- **Code beats the 7B wherever it can do the job:** parsing lab rows, biomarkers, staging, counting cycles, ordering by date, adding the disclaimer, checking citations.
+- **Build-time beats query-time.** Patient A/B may use `gpt-5.4-mini` while building, so anything that needs judgement and doesn't depend on the question is precomputed then, verified, and stored with citations.
+- **Show less, choose it better.** The answer model gets the relevant passages, not the first 1,000 characters of each page.
+- **Constrain, then verify.** The code already has a way to force the local model's reply into a fixed schema (used today for extraction). Extend it to routing, then check the finished answer in code.
+- **Measure each change** against the answer eval and keep only what improves it. The overview's measured dead ends (§6) stay dead.
+
+## 4. Workstreams
+
+Size: **S** ≤ half a day, **M** 1–2 days, **L** 3+ days. Every item lists how it is measured.
+
+### WS0. Measurement first (prerequisite)
+
+| Item | What | Size |
+|---|---|---|
+| 0.0 Patient fact sheets | The ground truth for everything below. A per-page fact sheet for both patients (76 pages): report type, the report's true date, diagnoses, procedures, drugs with doses, biomarkers, staging, lab values with their column dates, and negated findings. It is transcribed from the **page images**, not from OCR text, so it doesn't depend on any OCR engine, and is stored in `eval/` as page-anchored JSON. Like gold v2 (§2.1, D1), it is a transcription check, not a clinical review. | M |
+| 0.1 Answer eval | `eval/run_answer_eval.py`: about 30 questions covering UC-1 to UC-6 from `tests/manual_checklist.md`, across both patients and both views, including about 6 questions the records can't answer. Expected and forbidden facts come from the fact sheets (0.0). It scores fact recall, forbidden-fact hits, valid-citation rate, number faithfulness, correct refusals and latency, and runs offline on the local model. | M |
+| 0.2 Independent cross-check | After the Azure OCR run, `gpt-5.4-mini` extracts the same fact sheets from the Azure text. Every disagreement with 0.0 is settled by looking at the page image again. Two independent readings plus the image replace the human medical review the project doesn't have. | S (+~$0.05) |
+| 0.3 OCR reference | After the Azure OCR run, Azure's text for the 76 pages serves as the reference for the local OCR. Word recall and character error rate of local vs Azure give a free yardstick for every WS1 change. | S |
+| 0.4 Shadow upload | Run `patient_a.pdf` through the upload path (local OCR + local 7B) as if a user uploaded it, and score it with 0.1. This measures exactly the local-versus-external gap uploads suffer. It is slow (about 40 min CPU) but free. | S |
+
+### WS1. Local OCR (uploads)
+
+| Item | What | Why | Measure | Size |
+|---|---|---|---|---|
+| 1.1 Detector resolution | Pass `det_limit_side_len` (try 1,600 / 2,048 / 2,560) when building `PytorchPaddleOCR`; its constructor already accepts it. | O1 | word recall vs Azure (0.3); seconds per page | S |
+| 1.2 Rebuild lines and rows from box positions | Group boxes whose vertical ranges overlap into one line and sort them left to right. Join them with a space, or with ` \| ` across wide gaps, so a lab row becomes `SERUM CREATININE \| 1.10 \| mg/dl \| 0.6-1.20`, the same shape as Azure's table rows. Plain geometry, no model. | O2; it also unlocks 2.1 for uploads | row-level lab facts recovered on the shadow upload | M |
+| 1.3 Digital text first | If a page has visible text (not render mode 3) and no full-page scan image, take PyMuPDF's text (with `find_tables()` for rows) and skip OCR. | O3: exact text, much faster | a digital lab report: chars and time vs OCR | S |
+| 1.4 Run the Hindi pass only when needed | Run the Devanagari pass only when the English pass shows a weak or Devanagari signal. | O4: about half the OCR time on English pages | time; no loss on the Hindi test pages | S |
+| 1.5 Flag low-quality pages | Mark a page "low legibility" when OCR confidence is low or many boxes score low. It carries a lower confidence badge, and the answer is told to treat its values cautiously. This is not handwriting detection, but it is an honest proxy for the sandbox (NFR-1). | O5 | confidence on known-bad pages | S |
+| 1.6 Image clean-up (try later) | Deskew and contrast-normalise phone photos before OCR. | Real uploads are often photos; the dataset isn't | only with a photo test set | M |
+
+### WS2. Structure and deterministic facts (both paths)
+
+| Item | What | Why | Measure | Size |
+|---|---|---|---|---|
+| 2.1 Row-level lab chunks | Planned item 7 of the overview. Rows come from Azure tables (persistent) or from 1.2 (uploads). Each lab row becomes its own dated chunk and evidence record. | UC-1 lab trends need dated series; today there are none | dated lab series per patient (today 0 multi-date series) | M |
+| 2.2 Deterministic lab parser | From a row: test name (via `lab_reference_ranges.json` and `resolve_lab_test_name`), value, unit, reference range, abnormal flag (`compute_abnormal_flag` already exists), date. Write `LabResult` facts with no LLM. Rows the parser can't parse go to the LLM. | B1: labs are most report content; code is exact | lab-fact precision and recall on the gold set; extraction calls saved | M |
+| 2.3 Deterministic biomarkers and staging | Where the normalizer already parses a value (ER/PR/HER2/Ki-67, TNM), write the fact directly. The LLM then extracts diagnoses, procedures and medications only. | B1 | biomarker/staging errors (the HER2-polarity bug class, overview §6.10) | S |
+| 2.4 Report dates, types and boundaries | Rules for all patients: prefer labelled document dates ("Reporting Date", "Date of Examination", "Sample Collection Date", "Report Date") over "Reg Date"; ignore dates inside history sentences ("diagnosed ... in 2004"); start a new report at a new letterhead or form title. Persistent patients additionally get one `gpt-5.4-mini` call per page for document type, date and "continues previous page?". Code accepts a model date only if that date appears on the page. | D3 | report type and date accuracy against the fact sheets (0.0) | M |
+| 2.5 Lab ranges printed on the report | When a lab row carries its own reference range (e.g. "0.6-1.20"), use it for the abnormal flag, with the dictionary as fallback (D2). | D2 | flag accuracy against the fact sheets | S |
+
+**Cost note:** 2.1 raises the number of chunks, so the paid rebuild costs more. 2.2 and 2.3 lower it again, because parsed rows need no LLM call. The paid rebuild should therefore run **after** WS2.
+
+### WS3. Persistent build: use the external model where it pays (Patient A/B only)
+
+| Item | What | Why | Cost | Size |
+|---|---|---|---|---|
+| 3.1 Verification pass | After extraction, a second `gpt-5.4-mini` call per chunk checks each fact against its chunk: supported, negated, value and date correct. Facts that fail are dropped or fixed. | The earlier Gemini graph extracted "Ascites" from "No ascites"; gpt-5.4-mini is unevaluated | about +$0.20–0.30 (roughly doubles the extraction calls; estimate) | M |
+| 3.2 Build-time summaries with citations | Once per patient, generate a dated **clinical timeline**, a **treatment history** (regimens, cycles, surgeries), a **diagnosis, staging and biomarker snapshot**, and **lab series tables**. Every line carries the evidence ID it came from, and a code validator rejects any line whose ID doesn't exist or whose numbers aren't in that evidence. They are stored in `data/graph/` and `data/pageindex/` and shipped in the image. At query time the 7B reads a verified summary instead of reasoning over 36 pages. | Moves UC-1/2/3/5 reasoning to the strong model, within requirement 2 | about $0.05–0.15 (estimate) | M |
+| 3.3 Score gpt-5.4-mini on the gold set | Run `eval/run_extraction_eval.py` with the external model on the existing gold chunks. | Overview §8 item 2: never measured | about $0.02 | S |
+| 3.4 Reasoning effort for extraction | Extraction runs with reasoning effort `none`. Try `low` on the gold set (3.3) and keep it only if F1 improves. | One-time build, small spend | small | S |
+
+### WS4. Retrieval: what reaches the answer model
+
+| Item | What | Why | Measure | Size |
+|---|---|---|---|---|
+| 4.1 Choose relevant passages within a page | Replace the 1,000-character head cut with scored lines: question terms, expanded by the existing `_LAY_TO_CLINICAL`, plus table header lines and the page's date, up to a per-fact budget. | A1 | answer-eval fact recall | S |
+| 4.2 Keyword search over the evidence (BM25) | A small in-memory BM25 index over each patient's evidence. Pure Python, under 100 lines, no embeddings and no new model. Used (a) as the graph engine's fallback in place of local Cypher writing and (b) to add up to three source passages to graph answers. | A6, A5 | the "Not documented while the text has it" rate | M |
+| 4.3 Attach source text to graph facts | Each graph fact carries the matching line from its evidence record, so the answer can explain it and 5.4 can check its numbers. | A5 | number faithfulness | S |
+| 4.4 Constrain routing replies | Node selection restricted to the valid node IDs; intent classification restricted to a list of the valid intents, unioned with the keyword rules. | A7 | routing accuracy on the eval | S |
+| 4.5 Rank and cap the evidence | Order evidence by relevance (dates kept for trend questions) and cap the block at about 6,000 characters. | A2: faster prompt reading, fewer facts lost in the middle | latency and fact recall together | S |
+| 4.6 Retire local Cypher writing | Once 4.2 is in, remove `open_ended_query` from the default path, keeping it behind a flag if wanted. Model-written Cypher is the least reliable path and a security surface. | A6 | no recall loss on the eval | S |
+
+### WS5. Writing and checking the answer
+
+| Item | What | Why | Measure | Size |
+|---|---|---|---|---|
+| 5.1 Short citation labels | Label evidence `[E1]…[En]` in the prompt and map them back to real IDs in code. | A3 | valid-citation rate | S |
+| 5.2 No repeat penalty for answers | Repeat penalty 1.0 for answering and routing; keep 1.1 for extraction, where it was added against loops. | A3 | valid-citation rate, number faithfulness | S |
+| 5.3 Templates first for structured questions | For cycle status, biomarkers, staging, specific lab values and lab trends, the answer's facts come from a code-built template (table or sentences), with citations attached in code. The 7B adds only a one- or two-sentence plain-language explanation, or nothing in the staff view. | G4: removes the paraphrase errors | number faithfulness should reach 100% on these | M |
+| 5.4 Check every answer in code | (a) Remove unknown citation markers. (b) Mark sentences without a valid citation. (c) Every number and date in a sentence must appear in its cited evidence; if not, retry once with the error pointed out, then fall back to the template or quoted evidence. (d) Add the disclaimer in code (G3). | A4: the core safety net for a 7B | forbidden-fact hits, number faithfulness | M |
+| 5.5 Style by view | Patient view: plain language, jargon explained. Staff view: concise and clinical. Numbers are exact in both. | G1 | review of sample answers | S |
+| 5.6 Partial answers | "Answer what is documented, then list what is not documented", replacing the all-or-nothing rule. | G2 | correct-refusal rate without lower recall | S |
+| 5.7 Experiment: answer as checked claims | The reply is forced into JSON `claims[{text, cites[]}]`, with cites restricted to the valid labels, then rendered in code. This guarantees every claim is cited. Prose may get stiffer and output slower, so keep it only if the eval says so. | A3, A4 | full eval | M |
+
+### WS6. Runtime and model
+
+| Item | What | Size |
+|---|---|---|
+| 6.1 Threads | Set `LOCAL_LLM_N_THREADS` to the container's vCPU count in the Azure settings (R1). Better, read the container's real CPU limit, with a fallback. | S |
+| 6.2 Prompt-prefix caching | Enable llama.cpp's prompt cache so the fixed system prompt isn't re-read on every call. | S |
+| 6.3 Model candidates, measured only | Try Qwen2.5-7B at Q5_K_M (~5.4 GB) and Q6_K (~6.3 GB), and one newer 7–8B instruct model in non-thinking mode, on the answer eval. A candidate must fit in 8 GB next to two Neo4j instances. Switch only on an eval win. | M |
+
+### WS7. Privacy (from §2.1, D4)
+
+| Item | What | Size |
+|---|---|---|
+| 7.1 Decide | **Decided 2026-11-30: the dataset is treated as de-identified.** No identifier may reach the evidence store, the indexes, the Docker image, the evidence viewer or an answer. | done |
+| 7.2 Scrub the text | After OCR, before splitting, replace values of labelled identity fields ("Patient Name", "W/O", "F/H Name", "Phone", "Address", "UHID", "IRCH No", "Hosp. Reg. No.") with `[REDACTED]`. Also replace any occurrence of a name found that way elsewhere in the same document. Runs for both persistent data and uploads. A test asserts that no known identifier survives in `data/evidence`. | S |
+| 7.3 Redact the images | Azure's word positions show where those values sit on the page, so black them out in `data/pages` (the evidence viewer shows these images). | S |
+| 7.4 Keep the PDFs out of the image | **Done:** `data/raw/` and `data/eval_snapshot/` are in `.dockerignore`. Runtime doesn't need them (patients are also discovered from `data/evidence/`; uploads write into the `data/raw/` the Dockerfile creates), and the PDFs carry the hidden text layer with names. | done |
+
+## 5. Order of execution
+
+Each stage depends on the ones before it. Within a stage, run the items in the order listed: each one is measured on the eval before the next goes in, so every change's effect is visible. Paid steps are marked.
+
+**Three constraints set this order:**
+- **No graph yet.** There is no persistent graph, so the graph engine can't be measured until stage 6. Earlier stages measure on PageIndex only (its trees are the old Gemini-built ones).
+- **Ground truth first.** Expected answers must exist before any tuning. Nobody on the project can review medical content, so they come from the page images (0.0) and are later cross-checked by an independent model (0.2).
+- **One paid rebuild.** It runs once, after every change that alters OCR text, report splitting, chunking or extraction. Otherwise it has to be paid again.
+
+### Stage 1: ground truth and baseline (free)
+1. ~~Gold set v2, abnormal-flag fix, eval snapshot~~ (done, §2.1 D1–D2). The old MinerU chunks are saved in `data/eval_snapshot/` (gitignored), so the old-OCR results stay reproducible.
+2. **0.0** Patient fact sheets for all 76 pages, from the images.
+3. **0.1** Answer eval, built on the fact sheets.
+4. Baseline: answer eval on PageIndex, and the extraction eval with Qwen on gold v2.
+5. ~~**7.1** Privacy decision~~ (done: treat as de-identified; 7.2 and 7.3 run in stages 5 and 6).
+
+### Stage 2: answer quick wins (free; measured one at a time against stage 1)
+6. **5.2** Repeat penalty 1.0 for answers: one line, measured alone.
+7. **5.1** Short `[E1]` citation labels; 5.4's checker reads them.
+8. **4.2** BM25 keyword search: the one relevance scorer that 4.1 and 4.5 both reuse.
+9. **4.1** Choose passages within a page, and **4.5** rank and cap the evidence.
+10. **4.3** Attach source text to graph facts, so 5.4's number check has text to check against.
+11. **5.4** Check every answer in code; 3.2's validator reuses it.
+12. **5.5** Style by view and **5.6** partial answers. Prompt-only, so they come after the checks, which catch their regressions.
+13. **5.3, first part:** templates for biomarkers, staging and cycle counts. Lab templates need dated rows (stage 5).
+14. **4.4** Constrain routing replies to the valid IDs and intent names.
+15. **6.1** Thread count, so latency numbers mean something.
+
+### Stage 3: choose the local model (free)
+16. **6.3** Try the model candidates on the answer eval now: prompt tuning is model-specific, so a later switch would waste stages 2 and 5. Keep Qwen2.5-7B Q4 unless a candidate wins and fits in 8 GB.
+
+### Stage 4: decide the extraction setting, then Azure OCR (paid, ~$0.80)
+17. **3.3** Score `gpt-5.4-mini` on gold v2, using the saved old chunks so the run is comparable with Qwen (~$0.02).
+18. **3.4** Reasoning effort `none` vs `low`, on the same chunks (~$0.02).
+19. Azure OCR of the 76 pages: `run_pipeline_phase1.py` (~$0.76).
+20. **0.2** Cross-check the fact sheets against `gpt-5.4-mini`'s reading of the Azure text, settling disagreements on the image (~$0.05).
+
+### Stage 5: structure and local OCR (free, except 2.4's page calls)
+21. **0.3** Azure text becomes the reference for scoring local OCR.
+22. **7.2** Text scrub: everything downstream reads scrubbed text.
+23. **2.4** Report dates, types and boundaries. Rules first, then the persistent per-page `gpt-5.4-mini` call (~$0.05). Checked against the fact sheets' dates.
+24. **2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges, built on Azure's `a | b` rows first, because those are clean.
+25. **1.1** Detector resolution, then **1.2** row rebuilding in the same `a | b` format, so the 2.2 parser serves uploads unchanged.
+26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag.
+27. **2.3** Biomarkers and staging written without the LLM.
+28. **5.3, second part:** lab-value and trend templates, now that dated rows exist.
+
+### Stage 6: persistent rebuild (paid, ~$0.40–0.70)
+29. Implement **3.1** verification and **3.2** build-time summaries, using 5.4's checker.
+30. Re-estimate the cost (2.1 changed the chunk count), then rebuild graph and PageIndex once.
+31. **7.3** Image redaction (7.4 is already done).
+
+### Stage 7: full measurement, then Phase 2
+32. Answer eval on both engines: the first graph result.
+33. **4.6** Retire local Cypher writing: measurable only now; 4.2 replaces it.
+34. **0.4** Shadow upload, which needs Docker Desktop for the sandbox Neo4j.
+35. Phase 2: build and test both Docker images.
+
+**Later:** 5.7 (answer as checked claims), 6.2 (prompt caching), 1.6 (photo clean-up).
+
+Total paid spend is about $1.30–1.60 (Azure OCR ~$0.76, extraction checks ~$0.04, cross-check ~$0.05, report metadata ~$0.05, rebuild ~$0.40–0.70), versus about $1.06 before. The difference buys verification, build-time summaries, correct report dates and an independent check of the ground truth.
+
+## 6. Targets (set after the WS0 baseline; first guesses)
+
+| Metric | Target |
+|---|---|
+| Valid-citation rate | 100% (enforced by 5.4) |
+| Number faithfulness (every number in the answer is in its cited evidence) | 100% for template answers, ≥ 95% for free text |
+| Forbidden-fact hits | 0 |
+| Correct "not documented" on unanswerable questions | ≥ 90% |
+| Expected-fact recall | set after the baseline; must not fall when 5.4 starts removing claims |
+| Local OCR word recall vs Azure (uploads) | set after 0.3; 1.1 and 1.2 should raise it |
+| Answer latency, 4 vCPU | measure first; 4.5 and 6.1 should cut it |
+
+## 7. Deliberately not planned
+
+- **The measured dead ends** (overview §6): per-category extraction, a worked example in the prompt, retry on an empty reply.
+- **An embedding model or neural reranker:** RAM is already tight in the 8 GB GraphRAG container. BM25 plus the graph covers this dataset. Revisit only if the eval shows misses BM25 can't fix.
+- **A second local model as answer judge:** another full model call per answer on CPU, for a weaker check than the code checks in 5.4.
+- **Larger local models (13B+):** they don't fit next to Neo4j in 8 GB, and are too slow on CPU.
+- **External APIs for uploads or answers:** ruled out by requirements 2 and 4.
+
+## 8. Risks
+
+- **Nobody on the project can review the ground truth clinically.** The fact sheets (0.0) are transcribed from the page images and cross-checked by an independent model reading (0.2). That catches misreadings, not clinical misinterpretation, and handwritten flowsheets stay the weakest part.
+- **5.4 can make answers shorter** by removing claims it can't verify. The recall target exists to catch that.
+- **Row reconstruction (1.2)** depends on the layout. Multi-column reports and rotated scans need their own test pages.
+- **More chunks from 2.1** mean more graph facts. Parsing rows in code (2.2) keeps the LLM call count in check, but the rebuild cost estimate must be redone once 2.1 exists.

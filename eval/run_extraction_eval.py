@@ -110,10 +110,20 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
     t_start = time.time()
 
     for spec in gold["chunks"][:n_chunks]:
-        idx = spec["index"]
-        chunk = raw_chunks[idx]
-        ev = chunk.get("evidence_record", {})
-        source_text = ev.get("raw_text", "") or chunk.get("text", "")
+        # Gold facts belong to a page, not to a chunk position: re-OCR or row-level
+        # chunking renumbers chunks, and an index would then score the wrong text.
+        on_page = [
+            c for c in raw_chunks
+            if c.get("evidence_record", {}).get("page_number") == spec["page"]
+        ]
+        if not on_page:
+            raise SystemExit(f"No chunk for page {spec['page']} in {chunks_path}")
+        chunk = {
+            "evidence_record": on_page[0].get("evidence_record", {}),
+            "normalized_entities": [e for c in on_page for e in c.get("normalized_entities") or []],
+        }
+        ev = chunk["evidence_record"]
+        source_text = "\n".join(c.get("evidence_record", {}).get("raw_text", "") for c in on_page)
 
         meta = {
             # A temp patient id forces the local model path regardless of routing.
@@ -140,6 +150,8 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
 
         expected: List[Dict[str, Any]] = spec["expected"]
         forbidden: List[Dict[str, Any]] = spec["forbidden"]
+        # True on the page but not required: neither a hit nor an error.
+        acceptable: List[Dict[str, Any]] = spec.get("acceptable", [])
 
         # gold index -> was the relation right on at least one prediction matching it.
         # Counting per prediction let two predictions matching one gold fact push
@@ -149,6 +161,7 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
         negated: List[str] = []
         unsupported: List[str] = []
         spurious: List[str] = []
+        accepted: List[str] = []
 
         for pred in preds:
             name = str(pred.get("object_name") or "")
@@ -167,7 +180,9 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
                     matched_gold[hit] = relation_ok
                 continue
 
-            if any(_matches(name, {"object_name": f["object_name"]}) for f in forbidden):
+            if any(_matches(name, a) for a in acceptable):
+                accepted.append(name)
+            elif any(_matches(name, {"object_name": f["object_name"]}) for f in forbidden):
                 negated.append(name)
             elif _is_unsupported(name, source_text):
                 unsupported.append(name)
@@ -185,6 +200,7 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
             "negated": negated,
             "unsupported": unsupported,
             "spurious_but_in_text": spurious,
+            "acceptable_extra": accepted,
             # A reply that yielded nothing is NOT evidence of valid JSON. Qwen-3B
             # returned zero facts on all 8 chunks and the old definition scored it
             # json_valid=1.0, which read as "perfectly well-formed" when it was
@@ -208,6 +224,7 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
 
     gold_total = sum(r["gold"] for r in rows)
     pred_total = sum(r["predicted"] for r in rows)
+    accepted_total = sum(len(r["acceptable_extra"]) for r in rows)
     matched_total = sum(r["matched"] for r in rows)
     relation_total = sum(r["relation_correct"] for r in rows)
     duplicate_total = sum(r.get("duplicate_predictions", 0) for r in rows)
@@ -221,7 +238,7 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
         return round(a / b, 3) if b else None
 
     recall = ratio(matched_total, gold_total)
-    precision = ratio(matched_total, pred_total)
+    precision = ratio(matched_total, pred_total - accepted_total)
     f1 = (
         round(2 * recall * precision / (recall + precision), 3)
         if recall and precision else 0.0
@@ -246,6 +263,7 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
         "gold_facts": gold_total,
         "predicted_facts": pred_total,
         "matched": matched_total,
+        "acceptable_extra": accepted_total,
         "entity_recall": recall,
         "entity_precision": precision,
         "entity_f1": f1,

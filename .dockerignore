@@ -27,3 +27,8 @@ medical_rag/
 # Temporary test logs and caches
 tests/
 scratch/
+
+# Source PDFs and eval snapshots: not needed at runtime, and the PDFs' hidden
+# scanner-OCR text layer still carries identifiers that the page images redact.
+data/raw/
+data/eval_snapshot/
