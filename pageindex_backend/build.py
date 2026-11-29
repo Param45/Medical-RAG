@@ -38,10 +38,11 @@ from core.patients import all_patient_ids, get_display_label
 def _use_cloud_for(patient_id: Optional[str]) -> bool:
     """
     Permanent patients summarise on the cloud model; the ephemeral upload sandbox
-    stays on the local model so an uploaded report never leaves the host.
+    stays on the local model so an uploaded report never leaves the host. An unknown
+    patient stays local too: only a named persistent patient may reach the cloud.
     """
     if not patient_id:
-        return True
+        return False
     from core.patients import is_temp_patient
     return not is_temp_patient(patient_id)
 

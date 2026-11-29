@@ -31,10 +31,12 @@ _LOCAL_LLAMA_MODEL_PATH: Optional[str] = None
 # pool: concurrent queries and uploads must take turns on the shared model.
 _LOCAL_LLAMA_LOCK = threading.Lock()
 
+DEFAULT_LOCAL_MODEL = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+
 
 def _resolve_local_model_path(model_path_or_name: Optional[str] = None) -> str:
     """Resolve local GGUF model path, checking models directory or downloading if needed."""
-    candidate_name = model_path_or_name or os.getenv("LOCAL_MODEL_PATH") or os.getenv("LLM_MODEL") or "medgemma-1.5-4b-it-Q4_K_M.gguf"
+    candidate_name = model_path_or_name or os.getenv("LOCAL_MODEL_PATH") or os.getenv("LLM_MODEL") or DEFAULT_LOCAL_MODEL
     
     # 1. Exact path as provided
     path_obj = Path(candidate_name)
@@ -571,7 +573,7 @@ def chat(
     """
     Unified LLM chat wrapper (SRS FR-5.6.1).
 
-    By default, routes ALL tasks to the Local LLM (MedGemma GGUF).
+    By default, routes ALL tasks to the Local LLM (Qwen2.5-7B GGUF).
     If USE_LOCAL_LLM_EVERYWHERE is set to False (or use_external=True is passed),
     ingestion / build tasks route to the configured external cloud provider (EXTERNAL_LLM_PROVIDER, default openai).
 
@@ -616,7 +618,7 @@ def chat(
             model = (
                 os.getenv("LLM_MODEL")
                 or os.getenv("LOCAL_MODEL_PATH")
-                or "medgemma-1.5-4b-it-Q4_K_M.gguf"
+                or DEFAULT_LOCAL_MODEL
             ).strip()
         elif use_external or (not USE_LOCAL_LLM_EVERYWHERE and task_norm in ("build", "ingestion", "rebuild")):
             model = os.getenv("EXTERNAL_LLM_MODEL", "").strip()
@@ -624,7 +626,7 @@ def chat(
             model = (
                 os.getenv("LLM_INFERENCE_MODEL")
                 or os.getenv("LLM_MODEL")
-                or ("medgemma-1.5-4b-it-Q4_K_M.gguf" if provider in ("local", "llama_cpp", "llama-cpp", "gguf", "medgemma") else "")
+                or (DEFAULT_LOCAL_MODEL if provider in ("local", "llama_cpp", "llama-cpp", "gguf", "medgemma") else "")
             ).strip()
         else:
             model = os.getenv("LLM_MODEL", "").strip()
@@ -652,16 +654,16 @@ def chat(
     if not model:
         # Default fallback models per provider
         defaults = {
-            "local": "medgemma-1.5-4b-it-Q4_K_M.gguf",
-            "llama_cpp": "medgemma-1.5-4b-it-Q4_K_M.gguf",
-            "gguf": "medgemma-1.5-4b-it-Q4_K_M.gguf",
-            "medgemma": "medgemma-1.5-4b-it-Q4_K_M.gguf",
+            "local": DEFAULT_LOCAL_MODEL,
+            "llama_cpp": DEFAULT_LOCAL_MODEL,
+            "gguf": DEFAULT_LOCAL_MODEL,
+            "medgemma": DEFAULT_LOCAL_MODEL,
             "gemini": "gemini-3.1-flash-lite",
             "google": "gemini-3.1-flash-lite",
             "anthropic": "claude-3-5-sonnet-20241022",
             "openai": "gpt-5.4-mini",
         }
-        model = defaults.get(provider, "medgemma-1.5-4b-it-Q4_K_M.gguf" if is_local else "gpt-5.4-mini")
+        model = defaults.get(provider, DEFAULT_LOCAL_MODEL if is_local else "gpt-5.4-mini")
 
     last_error: Optional[Exception] = None
     total_attempts = 1 + max_retries

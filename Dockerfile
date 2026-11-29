@@ -3,13 +3,20 @@
 # One image per retrieval engine; RAG_ENGINE is required:
 #   docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
 #   docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
-FROM python:3.11-slim
+# A missing or misspelled RAG_ENGINE fails at the final FROM (no stage "engine-<value>").
+ARG RAG_ENGINE
 
-# Prevent Python from writing .pyc files and enable unbuffered output
+FROM python:3.11-slim AS base
+
+# Prevent Python from writing .pyc files and enable unbuffered output.
+# The local GGUF model answers every query and the upload sandbox.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8000 \
-    LOCAL_LLM_N_CTX=8192
+    LOCAL_LLM_N_CTX=8192 \
+    LLM_PROVIDER=local \
+    LLM_MODEL=Qwen2.5-7B-Instruct-Q4_K_M.gguf \
+    LOCAL_MODEL_PATH=models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
 
 # Install Linux system dependencies (Poppler for PDF rendering, build tools for local LLM,
 # glib for OpenCV in the OCR engine)
@@ -20,19 +27,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
-
-# Neo4j Community and its Java runtime, taken from the official image. The GraphRAG build
-# runs two local instances (docker/entrypoint.sh) instead of a cloud database; the
-# PageIndex build carries the files but never starts them.
-COPY --from=neo4j:5.26.0-community /opt/java/openjdk /opt/java/openjdk
-COPY --from=neo4j:5.26.0-community /var/lib/neo4j /opt/neo4j
-ENV JAVA_HOME=/opt/java/openjdk \
-    NEO4J_HOME=/opt/neo4j \
-    PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}" \
-    NEO4J_URI=bolt://localhost:7687 \
-    NEO4J_USERNAME=neo4j \
-    TEMP_NEO4J_URI=bolt://localhost:7688 \
-    TEMP_NEO4J_USERNAME=neo4j
 
 WORKDIR /app
 
@@ -54,9 +48,24 @@ RUN python scripts/install_ocr_resources.py
 # Copy heavy model weights first into their own dedicated layer (cached across code edits)
 COPY models/ ./models/
 
-# Engine selection, declared after the heavy layers so both images share their cache
+# GraphRAG only: Neo4j Community and its Java runtime, taken from the official image.
+# It runs two local instances (docker/entrypoint.sh) instead of a cloud database.
+FROM base AS engine-graph
+COPY --from=neo4j:5.26.0-community /opt/java/openjdk /opt/java/openjdk
+COPY --from=neo4j:5.26.0-community /var/lib/neo4j /opt/neo4j
+ENV JAVA_HOME=/opt/java/openjdk \
+    NEO4J_HOME=/opt/neo4j \
+    PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}" \
+    NEO4J_URI=bolt://localhost:7687 \
+    NEO4J_USERNAME=neo4j \
+    TEMP_NEO4J_URI=bolt://localhost:7688 \
+    TEMP_NEO4J_USERNAME=neo4j
+
+FROM base AS engine-pageindex
+
+# Engine selection, after the heavy layers so both images share the base stage's cache
+FROM engine-${RAG_ENGINE}
 ARG RAG_ENGINE
-RUN case "$RAG_ENGINE" in graph|pageindex) ;; *) echo "Build with --build-arg RAG_ENGINE=graph or RAG_ENGINE=pageindex" >&2; exit 1 ;; esac
 ENV RAG_ENGINE=${RAG_ENGINE}
 
 # Copy application source code and pre-indexed data structures (models/ already has its own layer).

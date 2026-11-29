@@ -152,7 +152,8 @@ docker run --env-file .env -p 8000:8000 medrag-graph   # or medrag-pageindex
 ```
 
 - **GraphRAG image**: contains Neo4j Community 5.26. On start, `docker/entrypoint.sh` launches two instances inside the container, bound to `127.0.0.1` (persistent on 7687, sandbox on 7688). The API then loads the persistent graph from `data/graph/` with no LLM calls. **Run `rebuild_backends.py` before building the image**, so `data/graph/` exists.
-- **PageIndex image**: never starts or contacts Neo4j.
+- **PageIndex image**: built without Neo4j; never starts or contacts it.
+- Both images run the local Qwen2.5-7B model only. Give the deployed containers no `LLM_API_KEY` or `AZURE_OCR_*`: paid APIs are for building the persistent data, before the image is built.
 - A backend answers only for its own engine: `/health` reports it, and a `/query` for the other engine returns 400.
 
 On Streamlit Community Cloud, deploy two apps with main file `frontend/app_graph.py` or `frontend/app_pageindex.py`, and `BACKEND_API_URL` pointing at the matching backend. Streamlit Cloud picks up `frontend/requirements.txt`.

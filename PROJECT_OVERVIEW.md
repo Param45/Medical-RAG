@@ -114,7 +114,7 @@ services/orchestrate.answer_question(question, mode, patients, backend)
 
 Configured by `EXTERNAL_LLM_PROVIDER`, `EXTERNAL_LLM_MODEL` (the Azure deployment name), `EXTERNAL_LLM_BASE_URL` (the full Responses URL, including `?api-version=`) and `LLM_API_KEY`.
 
-Local model files: `models/medgemma-1.5-4b-it-Q4_K_M.gguf` and `models/Qwen2.5-7B-Instruct-Q4_K_M.gguf` (Qwen2.5-3B was deleted on 2026-11-29 after scoring F1 0.0). Both `.env` and `.env.example` select **Qwen2.5-7B**, the best performer in the eval.
+Local model file: `models/Qwen2.5-7B-Instruct-Q4_K_M.gguf` (from `bartowski/Qwen2.5-7B-Instruct-GGUF`), the best performer in the eval and the only local model. Qwen2.5-3B was deleted on 2026-11-29 after scoring F1 0.0, and MedGemma 4B on 2026-11-30. The code default, `.env`, `.env.example` and the Docker image all select it.
 
 ### 4.4 Neo4j (local, no cloud)
 
@@ -214,6 +214,13 @@ About 60–70 s per chunk on CPU. The gold set is small: one patient, chunks 0�
 - **Repository restructured** into `api/`, `frontend/`, `core/`, `pipeline/`, `services/`, `scripts/`, `config/`, `docker/` (see README). Streamlit Cloud apps must point at `frontend/app_graph.py` / `frontend/app_pageindex.py`.
 - **Tests**: 8 new, for the Azure wire format (offline mock transport), the triple cache, and the startup loader.
 
+### 7.3 Deployment prep (2026-11-30)
+Requirements fixed for the Azure Container Apps deployment: two images, external APIs only for building the persistent Patient A/B data, all graphs and trees stored inside the image (no storage service), local models for uploads, and the persistent data regenerated fresh.
+- **Fail-closed cloud routing**: a PageIndex summary with no patient id now stays on the local model; only a named persistent patient reaches the cloud.
+- **One local model**: MedGemma removed. Qwen2.5-7B is the code default and `download_models.py`'s default, and the image sets `LLM_PROVIDER`/`LLM_MODEL`/`LOCAL_MODEL_PATH` itself.
+- **Per-engine Dockerfile stages**: a shared `base` stage, then `engine-graph` (adds Neo4j and Java) or `engine-pageindex`. The PageIndex image no longer carries Neo4j.
+- Azure Document Intelligence is on the S0 tier, so the two Patient B page images over 4 MB are accepted (the 4 MB limit applies to F0 only).
+
 ---
 
 ## 8. Open issues and risks
@@ -286,7 +293,7 @@ Measured offline on 2026-11-29. The real prompt builders ran over the real chunk
 6. **End-to-end answer eval**: extend `eval/` from extraction to question → answer, with expected and forbidden facts per use case. Include patient_b, and score gpt-5.4-mini's extraction against the gold set.
 7. **Row-level flowsheet chunks**: turn Azure's `tables` into `table_rows`, so `chunk.py` emits one dated chunk per row and lab trends (UC-1) get dated series. This increases chunk count, and so the rebuild's LLM calls.
 8. **A handwriting signal for uploads** (MinerU), to satisfy NFR-1 in the sandbox as well.
-9. **Deployment hardening**: require `BACKEND_API_KEY`, ship only the one GGUF in use, and keep Neo4j out of the PageIndex image.
+9. **Deploy on Azure Container Apps**: exactly one replica per app (an upload session lives inside one container), minimum one replica (cold start reloads the model and Neo4j), about 8 GB+ memory for the GraphRAG app, so a dedicated workload profile. Set no `LLM_API_KEY` or `AZURE_OCR_*` there. Require `BACKEND_API_KEY`.
 
 ---
 

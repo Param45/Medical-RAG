@@ -33,6 +33,13 @@ class TestPageIndexSummaries:
         mock_chat.assert_called_once()
 
     @patch("pageindex_backend.build.chat")
+    def test_summary_routes_cloud_only_for_named_persistent_patient(self, mock_chat):
+        mock_chat.return_value = "ok"
+        for patient_id, expected in [(None, False), ("temp_0123456789ab", False), ("patient_a", True)]:
+            generate_report_summary("r1", "RADIOLOGY_CECT", "2018-03-20", "text", patient_id=patient_id)
+            assert mock_chat.call_args.kwargs["use_external"] is expected, patient_id
+
+    @patch("pageindex_backend.build.chat")
     def test_generate_report_summary_empty_text(self, mock_chat):
         summary = generate_report_summary(
             report_id="report_0001",

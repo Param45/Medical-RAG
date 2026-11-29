@@ -23,8 +23,8 @@ OCR_FILES_TO_DOWNLOAD = [
     ("models/OCR/paddleocr_torch/ch_ptocr_mobile_v2.0_cls_infer.pth", "OCR/paddleocr_torch/ch_ptocr_mobile_v2.0_cls_infer.pth"),
 ]
 
-DEFAULT_LLM_REPO = "unsloth/medgemma-1.5-4b-it-GGUF"
-DEFAULT_LLM_FILENAME = "medgemma-1.5-4b-it-Q4_K_M.gguf"
+DEFAULT_LLM_REPO = "bartowski/Qwen2.5-7B-Instruct-GGUF"
+DEFAULT_LLM_FILENAME = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 
 
 def download_ocr_models():
@@ -62,7 +62,7 @@ def download_llm_model(
         print(f"[CACHED] {target_file} already exists ({target_file.stat().st_size:,} bytes). Skipping download.")
         return str(target_file)
 
-    print(f"[DOWNLOADING] {filename} from {repo_id} (~2.6 GB) ...")
+    print(f"[DOWNLOADING] {filename} from {repo_id} (~4.7 GB) ...")
     downloaded_path = hf_hub_download(
         repo_id=repo_id,
         filename=filename,
@@ -75,7 +75,7 @@ def download_llm_model(
 def main():
     parser = argparse.ArgumentParser(description="Download OCR and local LLM models.")
     parser.add_argument("--ocr", action="store_true", help="Download OCR models")
-    parser.add_argument("--llm", action="store_true", help="Download local LLM (MedGemma GGUF)")
+    parser.add_argument("--llm", action="store_true", help="Download local LLM (Qwen2.5-7B GGUF)")
     parser.add_argument("--all", action="store_true", help="Download both OCR and LLM models")
     args = parser.parse_args()
 
