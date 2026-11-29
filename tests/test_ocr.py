@@ -217,5 +217,125 @@ class TestMinerUProviderPage(unittest.TestCase):
         self.assertIn("Serum creatinine 1.1", res.raw_text)
 
 
+# ---------------------------------------------------------------------------
+# Azure Document Intelligence (persistent patients only), all offline
+# ---------------------------------------------------------------------------
+import pytest
+from unittest.mock import MagicMock
+
+from pipeline.ocr import AzureLayoutProvider, azure_markdown_to_text, ocr_engine_for
+
+AZ_ENDPOINT = "https://res.cognitiveservices.azure.com"
+LAYOUT_RESULT = {
+    "content": (
+        '<!-- PageHeader="CITY HOSPITAL" -->\nFlowsheet Medical Oncology\n'
+        "<table>\n<tr>\n<th>Date</th>\n<th>Hb</th>\n</tr>\n<tr>\n<td>26/1</td>\n<td>11.2</td>\n</tr>\n</table>\n"
+        "<!-- PageNumber=\"3\" -->"
+    ),
+    "pages": [{"pageNumber": 1, "words": [{"content": "a", "confidence": 0.9}, {"content": "b", "confidence": 0.7}]}],
+    "tables": [{"rowCount": 2, "columnCount": 2, "cells": []}],
+    "styles": [{"isHandwritten": True, "confidence": 0.9, "spans": [{"offset": 0, "length": 60}]}],
+}
+
+
+@pytest.fixture
+def azure_env(monkeypatch):
+    monkeypatch.setenv("AZURE_OCR_BASE_URL", AZ_ENDPOINT)
+    monkeypatch.setenv("AZURE_OCR_API_KEY", "azure-ocr-key")
+    monkeypatch.setenv("OCR_ENGINE", "mineru")
+
+
+def test_persistent_patients_route_to_azure_and_uploads_stay_local(azure_env):
+    assert ocr_engine_for("patient_a") == "azure-layout"
+    assert isinstance(get_ocr_provider("patient_a"), AzureLayoutProvider)
+    assert ocr_engine_for("temp_0123456789ab") == "mineru"
+    assert isinstance(get_ocr_provider("temp_0123456789ab"), MinerUProvider)
+
+
+def test_without_azure_settings_everything_stays_local():
+    # conftest blanks the Azure settings for every test
+    assert ocr_engine_for("patient_a") == "mineru"
+
+
+def test_markdown_tables_become_compact_rows():
+    text = azure_markdown_to_text(LAYOUT_RESULT["content"])
+    assert text == "CITY HOSPITAL\nFlowsheet Medical Oncology\nDate | Hb\n26/1 | 11.2\n3"
+
+
+def test_azure_layout_call_and_result_mapping(tmp_path):
+    img = tmp_path / "page_3.png"
+    img.write_bytes(b"png-bytes")
+
+    post_resp = MagicMock(status_code=202, headers={"Operation-Location": f"{AZ_ENDPOINT}/op/1"})
+    running = MagicMock(status_code=200, headers={"Retry-After": "0"})
+    running.json.return_value = {"status": "running"}
+    done = MagicMock(status_code=200, headers={})
+    done.json.return_value = {"status": "succeeded", "analyzeResult": LAYOUT_RESULT}
+
+    with patch("requests.post", return_value=post_resp) as post, \
+         patch("requests.get", side_effect=[running, done]) as get, \
+         patch("time.sleep"):
+        res = AzureLayoutProvider(AZ_ENDPOINT, "azure-ocr-key").ocr_page(img)
+
+    url = post.call_args.args[0]
+    assert url.startswith(f"{AZ_ENDPOINT}/documentintelligence/documentModels/prebuilt-layout:analyze?")
+    assert "api-version=2024-11-30" in url and "outputContentFormat=markdown" in url
+    assert post.call_args.kwargs["data"] == b"png-bytes"
+    assert post.call_args.kwargs["headers"]["Ocp-Apim-Subscription-Key"] == "azure-ocr-key"
+    assert get.call_count == 2
+
+    assert res.page_number == 3
+    assert res.engine == "azure-layout"
+    assert res.confidence == 0.8
+    assert res.is_table is True
+    assert res.is_handwritten is True  # 60 of ~150 characters handwritten
+    assert res.script == "latin"
+    assert "26/1 | 11.2" in res.raw_text
+
+
+def test_azure_failure_is_raised_with_its_status(tmp_path):
+    img = tmp_path / "page_1.png"
+    img.write_bytes(b"x")
+    with patch("requests.post", return_value=MagicMock(status_code=401, text="Access denied", headers={})):
+        with pytest.raises(RuntimeError, match="HTTP 401"):
+            AzureLayoutProvider(AZ_ENDPOINT, "bad").ocr_page(img)
+
+
+def _one_page(tmp_path, engine):
+    pages = tmp_path / "pages" / "patient_a"
+    pages.mkdir(parents=True)
+    Image.new("RGB", (10, 10)).save(pages / "page_1.png")
+    ocr_dir = tmp_path / "ocr" / "patient_a"
+    ocr_dir.mkdir(parents=True)
+    cached = PageOCRResult(1, "cached text", False, False, 0.9, "latin", engine=engine)
+    (ocr_dir / "page_1.json").write_text(json.dumps(cached.to_dict()), encoding="utf-8")
+    return tmp_path
+
+
+def _provider(engine):
+    p = MagicMock()
+    p.engine = engine
+    p.ocr_page.return_value = PageOCRResult(1, "fresh text", False, False, 0.95, "latin", engine=engine)
+    return p
+
+
+def test_local_cache_is_upgraded_to_azure(tmp_path):
+    base = _one_page(tmp_path, "mineru")
+    provider = _provider("azure-layout")
+    res = ocr_all_pages("patient_a", base / "pages", base / "ocr", provider=provider)
+    provider.ocr_page.assert_called_once()
+    assert res[0].raw_text == "fresh text"
+    saved = json.loads((base / "ocr" / "patient_a" / "page_1.json").read_text(encoding="utf-8"))
+    assert saved["engine"] == "azure-layout"
+
+
+def test_azure_cache_is_never_replaced_by_local_ocr(tmp_path):
+    base = _one_page(tmp_path, "azure-layout")
+    provider = _provider("mineru")
+    res = ocr_all_pages("patient_a", base / "pages", base / "ocr", provider=provider)
+    provider.ocr_page.assert_not_called()
+    assert res[0].engine == "azure-layout"
+
+
 if __name__ == "__main__":
     unittest.main()

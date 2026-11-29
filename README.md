@@ -15,7 +15,7 @@ For the project's aim, history, status and open issues, see [PROJECT_OVERVIEW.md
 - **Evidence grounding**: every claim cites a source page and chunk; citations that don't match retrieved evidence are dropped; confidence badges (High ≥ 80%, Medium 50–79%, Low < 50%).
 - **Upload sandbox**: a user's own PDF is ingested into an isolated, per-session index and purged afterwards.
 - **No cloud database**: Neo4j runs locally, bundled inside the GraphRAG image. That rules out a cloud database pausing after inactivity.
-- **Two-tier LLMs**: answers and uploaded reports use a local GGUF model (nothing leaves the host); the persistent Patient A/B indexes are built once with an external model (Azure OpenAI `gpt-5.4-mini`).
+- **Two-tier models**: answers and uploaded reports use local models (a GGUF LLM and MinerU OCR), so nothing leaves the host. The persistent Patient A/B data is OCR'd once with Azure AI Document Intelligence (`prebuilt-layout`) and indexed once with Azure OpenAI `gpt-5.4-mini`.
 
 ---
 
@@ -37,7 +37,7 @@ For the project's aim, history, status and open issues, see [PROJECT_OVERVIEW.md
 │   └── device_utils.py      CPU/GPU detection
 ├── pipeline/                ingestion: PDF → evidence records
 │   ├── ingest.py            PDF → page images
-│   ├── ocr.py               bilingual (English + Devanagari) OCR
+│   ├── ocr.py               OCR: Azure Document Intelligence (persistent) / local MinerU (uploads)
 │   ├── split_reports.py     report boundaries and dates
 │   ├── normalize.py         medical terminology normalization
 │   ├── chunk.py             chunking + evidence records
@@ -83,7 +83,7 @@ For the project's aim, history, status and open issues, see [PROJECT_OVERVIEW.md
 - **Python** 3.10–3.13
 - **Docker**, for the local Neo4j (development) and the backend images
 - **Poppler** for `pdf2image`: `apt-get install poppler-utils`, `brew install poppler`, or on Windows `winget install -e --id osdn.poppler` (or set `POPPLER_PATH`)
-- An **Azure OpenAI** (or OpenAI) key with a `gpt-5.4-mini` deployment, needed only to rebuild the persistent indexes
+- An **Azure OpenAI** (or OpenAI) key with a `gpt-5.4-mini` deployment, and an **Azure AI Document Intelligence** resource. Both are needed only to rebuild the persistent data.
 
 ---
 
@@ -101,13 +101,15 @@ cp .env.example .env              # fill in passwords, EXTERNAL_LLM_*, LLM_API_K
 # Local Neo4j (GraphRAG only): persistent on 7687, upload sandbox on 7688
 docker compose -f docker/neo4j-dev.yml --env-file .env up -d
 
-python scripts/run_pipeline_phase1.py      # PDFs in data/raw/ → evidence records
+python scripts/run_pipeline_phase1.py      # PDFs in data/raw/ → evidence records (Azure OCR, paid, once)
 python scripts/rebuild_backends.py         # graph + PageIndex (external LLM, paid)
 
 streamlit run frontend/app_graph.py        # or: streamlit run frontend/app_pageindex.py
 ```
 
 The app opens at `http://localhost:8501`. Run one frontend at a time from the same checkout: both use the same `data/temp_*` sandbox paths.
+
+OCR results are cached per page in `data/ocr/`. Pages OCR'd locally are redone once with Azure when `AZURE_OCR_*` is set; Azure results are never overwritten by local OCR.
 
 If the local Neo4j volume is ever reset, refill it from the saved triples without paying for another rebuild:
 
@@ -130,6 +132,8 @@ All settings live in `.env` (template: [.env.example](.env.example)).
 | `LLM_CLOUD_RPM` / `TPM` / `RPD` | quotas the build throttles itself to |
 | `NEO4J_URI` / `USERNAME` / `PASSWORD` | persistent Neo4j, `bolt://localhost:7687` |
 | `TEMP_NEO4J_URI` / `USERNAME` / `PASSWORD` | sandbox Neo4j, `bolt://localhost:7688` |
+| `AZURE_OCR_BASE_URL`, `AZURE_OCR_API_KEY` | Azure Document Intelligence for the persistent PDFs only (blank = local OCR) |
+| `OCR_ENGINE` | local OCR (`mineru`), always used for uploads |
 | `RAG_ENGINE` | set by the entry points and the Docker build arg |
 
 Neo4j passwords must be at least 8 characters; they are applied the first time each instance starts.

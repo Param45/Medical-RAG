@@ -66,8 +66,9 @@ The SRS was written as a **local-only demo** and explicitly removed production c
 data/raw/{patient}.pdf
   │  pipeline/ingest.py           pdf2image/Poppler → data/pages/{patient}/page_N.png
   ▼
-  │  pipeline/ocr.py              MinerU (PaddleOCR on PyTorch), dual pass English + Devanagari,
-  │                               keep the better-scoring pass → data/ocr/{patient}/page_N.json
+  │  pipeline/ocr.py              persistent patients: Azure Document Intelligence prebuilt-layout
+  │                               (tables as "a | b" rows, handwriting flag); uploads: local MinerU,
+  │                               dual pass English + Devanagari → data/ocr/{patient}/page_N.json
   ▼
   │  pipeline/split_reports.py    text anchors → report spans + dates → data/reports/{patient}.json
   ▼
@@ -133,10 +134,11 @@ Local model files: `models/medgemma-1.5-4b-it-Q4_K_M.gguf` and `models/Qwen2.5-7
 | Requirement | Status | Notes |
 |---|---|---|
 | PDF → page images | Done | |
-| Bilingual OCR (MinerU) | Done | Average confidence about 90%. 4 Hindi/mixed pages detected on Patient A. |
+| Bilingual OCR (MinerU, local) | Done | Used for uploads. Average confidence about 90%. 4 Hindi/mixed pages detected on Patient A. |
+| Azure Document Intelligence OCR for persistent PDFs | Done, **not yet run** | `prebuilt-layout`; tested offline against a mocked Azure API. The current `data/ocr/` is still MinerU output. |
 | Chandra OCR as the alternative provider | **Not done** | `get_ocr_provider()` accepts only `mineru` |
-| Flowsheet table parsing (FR-5.2.3) | **Not done** | OCR never emits `table_rows`, so row-level chunking in `chunk.py` never runs. 76 chunks for 76 pages. |
-| Handwriting flag / `source_type` (FR-5.5.4) | **Not done** | `is_handwritten` is hard-coded `False`. 76/76 pages read "typed", including handwritten flowsheets. |
+| Flowsheet table parsing (FR-5.2.3) | **Partly** | With Azure OCR, persistent flowsheet tables come through as one `cell \| cell` line per row, so values stay paired with their dates. `table_rows` is still not emitted, so row-level chunking never runs (76 chunks for 76 pages). |
+| Handwriting flag / `source_type` (FR-5.5.4) | **Partly** | Azure OCR sets `is_handwritten` when handwriting covers at least 30% of a page's text. MinerU (uploads) still hard-codes `False`. |
 | Duplicate-page detection (FR-5.2.5) | Implemented, finds 0 | The SRS expected the discharge summary to show up as a duplicate |
 | Report splitting and date extraction | Done | 34 reports across 2 patients |
 | Normalization (dictionary, regex, LLM) | Done, generalized | |
@@ -217,10 +219,10 @@ About 60–70 s per chunk on CPU. The gold set is small: one patient, chunks 0�
 ## 8. Open issues and risks
 
 ### Correctness (highest priority, because this is medical evidence)
-1. **Lab trends have no data.** 21 of 23 lab rows carry only the report date and none carries a result date. Flowsheet OCR interleaves values and dates so `26/1.1` can't be told apart from the date `26/1`. UC-1 ("health progress") cannot be answered properly. Fixing this needs **table-structure OCR**, not prompt work.
+1. **Lab trends have no data.** 21 of 23 lab rows carry only the report date and none carries a result date. MinerU interleaves flowsheet values and dates, so `26/1.1` can't be told apart from the date `26/1`. UC-1 ("health progress") cannot be answered properly. Azure `prebuilt-layout` is the intended fix (table rows survive OCR), but it is **unmeasured** until the first Azure run and a rebuild.
 2. **Extraction quality is modest.** F1 0.40 and JSON-valid 0.75 on the shipping local model. The previous persistent graph used Gemini, which committed negation errors: it extracted "Ascites" from "No ascites". **gpt-5.4-mini has not been evaluated at all.** `eval/run_extraction_eval.py` measures the local model only, and there is no eval of patient_b or of end-to-end answers.
-3. **Handwriting is never flagged**, so the hard requirement NFR-1 (low-confidence handwritten evidence must look different) is effectively unmet. OCR confidence is the only signal, and it scores handwritten flowsheets about 0.9.
-4. **There is no persistent graph yet.** The old one lived in AuraDB, and `data/graph/` is empty until the first rebuild on gpt-5.4-mini (cost: §9). The PageIndex trees (2026-10-19) predate the `48da5c8` fixes and were built on Gemini.
+3. **Handwriting is flagged only once Azure OCR has run**, and only for the persistent patients. Uploads (MinerU) are still never flagged, so NFR-1 remains unmet for the sandbox. Azure's handwriting detection does not cover Hindi.
+4. **There is no persistent graph yet.** The old one lived in AuraDB, and `data/graph/` is empty until the first rebuild on gpt-5.4-mini (cost: §9.2). The PageIndex trees (2026-10-19) predate the `48da5c8` fixes and were built on Gemini.
 5. **Use-case acceptance has never been run.** All 28 UC checks in `tests/manual_checklist.md` are open.
 6. **Keyword and regex intent routing** (`classify_intents`, `is_structured_query`) is brittle and grows by keyword lists, such as the recurrence words added in `566eed0`. Phrasings it doesn't anticipate fall through to weaker paths.
 
@@ -242,7 +244,24 @@ About 60–70 s per chunk on CPU. The gold set is small: one patient, chunks 0�
 
 ---
 
-## 9. Cost of one persistent rebuild (gpt-5.4-mini)
+## 9. Cost of the persistent data
+
+### 9.1 OCR: Azure Document Intelligence `prebuilt-layout` (one-time)
+
+Billing is per page analysed. Measured from the files: **76 pages** (Patient A 36, Patient B 40, matching the PDFs exactly). Each page is sent as its rendered PNG, which bills as 1 page.
+
+| | Pages | Rate (S0 pay-as-you-go) | Cost |
+|---|---|---|---|
+| `prebuilt-layout` (chosen) | 76 | ~$10 per 1,000 pages | **~$0.76** |
+| `prebuilt-read` (for comparison) | 76 | ~$1.50 per 1,000 pages | ~$0.11 |
+| F0 (free) resource | 76 | 500 pages/month free | $0 |
+
+- It's one-time: results are cached in `data/ocr/`, and later pipeline runs reuse them. Polling calls and failed requests are not billed. No paid add-ons are requested (high resolution, languages, formulas).
+- Rates come from a Microsoft Q&A answer; the official pricing page renders them client-side. Check them for your region.
+- On an F0 resource, the 4 MB file limit rejects 2 Patient B page images (4.1–4.6 MB). S0 accepts up to 500 MB.
+- Azure output changes chunk text, so the gpt-5.4-mini rebuild estimate below will shift a little once it has run.
+
+### 9.2 Graph and PageIndex rebuild (gpt-5.4-mini)
 
 Measured offline on 2026-11-29. The real prompt builders ran over the real chunks with the LLM call replaced by a recorder, so no API call was made. Token counts use about 4 characters per token for Latin text and 2 for Devanagari, which is roughly ±20%. Prices: **$0.75 per 1M input tokens, $4.50 per 1M output tokens**, the OpenAI list price; Azure Global Standard matches it, and regional or data-zone deployments can be about 10% higher.
 
@@ -259,14 +278,15 @@ Measured offline on 2026-11-29. The real prompt builders ran over the real chunk
 
 ## 10. What's remaining, in suggested order
 
-1. **Start Docker Desktop, run `docker/neo4j-dev.yml`, and do the first rebuild** (`python scripts/rebuild_backends.py`, about $0.30). This creates `data/graph/` and new PageIndex trees on gpt-5.4-mini. Then verify node and relationship counts.
-2. **Build and start the GraphRAG image** and confirm: both Neo4j instances start, the graph loads from `data/graph/`, `/health` is green, and an upload round-trip works. Point the Streamlit Cloud apps at `frontend/app_graph.py` / `frontend/app_pageindex.py`.
-3. **Delete the old AuraDB instances** (the leaked credential, §8 item 7).
-4. **Run the manual checklist**: UC-1 to UC-6 on both engines, recording real answers. This is the acceptance bar from the SRS.
-5. **End-to-end answer eval**: extend `eval/` from extraction to question → answer, with expected and forbidden facts per use case. Include patient_b, and score gpt-5.4-mini's extraction against the gold set.
-6. **Flowsheet table OCR**, to unblock lab trends (UC-1) and populate `table_rows`, which enables row-level chunking.
-7. **A handwriting signal**, from layout or OCR features, to satisfy NFR-1.
-8. **Deployment hardening**: require `BACKEND_API_KEY`, ship only the one GGUF in use, and keep Neo4j out of the PageIndex image.
+1. **OCR the persistent PDFs with Azure** (`python scripts/run_pipeline_phase1.py`, about $0.76), and check a few flowsheet pages in `data/ocr/`.
+2. **Start Docker Desktop, run `docker/neo4j-dev.yml`, and do the first rebuild** (`python scripts/rebuild_backends.py`, about $0.30). This creates `data/graph/` and new PageIndex trees on gpt-5.4-mini. Then verify node and relationship counts.
+3. **Build and start the GraphRAG image** and confirm: both Neo4j instances start, the graph loads from `data/graph/`, `/health` is green, and an upload round-trip works. Point the Streamlit Cloud apps at `frontend/app_graph.py` / `frontend/app_pageindex.py`.
+4. **Delete the old AuraDB instances** (the leaked credential, §8 item 7).
+5. **Run the manual checklist**: UC-1 to UC-6 on both engines, recording real answers. This is the acceptance bar from the SRS.
+6. **End-to-end answer eval**: extend `eval/` from extraction to question → answer, with expected and forbidden facts per use case. Include patient_b, and score gpt-5.4-mini's extraction against the gold set.
+7. **Row-level flowsheet chunks**: turn Azure's `tables` into `table_rows`, so `chunk.py` emits one dated chunk per row and lab trends (UC-1) get dated series. This increases chunk count, and so the rebuild's LLM calls.
+8. **A handwriting signal for uploads** (MinerU), to satisfy NFR-1 in the sandbox as well.
+9. **Deployment hardening**: require `BACKEND_API_KEY`, ship only the one GGUF in use, and keep Neo4j out of the PageIndex image.
 
 ---
 

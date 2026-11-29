@@ -49,6 +49,7 @@ class PageOCRResult:
     confidence: float
     script: str  # "latin" | "devanagari" | "mixed"
     duplicate_of: Optional[int] = None
+    engine: str = "mineru"  # which OCR produced it: "mineru" | "azure-layout"
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -66,11 +67,14 @@ class PageOCRResult:
             confidence=float(d.get("confidence", 0.0)),
             script=str(d.get("script", "latin")),
             duplicate_of=d.get("duplicate_of"),
+            engine=str(d.get("engine", "mineru")),
         )
 
 
 class OCRProvider(ABC):
     """Abstract interface for OCR providers (SRS §5.2.1)."""
+
+    engine: str = "mineru"
 
     @abstractmethod
     def ocr_page(self, image_path: Path | str, page_number: Optional[int] = None) -> PageOCRResult:
@@ -232,12 +236,137 @@ class MinerUProvider(OCRProvider):
         )
 
 
-def get_ocr_provider() -> OCRProvider:
+AZURE_LAYOUT_ENGINE = "azure-layout"
+_AZURE_API_VERSION = "2024-11-30"
+
+
+def azure_markdown_to_text(markdown: str) -> str:
     """
-    Factory function to get configured OCRProvider from .env (SRS §5.2.1, §11).
+    Flattens Document Intelligence markdown for downstream use. Its tables arrive as HTML,
+    whose tags would eat the 3500-character chunk window graph extraction reads, so each
+    row becomes one compact "cell | cell | cell" line that keeps the row/column pairing.
+    """
+    def table_to_rows(match: "re.Match[str]") -> str:
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", match.group(0), re.S)
+        lines = []
+        for row in rows:
+            cells = re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)
+            lines.append(" | ".join(" ".join(c.split()) for c in cells))
+        return "\n".join(lines)
+
+    text = re.sub(r"<table[^>]*>.*?</table>", table_to_rows, markdown, flags=re.S)
+    text = re.sub(r'<!--\s*\w+="(.*?)"\s*-->', r"\1", text)  # PageHeader/PageFooter/PageNumber
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = re.sub(r"</?(?:figure|figcaption)[^>]*>", "", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+class AzureLayoutProvider(OCRProvider):
+    """
+    Azure AI Document Intelligence 'prebuilt-layout' (billed per page analysed). Used only
+    for persistent patients; upload-sandbox reports stay on the local MinerU engine.
+    """
+
+    engine = AZURE_LAYOUT_ENGINE
+
+    def __init__(self, endpoint: str, api_key: str, poll_seconds: float = 2.0, timeout_seconds: float = 180.0):
+        self.endpoint = endpoint.rstrip("/")
+        self.api_key = api_key
+        self.poll_seconds = poll_seconds
+        self.timeout_seconds = timeout_seconds
+
+    def _analyze(self, image_bytes: bytes) -> Dict[str, Any]:
+        import time
+        import requests
+
+        url = (f"{self.endpoint}/documentintelligence/documentModels/prebuilt-layout:analyze"
+               f"?api-version={_AZURE_API_VERSION}&outputContentFormat=markdown")
+        headers = {"Ocp-Apim-Subscription-Key": self.api_key}
+
+        for attempt in range(4):
+            resp = requests.post(url, data=image_bytes,
+                                 headers={**headers, "Content-Type": "application/octet-stream"}, timeout=60)
+            if resp.status_code != 429:
+                break
+            time.sleep(float(resp.headers.get("Retry-After", 2 ** attempt)))
+        if resp.status_code != 202:
+            raise RuntimeError(f"Azure OCR analyze failed: HTTP {resp.status_code} {resp.text[:300]}")
+
+        op_url = resp.headers["Operation-Location"]
+        deadline = time.time() + self.timeout_seconds
+        while True:
+            poll = requests.get(op_url, headers=headers, timeout=60)
+            body = poll.json() if poll.status_code == 200 else {}
+            status = body.get("status")
+            if status == "succeeded":
+                return body.get("analyzeResult") or {}
+            if status == "failed" or poll.status_code not in (200, 429):
+                raise RuntimeError(f"Azure OCR analysis failed: HTTP {poll.status_code} {str(body.get('error') or poll.text)[:300]}")
+            if time.time() > deadline:
+                raise RuntimeError(f"Azure OCR analysis did not finish within {self.timeout_seconds:.0f}s")
+            time.sleep(float(poll.headers.get("Retry-After", self.poll_seconds)))
+
+    def ocr_page(self, image_path: Path | str, page_number: Optional[int] = None) -> PageOCRResult:
+        img_path = Path(image_path)
+        if page_number is None:
+            m = re.search(r"page_(\d+)", img_path.name)
+            page_number = int(m.group(1)) if m else 0
+
+        result = self._analyze(img_path.read_bytes())
+        content = result.get("content") or ""
+        raw_text = azure_markdown_to_text(content)
+
+        words = [w for p in result.get("pages") or [] for w in p.get("words") or []]
+        confidence = sum(float(w.get("confidence", 0.0)) for w in words) / len(words) if words else 0.0
+
+        # A page counts as handwritten when handwriting covers >= 30% of its text, so a typed
+        # form with a signature stays "typed" but a hand-filled flowsheet does not.
+        hand_chars = sum(
+            span.get("length", 0)
+            for style in result.get("styles") or []
+            if style.get("isHandwritten") and float(style.get("confidence", 0.0)) >= 0.5
+            for span in style.get("spans") or []
+        )
+        is_handwritten = bool(content) and hand_chars / len(content) >= 0.30
+
+        # Same script rule as the MinerU path, so splitting and normalization see the same labels.
+        dev_chars = sum(1 for c in raw_text if is_devanagari(c))
+        total_chars = max(len(raw_text), 1)
+        script = "devanagari" if dev_chars / total_chars > 0.60 else ("mixed" if dev_chars > 5 else "latin")
+
+        return PageOCRResult(
+            page_number=page_number,
+            raw_text=raw_text,
+            is_table=bool(result.get("tables")) or detect_table_heuristic([], raw_text),
+            is_handwritten=is_handwritten,
+            confidence=round(confidence, 4),
+            script=script,
+            engine=AZURE_LAYOUT_ENGINE,
+        )
+
+
+def ocr_engine_for(patient_id: Optional[str] = None) -> str:
+    """
+    The OCR engine a patient's pages go through. Persistent patients use Azure Document
+    Intelligence when AZURE_OCR_BASE_URL and AZURE_OCR_API_KEY are set; upload-sandbox
+    patients always stay on OCR_ENGINE (local), so an uploaded report never leaves the host.
     """
     load_dotenv()
-    engine = os.getenv("OCR_ENGINE", "mineru").lower().strip()
+    from core.patients import is_temp_patient
+
+    azure_configured = os.getenv("AZURE_OCR_BASE_URL", "").strip() and os.getenv("AZURE_OCR_API_KEY", "").strip()
+    if patient_id and not is_temp_patient(patient_id) and azure_configured:
+        return AZURE_LAYOUT_ENGINE
+    return os.getenv("OCR_ENGINE", "mineru").lower().strip()
+
+
+def get_ocr_provider(patient_id: Optional[str] = None) -> OCRProvider:
+    """
+    Factory function to get the OCRProvider for a patient (SRS §5.2.1, §11); see ocr_engine_for.
+    """
+    engine = ocr_engine_for(patient_id)
+    if engine == AZURE_LAYOUT_ENGINE:
+        return AzureLayoutProvider(os.environ["AZURE_OCR_BASE_URL"].strip(), os.environ["AZURE_OCR_API_KEY"].strip())
     if engine == "mineru":
         return MinerUProvider()
     raise ValueError(f"Unsupported OCR_ENGINE: '{engine}'. Supported engines: ['mineru']")
@@ -282,20 +411,30 @@ def ocr_all_pages(
     def _get_provider():
         nonlocal provider
         if provider is None:
-            provider = get_ocr_provider()
+            provider = get_ocr_provider(patient_id)
         return provider
+
+    wanted_engine = provider.engine if provider is not None else ocr_engine_for(patient_id)
 
     for page_num, img_path in page_files:
         json_path = out_dir / f"page_{page_num}.json"
-        
-        # Idempotency check: load existing if newer than image
+
+        # Idempotency check: load existing if newer than image. A local-OCR page is redone
+        # once Azure is configured for this patient, but Azure output is never replaced by
+        # local OCR (e.g. a run without the key), so paid results are not thrown away.
+        cached = None
         if json_path.exists() and json_path.stat().st_mtime >= img_path.stat().st_mtime:
             try:
                 with open(json_path, "r", encoding="utf-8") as f:
-                    page_res = PageOCRResult.from_dict(json.load(f))
-                print(f"[{patient_id}] page {page_num} loaded from cache")
+                    cached = PageOCRResult.from_dict(json.load(f))
             except Exception:
-                page_res = _get_provider().ocr_page(img_path, page_number=page_num)
+                cached = None
+        if cached is not None and (wanted_engine != AZURE_LAYOUT_ENGINE or cached.engine == AZURE_LAYOUT_ENGINE):
+            page_res = cached
+            print(f"[{patient_id}] page {page_num} loaded from cache")
+        elif cached is not None:
+            print(f"[{patient_id}] page {page_num}: re-OCR with Azure (cached {cached.engine} result)")
+            page_res = _get_provider().ocr_page(img_path, page_number=page_num)
         else:
             print(f"[{patient_id}] OCR processing page {page_num}/{len(page_files)}...")
             page_res = _get_provider().ocr_page(img_path, page_number=page_num)
