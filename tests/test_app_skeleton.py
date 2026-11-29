@@ -5,14 +5,13 @@ Tests for Streamlit App Skeleton & Sidebar Resolution Logic (SRS §9.1, BUILD_GU
 import pytest
 from app import (
     get_label_to_id_mapping,
-    resolve_backend,
     resolve_selected_patients,
 )
 from patients import PATIENTS, all_patient_ids
 
 
 class TestAppSidebarResolution:
-    """Tests for patient and backend resolution helpers in app.py."""
+    """Tests for patient resolution helpers in app.py."""
 
     def test_label_to_id_mapping(self):
         mapping = get_label_to_id_mapping()
@@ -46,11 +45,3 @@ class TestAppSidebarResolution:
         assert res_all == all_patient_ids()
         assert "patient_a" in res_all
         assert "patient_b" in res_all
-
-    def test_resolve_backend(self):
-        assert resolve_backend("GraphRAG (Neo4j)") == "graph"
-        assert resolve_backend("Graph") == "graph"
-        assert resolve_backend("PageIndex") == "pageindex"
-        assert resolve_backend("PageIndex (Tree)") == "pageindex"
-        assert resolve_backend("Compare both Backends") == "both"
-        assert resolve_backend("both") == "both"

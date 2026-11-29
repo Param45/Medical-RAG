@@ -136,7 +136,7 @@ def fetch_evidence(evidence_id: str, timeout: int = 10) -> Optional[Dict[str, An
 def upload_temp_report(
     pdf_bytes: bytes,
     filename: str,
-    timeout: int = 300,
+    timeout: int = 1800,  # OCR plus local-LLM indexing runs minutes per page
 ) -> Dict[str, Any]:
     """Calls POST /upload_report with multipart/form-data to ingest PDF in Azure sandbox."""
     base_url = get_backend_url()
@@ -154,14 +154,15 @@ def upload_temp_report(
     return resp.json()
 
 
-def cleanup_temp_session(timeout: int = 15) -> Dict[str, Any]:
-    """Calls POST /cleanup_session to wipe ephemeral sandbox session on Azure."""
+def cleanup_temp_session(patient_id: str, timeout: int = 15) -> Dict[str, Any]:
+    """Calls POST /cleanup_session to wipe one ephemeral sandbox session on Azure."""
     base_url = get_backend_url()
     if not base_url:
         return {"status": "unconfigured"}
     try:
         resp = requests.post(
             f"{base_url}/cleanup_session",
+            json={"patient_id": patient_id},
             headers=_get_headers(),
             timeout=timeout,
         )

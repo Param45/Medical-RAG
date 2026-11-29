@@ -20,9 +20,6 @@ run () {
 # Prompt effect on the incumbent model, holding the model fixed.
 run medgemma4b_v2_negation "medgemma-1.5-4b-it-Q4_K_M.gguf"
 
-# Does general instruction tuning beat medical tuning at this task?
-run qwen3b_v2 "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
-
 # Main candidate.
 run qwen7b_v2 "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 

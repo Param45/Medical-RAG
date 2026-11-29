@@ -27,6 +27,9 @@ load_dotenv()
 # Singleton cache for local model instance
 _LOCAL_LLAMA_MODEL: Any = None
 _LOCAL_LLAMA_MODEL_PATH: Optional[str] = None
+# One llama.cpp context is not thread-safe, and the API serves requests on a thread
+# pool: concurrent queries and uploads must take turns on the shared model.
+_LOCAL_LLAMA_LOCK = threading.Lock()
 
 
 def _resolve_local_model_path(model_path_or_name: Optional[str] = None) -> str:
@@ -158,6 +161,17 @@ def _get_grammar(schema: Dict[str, Any], prop_order: Optional[List[str]] = None)
 
 
 def _call_local(
+    model: str,
+    messages: List[Dict[str, str]],
+    system: Optional[str] = None,
+    json_schema: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Run local inference, one call at a time (see _LOCAL_LLAMA_LOCK)."""
+    with _LOCAL_LLAMA_LOCK:
+        return _call_local_unlocked(model, messages, system=system, json_schema=json_schema)
+
+
+def _call_local_unlocked(
     model: str,
     messages: List[Dict[str, str]],
     system: Optional[str] = None,

@@ -1,6 +1,6 @@
 # Medical Records RAG — Clinical Workstation
 
-A multi-modal Retrieval-Augmented Generation (RAG) clinical workstation designed for oncology electronic health records (EHR). Features dual retrieval backends (GraphRAG on Neo4j + PageIndex hierarchical reasoning trees), strict evidence grounding, dual access roles, and an ephemeral upload sandbox.
+A multi-modal Retrieval-Augmented Generation (RAG) clinical workstation designed for oncology electronic health records (EHR). Ships as two independent builds, one per retrieval engine (GraphRAG on Neo4j, or PageIndex hierarchical reasoning trees), each with its own frontend and backend image, strict evidence grounding, dual access roles, and an ephemeral upload sandbox.
 
 ---
 
@@ -9,7 +9,7 @@ A multi-modal Retrieval-Augmented Generation (RAG) clinical workstation designed
 - **Dual Clinical Access Roles**:
   - **Individual Patient View**: Streamlined patient self-lookup, focused clinical summaries, and timeline browsing.
   - **Group / Hospital Staff View**: Multi-patient cohort review, cross-patient comparisons, and multi-disciplinary tumor board workflows.
-- **Dual Retrieval Backends**:
+- **Two Single-Engine Builds** (selected by `RAG_ENGINE`; each build serves persistent patients and the upload sandbox on its engine only):
   - **GraphRAG (Neo4j)**: Deterministic, high-precision Cypher queries for laboratory trends, TNM staging, receptor biomarkers (ER/PR/HER2/Ki-67), and surgical/chemotherapy histories.
   - **PageIndex (Hierarchical Tree Traversal)**: LLM reasoning traversal over document summaries and page-level chunks for unstructured clinical narratives.
 - **Strict Evidence Grounding & Confidence Badges**:
@@ -26,7 +26,10 @@ A multi-modal Retrieval-Augmented Generation (RAG) clinical workstation designed
 ## Repository Structure
 
 ```text
-├── app.py                      # Primary Streamlit web application & clinical dashboard
+├── app.py                      # Streamlit clinical dashboard (shared by both frontends)
+├── app_graph.py                # GraphRAG-only frontend entry point
+├── app_pageindex.py            # PageIndex-only frontend entry point
+├── engine.py                   # RAG_ENGINE selection ('graph' or 'pageindex')
 ├── orchestrate.py              # Query classification, routing, and answer synthesis
 ├── patients.py                 # Registry and metadata for enrolled patients
 ├── evidence_store.py           # Structured evidence records and citation schemas
@@ -48,8 +51,8 @@ A multi-modal Retrieval-Augmented Generation (RAG) clinical workstation designed
 ├── docs/                       # Specifications and architecture guides
 │   ├── Medical_RAG_System_SRS_v2.md
 │   └── BUILD_GUIDE_v2.md
-├── scripts/                    # Maintenance and validation utilities
-│   └── smoketests/             # Component smoke tests (Neo4j, LLM, OCR, etc.)
+├── scripts/                    # Maintenance utilities
+│   └── install_ocr_resources.py  # Patches magic-pdf OCR configs to match models/OCR
 ├── graph_backend/              # GraphRAG implementation
 │   ├── build.py                # Neo4j knowledge graph construction
 │   ├── retrieve.py             # Cypher query templates and fact extraction
@@ -113,11 +116,32 @@ Key variables to configure:
 
 ### 4. Launch the Application
 
+Each engine has its own frontend; run the one you want:
+
 ```bash
-streamlit run app.py
+streamlit run app_graph.py       # GraphRAG (Neo4j) build
+streamlit run app_pageindex.py   # PageIndex (Tree Index) build
 ```
 
-The workstation will be accessible at `http://localhost:8501`.
+The workstation will be accessible at `http://localhost:8501`. Run only one at a time
+from the same checkout: both use the same `data/temp_*` sandbox paths.
+
+On Streamlit Community Cloud, deploy the two frontends as two apps, with `app_graph.py`
+or `app_pageindex.py` as the main file and `BACKEND_API_URL` pointing at the matching backend.
+
+### 5. Backend Docker Images
+
+One image per engine, from the same Dockerfile (`RAG_ENGINE` is required):
+
+```bash
+docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
+docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
+
+docker run --env-file .env -p 8000:8000 medrag-graph   # or medrag-pageindex
+```
+
+A backend answers only for its own engine (`/health` reports it; a `/query` for the other
+engine returns 400). The PageIndex build never connects to Neo4j.
 
 ---
 

@@ -168,5 +168,54 @@ class TestOCR(unittest.TestCase):
             self.assertEqual(mock_provider.call_count, 0)
 
 
+class TestMinerUProviderPage(unittest.TestCase):
+    """ocr_page itself, with the OCR engines faked (the real ones need model weights)."""
+
+    def test_ocr_page_passes_the_loaded_image_to_both_engines(self):
+        seen = []
+
+        class FakeEngine:
+            def __init__(self, lang):
+                self.lang = lang
+
+            def ocr(self, img):
+                seen.append((self.lang, img.shape))
+                return "raw"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "page_3.png"
+            Image.new("RGB", (40, 20), "white").save(img_path)
+            with patch("ocr.PytorchPaddleOCR", FakeEngine),                  patch("ocr.score_paddle_ocr_result", return_value=(0.9, 12, 0, [("Hemoglobin 11.2", 0.9)])):
+                res = MinerUProvider().ocr_page(img_path)
+
+        self.assertEqual(res.page_number, 3)
+        self.assertEqual(res.raw_text, "Hemoglobin 11.2")
+        self.assertEqual(seen, [("en", (20, 40, 3)), ("hi", (20, 40, 3))])
+
+    def test_ocr_page_missing_image_raises(self):
+        with patch("ocr.PytorchPaddleOCR", object):
+            with self.assertRaises(FileNotFoundError):
+                MinerUProvider().ocr_page(Path(tempfile.gettempdir()) / "no_such_dir" / "page_1.png")
+
+    def test_fallback_reads_text_from_the_patients_raw_pdf(self):
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            (data / "raw").mkdir(parents=True)
+            (data / "pages" / "temp_0123456789ab").mkdir(parents=True)
+            doc = fitz.open()
+            doc.new_page().insert_text((72, 72), "Serum creatinine 1.1 mg/dL")
+            doc.save(str(data / "raw" / "temp_0123456789ab.pdf"))
+            doc.close()
+            img_path = data / "pages" / "temp_0123456789ab" / "page_1.png"
+            Image.new("RGB", (10, 10)).save(img_path)
+
+            with patch("ocr.PytorchPaddleOCR", None):
+                res = MinerUProvider().ocr_page(img_path)
+
+        self.assertIn("Serum creatinine 1.1", res.raw_text)
+
+
 if __name__ == "__main__":
     unittest.main()

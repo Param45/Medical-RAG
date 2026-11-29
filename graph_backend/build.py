@@ -35,12 +35,14 @@ from llm_client import chat, parse_json_list
 from normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
 
 
-# Temporary session Neo4j instance configuration (defaults allow seamless container startup without Azure env config)
+_REPORT_ID_RE = re.compile(r"^(?:[\w-]+__)?report_\d+$", re.IGNORECASE)
+
+# Temporary session Neo4j instance configuration, from the environment only.
 TEMP_NEO4J_CONFIG = {
-    "uri": os.getenv("TEMP_NEO4J_URI", "neo4j+s://af2857f2.databases.neo4j.io"),
-    "username": os.getenv("TEMP_NEO4J_USERNAME", "af2857f2"),
-    "password": os.getenv("TEMP_NEO4J_PASSWORD", "nv-uzGLpiAx2_14ead9Cu1ytUwSW0mZnaTzOvF0AojQ"),
-    "database": os.getenv("TEMP_NEO4J_DATABASE", "af2857f2"),
+    "uri": os.getenv("TEMP_NEO4J_URI"),
+    "username": os.getenv("TEMP_NEO4J_USERNAME"),
+    "password": os.getenv("TEMP_NEO4J_PASSWORD"),
+    "database": os.getenv("TEMP_NEO4J_DATABASE") or None,
 }
 
 
@@ -121,6 +123,25 @@ def get_driver(
     ) from last_error
 
 
+def get_temp_driver():
+    """
+    Returns a driver for the temporary-session Neo4j instance (af2857f2).
+    Raises instead of falling back to the persistent NEO4J_URI database, which session
+    cleanup would otherwise wipe.
+    """
+    missing = [k for k in ("uri", "username", "password") if not TEMP_NEO4J_CONFIG[k]]
+    if missing:
+        raise RuntimeError(
+            "Temporary Neo4j database is not configured; set "
+            + ", ".join(f"TEMP_NEO4J_{k.upper()}" for k in missing)
+        )
+    return get_driver(
+        uri=TEMP_NEO4J_CONFIG["uri"],
+        username=TEMP_NEO4J_CONFIG["username"],
+        password=TEMP_NEO4J_CONFIG["password"],
+    )
+
+
 def get_driver_for_patient(patient_id: str):
     """
     Returns appropriate driver: temporary Neo4j instance (af2857f2) for temporary session patients,
@@ -128,11 +149,7 @@ def get_driver_for_patient(patient_id: str):
     """
     from patients import is_temp_patient
     if is_temp_patient(patient_id):
-        return get_driver(
-            uri=TEMP_NEO4J_CONFIG["uri"],
-            username=TEMP_NEO4J_CONFIG["username"],
-            password=TEMP_NEO4J_CONFIG["password"],
-        )
+        return get_temp_driver()
     return get_driver()
 
 
@@ -727,6 +744,11 @@ def write_triples_to_neo4j(
             obj_name = triple.get("object_name", "")
             props = triple.get("properties") or {}
 
+            # Small models copy the subject (the report id) into the entity slot, which
+            # then surfaces as "diagnosis: report_0001"; such a name carries no entity.
+            if _REPORT_ID_RE.match(str(obj_name).strip()):
+                obj_name = ""
+
             if not obj_name and not props:
                 continue
 
@@ -889,8 +911,11 @@ def write_triples_to_neo4j(
                 written_count += 1
 
             elif relation == "HAS_BIOMARKER":
-                marker = str(props.get("marker") or triple.get("subject_name") or obj_name or "").strip()
-                val = str(props.get("value") or obj_name or "").strip()
+                # Not subject_name: that is the report id, never the marker
+                marker = str(props.get("marker") or obj_name or "").strip()
+                if not marker:
+                    continue
+                val =str(props.get("value") or obj_name or "").strip()
                 bm_date = str(props.get("date") or report_date or "").strip()
                 session.run(
                     """

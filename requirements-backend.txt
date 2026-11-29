@@ -13,6 +13,16 @@ requests>=2.31.0
 llama-cpp-python>=0.3.0
 pytest>=8.0.0
 
+# Bilingual OCR for uploaded reports (ocr.py: MinerU's PaddleOCR-on-PyTorch). magic-pdf
+# also brings PyMuPDF, the fallback. The rest are imported by the OCR module but are
+# only in magic-pdf's heavy [full] extra. The Dockerfile installs CPU-only torch first.
+magic-pdf==1.3.12
+opencv-python-headless>=4.8
+omegaconf>=2.3.0
+pyclipper>=1.3.0
+shapely>=2.0.7
+PyYAML>=6.0.2
+
 # Cloud LLM providers. google-genai is required whenever LLM_PROVIDER_EXTERNAL is
 # gemini, which is how the persistent GraphRAG/PageIndex rebuild runs — the local
 # GGUF model is used for query answering and the ephemeral upload sandbox only.

@@ -1,17 +1,23 @@
 """
 Medical Records RAG — Temporary User Report & Session Sandbox Manager
 
-Manages ephemeral single-report uploads, end-to-end ingestion into the temporary
-isolated Neo4j database (af2857f2), and complete cleanup upon session termination.
+Manages ephemeral single-report uploads, end-to-end ingestion into the active
+engine's index (the temporary isolated Neo4j database af2857f2 for GraphRAG, a
+PageIndex tree for PageIndex), and complete cleanup upon session termination.
+
+Every upload gets its own unguessable patient id (new_temp_patient_id), so concurrent
+users never overwrite, see, or delete each other's reports.
 """
 
 import atexit
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import time
+import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 # Ensure project root is in sys.path
@@ -20,11 +26,12 @@ if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
 from chunk import chunk_patient
+from engine import get_engine, neo4j_enabled
 from evidence_store import load_evidence
 from graph_backend.build import (
     TEMP_NEO4J_CONFIG,
     build_graph_for_patient,
-    get_driver,
+    get_temp_driver,
     run_schema_init,
 )
 from ingest import render_pdf_to_pages
@@ -33,11 +40,28 @@ from pageindex_backend.build import build_pageindex_for_patient
 from patients import get_display_label, register_patient, unregister_patient
 from split_reports import split_patient_reports
 
-TEMP_PATIENT_ID = "temp_user_report"
+_TEMP_PATIENT_ID_RE = re.compile(r"^temp_[0-9a-f]{12}$")
+
+# Vocabulary nodes are MERGEd by name and shared between patients; everything else a
+# Report points at belongs to that report alone.
+_SHARED_GRAPH_LABELS = ("Diagnosis", "LabTest", "Medication", "Procedure", "Regimen")
 
 
-def get_temp_patient_paths(patient_id: str = TEMP_PATIENT_ID) -> Dict[str, Path]:
+def new_temp_patient_id() -> str:
+    """Returns a fresh, unguessable patient id for one upload session."""
+    return f"temp_{uuid.uuid4().hex[:12]}"
+
+
+def is_valid_temp_patient_id(patient_id: Optional[str]) -> bool:
+    """True only for ids made by new_temp_patient_id; they are safe to use in file paths."""
+    return bool(_TEMP_PATIENT_ID_RE.match(patient_id or ""))
+
+
+def get_temp_patient_paths(patient_id: str) -> Dict[str, Path]:
     """Returns all disk paths associated with a given temporary patient."""
+    # Ids reach here from API clients; a crafted one could otherwise escape data/.
+    if not is_valid_temp_patient_id(patient_id):
+        raise ValueError(f"Invalid temporary patient id: {patient_id!r}")
     return {
         "raw_pdf": _ROOT_DIR / "data" / "raw" / f"{patient_id}.pdf",
         "pages_dir": _ROOT_DIR / "data" / "pages" / patient_id,
@@ -55,11 +79,7 @@ def wipe_temp_neo4j_database() -> int:
     Returns count of deleted nodes/relationships or 0.
     """
     try:
-        driver = get_driver(
-            uri=TEMP_NEO4J_CONFIG["uri"],
-            username=TEMP_NEO4J_CONFIG["username"],
-            password=TEMP_NEO4J_CONFIG["password"],
-        )
+        driver = get_temp_driver()
         with driver.session(database=TEMP_NEO4J_CONFIG.get("database")) as session:
             res = session.run("MATCH (n) DETACH DELETE n")
             summary = res.consume()
@@ -71,10 +91,42 @@ def wipe_temp_neo4j_database() -> int:
         return 0
 
 
-def cleanup_temp_patient(patient_id: str = TEMP_PATIENT_ID) -> Dict[str, Any]:
+def delete_temp_patient_graph(patient_id: str) -> int:
+    """
+    Deletes one temporary patient's subgraph (patient, reports, and the facts they own)
+    from the temporary Neo4j database, leaving other sessions untouched.
+    Returns count of deleted nodes or 0.
+    """
+    shared = " OR ".join(f"owned:{label}" for label in _SHARED_GRAPH_LABELS + ("Report",))
+    try:
+        driver = get_temp_driver()
+        try:
+            with driver.session(database=TEMP_NEO4J_CONFIG.get("database")) as session:
+                deleted = session.run(
+                    f"""
+                    MATCH (p:Patient {{patient_id: $pid}})
+                    OPTIONAL MATCH (p)-[:HAS_REPORT]->(r:Report)
+                    OPTIONAL MATCH (r)-->(owned) WHERE NOT ({shared})
+                    DETACH DELETE owned, r, p
+                    """,
+                    pid=patient_id,
+                ).consume().counters.nodes_deleted
+                # Vocabulary nodes no remaining report links to
+                deleted += session.run(
+                    "MATCH (n) WHERE NOT (n)--() AND NOT n:Patient DELETE n"
+                ).consume().counters.nodes_deleted
+        finally:
+            driver.close()
+        return deleted
+    except Exception as exc:
+        print(f"[TempSession] Warning: Failed to delete {patient_id} from temporary Neo4j database: {exc}")
+        return 0
+
+
+def cleanup_temp_patient(patient_id: str) -> Dict[str, Any]:
     """
     Deletes all temporary report files, OCR caches, chunk stores, PageIndex trees,
-    clears the temporary Neo4j database, and unregisters the patient.
+    removes the patient's subgraph from the temporary Neo4j database, and unregisters the patient.
     """
     paths = get_temp_patient_paths(patient_id)
     deleted_files = []
@@ -113,8 +165,8 @@ def cleanup_temp_patient(patient_id: str = TEMP_PATIENT_ID) -> Dict[str, Any]:
             except Exception as e:
                 print(f"[TempSession] Error deleting {p}: {e}")
 
-    # 5. Clear temporary Neo4j database
-    nodes_deleted = wipe_temp_neo4j_database()
+    # 5. Clear this patient from the temporary Neo4j database (the PageIndex build never wrote to it)
+    nodes_deleted = delete_temp_patient_graph(patient_id) if neo4j_enabled() else 0
 
     # 6. Unregister patient
     unregister_patient(patient_id)
@@ -162,7 +214,8 @@ def purge_all_temporary_data() -> None:
                 except Exception:
                     pass
 
-    wipe_temp_neo4j_database()
+    if neo4j_enabled():
+        wipe_temp_neo4j_database()
 
 
 # Register cleanup at Python process exit
@@ -172,20 +225,21 @@ atexit.register(purge_all_temporary_data)
 def ingest_user_report(
     pdf_bytes: bytes,
     original_filename: str = "report.pdf",
-    patient_id: str = TEMP_PATIENT_ID,
+    patient_id: Optional[str] = None,
     progress_callback: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """
-    Runs the full end-to-end ingestion pipeline for a single user-uploaded PDF:
+    Runs the full end-to-end ingestion pipeline for a single user-uploaded PDF, under
+    `patient_id` or, when omitted, a fresh id from new_temp_patient_id():
     1. Resets any previous session data for this patient ID.
     2. Writes PDF to data/raw/{patient_id}.pdf.
     3. Ingests PDF into high-res PNG pages (ingest.render_pdf_to_pages).
     4. Runs MinerU OCR extraction (ocr.ocr_all_pages).
     5. Splits report sections by clinical boundaries (split_reports.split_patient_reports).
     6. Chunks & normalizes clinical entities into evidence store (chunk.chunk_patient).
-    7. Connects to isolated temporary Neo4j instance (af2857f2), initializes schema,
-       and builds knowledge graph (graph_backend.build).
-    8. Builds hierarchical PageIndex document tree (pageindex_backend.build).
+    7. Builds the active engine's index (RAG_ENGINE): either the knowledge graph in the
+       isolated temporary Neo4j instance (graph_backend.build), or the hierarchical
+       PageIndex document tree (pageindex_backend.build).
     9. Registers patient in registry.
 
     Returns execution summary metrics dictionary.
@@ -195,6 +249,8 @@ def ingest_user_report(
         if progress_callback:
             progress_callback(msg)
 
+    engine = get_engine()
+    patient_id = patient_id or new_temp_patient_id()
     start_time = time.time()
 
     # Step 1: Pre-cleanup
@@ -250,25 +306,24 @@ def ingest_user_report(
     evidence_count = len(load_evidence(patient_id))
     log(f"Generated {chunks_count} chunks and {evidence_count} evidence records.")
 
-    # Step 7: Temporary Neo4j GraphRAG build
-    log(f"Step 6/6: Initializing isolated Neo4j database ({TEMP_NEO4J_CONFIG['username']}) & constructing knowledge graph...")
-    driver = get_driver(
-        uri=TEMP_NEO4J_CONFIG["uri"],
-        username=TEMP_NEO4J_CONFIG["username"],
-        password=TEMP_NEO4J_CONFIG["password"],
-    )
-    try:
-        run_schema_init(driver)
-        graph_stats = build_graph_for_patient(patient_id=patient_id, driver=driver)
-    finally:
-        driver.close()
+    triples_written = 0
+    pi_tree = None
+    if engine == "graph":
+        # Step 7: Temporary Neo4j GraphRAG build
+        log(f"Step 6/6: Initializing isolated Neo4j database ({TEMP_NEO4J_CONFIG['username']}) & constructing knowledge graph...")
+        driver = get_temp_driver()
+        try:
+            run_schema_init(driver)
+            graph_stats = build_graph_for_patient(patient_id=patient_id, driver=driver)
+        finally:
+            driver.close()
 
-    triples_written = graph_stats.get("triples_written", 0)
-    log(f"Constructed knowledge graph with {triples_written} triples in temporary Neo4j database.")
-
-    # Step 8: PageIndex tree build
-    log("Finalizing: Building hierarchical PageIndex tree with LLM clinical summaries...")
-    pi_tree = build_pageindex_for_patient(patient_id=patient_id)
+        triples_written = graph_stats.get("triples_written", 0)
+        log(f"Constructed knowledge graph with {triples_written} triples in temporary Neo4j database.")
+    else:
+        # Step 8: PageIndex tree build
+        log("Step 6/6: Building hierarchical PageIndex tree with LLM clinical summaries...")
+        pi_tree = build_pageindex_for_patient(patient_id=patient_id)
 
     # Step 9: Register in patients dictionary
     clean_name = Path(original_filename).stem.replace("_", " ").title()
@@ -280,6 +335,7 @@ def ingest_user_report(
 
     return {
         "patient_id": patient_id,
+        "engine": engine,
         "display_label": display_label,
         "elapsed_seconds": elapsed,
         "pages_count": pages_count,

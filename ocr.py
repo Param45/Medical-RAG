@@ -155,7 +155,8 @@ class MinerUProvider(OCRProvider):
         if PytorchPaddleOCR is None:
             raw_text = ""
             patient_id = img_path.parent.name
-            raw_pdf = img_path.parent.parent.parent / "data" / "raw" / f"{patient_id}.pdf"
+            # img_path is data/pages/{patient_id}/page_N.png
+            raw_pdf = img_path.parent.parent.parent / "raw" / f"{patient_id}.pdf"
             if not raw_pdf.exists():
                 raw_pdf = Path("data/raw") / f"{patient_id}.pdf"
 
@@ -188,6 +189,10 @@ class MinerUProvider(OCRProvider):
             )
 
         import cv2
+
+        img_bgr = cv2.imread(str(img_path))
+        if img_bgr is None:
+            raise FileNotFoundError(f"Cannot load image at {img_path}")
 
         # Run dual-pass strategy: English + Hindi
         eng_engine = self._get_engine("en")

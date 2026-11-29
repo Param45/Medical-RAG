@@ -4,7 +4,8 @@ Medical Records RAG — FastAPI Cloud Backend Service
 Exposes RESTful endpoints for:
 - Health check & readiness inspection
 - Patient registry lookup
-- RAG question answering (GraphRAG & PageIndex)
+- RAG question answering on the one engine this deployment serves (RAG_ENGINE:
+  GraphRAG or PageIndex)
 - Evidence snippet & citation lookups
 - Ephemeral single-report sandbox upload & ingestion
 - Ephemeral session cleanup with guaranteed zero-trace purging
@@ -37,21 +38,25 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
+from engine import ENGINE_LABELS, get_engine
 from evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
 from orchestrate import answer_question
-from patients import PATIENTS, all_patient_ids, get_display_label, is_temp_patient
+from patients import all_patient_ids, get_display_label, is_temp_patient
 from temp_session import (
-    TEMP_PATIENT_ID,
     cleanup_temp_patient,
     ingest_user_report,
+    is_valid_temp_patient_id,
+    new_temp_patient_id,
     purge_all_temporary_data,
 )
 
 # -----------------------------------------------------------------------------
 # Ephemeral Session & Security State
 # -----------------------------------------------------------------------------
-_LAST_ACTIVITY_TIME: float = time.time()
+# Last activity time of each live upload session, keyed by its temporary patient id.
+_TEMP_SESSION_ACTIVITY: Dict[str, float] = {}
 _SESSION_INACTIVITY_TTL: int = int(os.getenv("TEMP_SESSION_TTL_SECONDS", "1800"))  # Default 30 min
+_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _API_KEY: Optional[str] = os.getenv("BACKEND_API_KEY")
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -69,23 +74,27 @@ def verify_api_key(api_key: Optional[str] = Security(api_key_header)):
 
 async def _background_ttl_janitor():
     """Background task that sweeps and purges abandoned temporary sessions."""
-    global _LAST_ACTIVITY_TIME
     while True:
         await asyncio.sleep(60)  # Check every minute
-        if TEMP_PATIENT_ID in PATIENTS:
-            idle_time = time.time() - _LAST_ACTIVITY_TIME
+        now = time.time()
+        for patient_id, last_active in list(_TEMP_SESSION_ACTIVITY.items()):
+            idle_time = now - last_active
             if idle_time > _SESSION_INACTIVITY_TTL:
-                print(f"[Janitor] Temporary session idle for {int(idle_time)}s (> {_SESSION_INACTIVITY_TTL}s). Purging data...")
-                cleanup_temp_patient(TEMP_PATIENT_ID)
+                print(f"[Janitor] Temporary session {patient_id} idle for {int(idle_time)}s (> {_SESSION_INACTIVITY_TTL}s). Purging data...")
+                _TEMP_SESSION_ACTIVITY.pop(patient_id, None)
+                await asyncio.to_thread(cleanup_temp_patient, patient_id)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifecycle hooks: starts janitor and purges temp data on exit."""
+    engine = get_engine()  # fail fast on a misconfigured image
+    if not _API_KEY:
+        print("[FastAPI Backend] WARNING: BACKEND_API_KEY is not set; patient records and uploads are open to anyone who can reach this server.")
     # Startup: ensure clean state
     purge_all_temporary_data()
     janitor_task = asyncio.create_task(_background_ttl_janitor())
-    print("[FastAPI Backend] Medical Records RAG API started successfully.")
+    print(f"[FastAPI Backend] Medical Records RAG API started successfully ({ENGINE_LABELS[engine]}).")
     try:
         yield
     finally:
@@ -100,7 +109,7 @@ async def lifespan(app: FastAPI):
 # -----------------------------------------------------------------------------
 app = FastAPI(
     title="Medical Records RAG API",
-    description="Backend clinical RAG engine (GraphRAG + PageIndex) running locally on Azure Docker.",
+    description="Backend clinical RAG engine (GraphRAG or PageIndex, set by RAG_ENGINE) running on Azure Docker.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -108,7 +117,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Allows Streamlit Community Cloud and local clients
-    allow_credentials=True,
+    allow_credentials=False,  # auth is the X-API-Key header, never cookies
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -121,7 +130,11 @@ class QueryRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Clinical query string")
     mode: str = Field("individual", description="'individual' or 'group'")
     selected_patients: List[str] = Field(..., description="List of patient IDs")
-    backend: str = Field("graph", description="'graph' or 'pageindex'")
+    backend: Optional[str] = Field(None, description="Must match this deployment's engine; defaults to it")
+
+
+class CleanupRequest(BaseModel):
+    patient_id: str = Field(..., description="Temporary patient id returned by /upload_report")
 
 
 class CleanupResponse(BaseModel):
@@ -140,19 +153,23 @@ def health_check():
     return {
         "status": "healthy",
         "service": "medical-records-rag-backend",
+        "engine": get_engine(),
         "timestamp": time.time(),
         "llm_provider": os.getenv("LLM_PROVIDER", "local"),
         "ocr_engine": os.getenv("OCR_ENGINE", "mineru"),
         "registered_patients_count": len(all_patient_ids()),
-        "temp_session_active": TEMP_PATIENT_ID in PATIENTS,
+        "temp_session_active": bool(_TEMP_SESSION_ACTIVITY),
+        "temp_sessions_count": len(_TEMP_SESSION_ACTIVITY),
     }
 
 
 @app.get("/patients", tags=["Patients"])
 def get_patients(api_key: Optional[str] = Security(verify_api_key)):
-    """Returns list of all available patients and their display metadata."""
+    """Returns the persistent patients and their display metadata (never other users' uploads)."""
     results = []
     for pid in all_patient_ids():
+        if is_temp_patient(pid):
+            continue
         results.append({
             "id": pid,
             "label": get_display_label(pid),
@@ -163,9 +180,18 @@ def get_patients(api_key: Optional[str] = Security(verify_api_key)):
 
 @app.post("/query", tags=["Inference"])
 def query_rag(req: QueryRequest, api_key: Optional[str] = Security(verify_api_key)):
-    """Executes RAG retrieval and answer generation (GraphRAG or PageIndex)."""
-    global _LAST_ACTIVITY_TIME
-    _LAST_ACTIVITY_TIME = time.time()
+    """Executes RAG retrieval and answer generation on this deployment's engine."""
+    for pid in req.selected_patients:
+        if pid in _TEMP_SESSION_ACTIVITY:
+            _TEMP_SESSION_ACTIVITY[pid] = time.time()
+
+    engine = get_engine()
+    backend = (req.backend or engine).strip().lower()
+    if backend != engine:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"This deployment serves only the '{engine}' engine, not '{req.backend}'.",
+        )
 
     start_time = time.time()
     try:
@@ -173,7 +199,7 @@ def query_rag(req: QueryRequest, api_key: Optional[str] = Security(verify_api_ke
             question=req.question,
             mode=req.mode,
             selected_patients=req.selected_patients,
-            backend=req.backend,
+            backend=engine,
         )
         elapsed = round(time.time() - start_time, 2)
         result["latency_seconds"] = elapsed
@@ -228,28 +254,44 @@ async def upload_temp_report(
 ):
     """
     Accepts an uploaded clinical report PDF, runs the end-to-end ingestion pipeline,
-    and sets up the isolated ephemeral temporary patient session.
+    and sets up a new isolated ephemeral temporary patient session. The returned
+    summary's patient_id identifies the session for /query and /cleanup_session.
     """
-    global _LAST_ACTIVITY_TIME
-    _LAST_ACTIVITY_TIME = time.time()
-
-    if not file.filename.lower().endswith(".pdf"):
+    if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file must be a PDF document.",
         )
 
+    pdf_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(pdf_bytes) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Uploaded PDF exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
+        )
+    if b"%PDF" not in pdf_bytes[:1024]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is not a valid PDF document.",
+        )
+
+    patient_id = new_temp_patient_id()
+    _TEMP_SESSION_ACTIVITY[patient_id] = time.time()
     try:
-        pdf_bytes = await file.read()
-        summary = ingest_user_report(
+        # Ingestion takes minutes; off the event loop, health checks and other users keep being served.
+        summary = await asyncio.to_thread(
+            ingest_user_report,
             pdf_bytes=pdf_bytes,
             original_filename=file.filename,
-            patient_id=TEMP_PATIENT_ID,
+            patient_id=patient_id,
         )
+        _TEMP_SESSION_ACTIVITY[patient_id] = time.time()
         return {"status": "success", "summary": summary}
     except Exception as exc:
+        print(f"[FastAPI Backend] Ingestion of {patient_id} failed: {exc!r}")
         # Guarantee cleanup on failure
-        cleanup_temp_patient(TEMP_PATIENT_ID)
+        _TEMP_SESSION_ACTIVITY.pop(patient_id, None)
+        await asyncio.to_thread(cleanup_temp_patient, patient_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to ingest temporary report: {str(exc)}",
@@ -257,12 +299,18 @@ async def upload_temp_report(
 
 
 @app.post("/cleanup_session", tags=["Sandbox"])
-def cleanup_session(api_key: Optional[str] = Security(verify_api_key)):
-    """Immediately purges all temporary files, OCR extracts, and isolated Neo4j records."""
-    res = cleanup_temp_patient(TEMP_PATIENT_ID)
+def cleanup_session(req: CleanupRequest, api_key: Optional[str] = Security(verify_api_key)):
+    """Immediately purges one session's temporary files, OCR extracts, and isolated Neo4j records."""
+    if not is_valid_temp_patient_id(req.patient_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="patient_id must be a temporary session id returned by /upload_report.",
+        )
+    _TEMP_SESSION_ACTIVITY.pop(req.patient_id, None)
+    res = cleanup_temp_patient(req.patient_id)
     return {
         "status": "success",
-        "patient_id": res.get("patient_id", TEMP_PATIENT_ID),
+        "patient_id": res.get("patient_id", req.patient_id),
         "deleted_files_count": res.get("deleted_files_count", 0),
         "neo4j_nodes_deleted": res.get("neo4j_nodes_deleted", 0),
     }

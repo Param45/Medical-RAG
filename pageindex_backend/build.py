@@ -29,6 +29,7 @@ if hasattr(sys.stdout, "reconfigure"):
 # Ensure .env is loaded
 load_dotenv()
 
+from engine import neo4j_enabled
 from llm_client import chat
 from normalize import resolve_lab_test_name
 from patients import all_patient_ids, get_display_label
@@ -227,6 +228,10 @@ def build_structured_facts(
     # the answer layer had nothing to ground a citation on.
     neo4j_success = False
     try:
+        # The PageIndex-only build has no graph; the shared temporary database could
+        # hold another deployment's session, so it falls back to chunk scanning.
+        if not neo4j_enabled():
+            raise RuntimeError("Neo4j is not used by the PageIndex-only build")
         from graph_backend.build import get_driver_for_patient
         driver = get_driver_for_patient(patient_id)
         with driver.session() as session:

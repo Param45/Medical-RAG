@@ -197,6 +197,28 @@ class TestWriteTriplesToNeo4j:
         # 1 base query (Patient+Report+HAS_REPORT) + 8 triple queries = 9 queries
         assert mock_session.run.call_count == 9
 
+    def test_report_id_is_never_stored_as_an_entity_name(self):
+        """A small model copying the subject id into the entity slot must not create 'diagnosis: report_0001'."""
+        mock_driver = MagicMock()
+        mock_session = MagicMock()
+        mock_driver.session.return_value.__enter__.return_value = mock_session
+
+        write_triples_to_neo4j(
+            driver=mock_driver,
+            patient_id="temp_0123456789ab",
+            report_meta={"report_id": "report_0001", "report_type": "LAB", "report_date": ""},
+            triples=[
+                {"subject_name": "report_0001", "relation": "STATES_DIAGNOSIS", "object_name": "report_0001"},
+                {"subject_name": "report_0001", "relation": "STATES_DIAGNOSIS", "object_name": "temp_0123456789ab__report_0001"},
+                {"subject_name": "report_0001", "relation": "HAS_BIOMARKER", "properties": {"value": "8/8"}},
+            ],
+            evidence_id="temp_0123456789ab__report_0001__page_1__chunk_0",
+            confidence=0.9,
+        )
+
+        # Only the base Patient+Report query runs
+        assert mock_session.run.call_count == 1
+
 
 class TestBuildGraphForPatient:
     """Tests for build_graph_for_patient pipeline execution."""

@@ -3,7 +3,8 @@ Medical Records RAG Demo — Streamlit Web Application (SRS §9, BUILD_GUIDE Pha
 
 A locally hosted clinical workstation enabling multi-modal retrieval-augmented generation:
 - Dual Roles: Individual (patient self-lookup) & Group (hospital staff multi-patient review)
-- Dual Backends: GraphRAG on Neo4j & PageIndex (pure LLM reasoning tree)
+- One retrieval engine per deployment (RAG_ENGINE): GraphRAG on Neo4j or PageIndex
+  (pure LLM reasoning tree). Launch through app_graph.py or app_pageindex.py.
 - Interactive Chat Interface with Evidence Tracking & Grounded Citations
 - Ephemeral Single-Report Sandbox for user-uploaded clinical PDF reports
 
@@ -32,7 +33,8 @@ load_dotenv()
 
 import api_client
 from device_utils import get_device_info
-from patients import PATIENTS, all_patient_ids, get_display_label, is_temp_patient
+from engine import ENGINE_LABELS, get_engine
+from patients import all_patient_ids, get_display_label, is_temp_patient, register_patient, unregister_patient
 
 # Local backend modules (active in local direct mode, optional on Streamlit Community Cloud)
 try:
@@ -49,16 +51,14 @@ except ImportError:
 
 try:
     from temp_session import (
-        TEMP_PATIENT_ID,
-        TEMP_NEO4J_CONFIG,
         cleanup_temp_patient,
         ingest_user_report,
+        new_temp_patient_id,
     )
 except ImportError:
-    TEMP_PATIENT_ID = "temp_user_report"
-    TEMP_NEO4J_CONFIG = {}
     cleanup_temp_patient = None
     ingest_user_report = None
+    new_temp_patient_id = None
 
 
 # -----------------------------------------------------------------------------
@@ -89,10 +89,11 @@ def execute_answer_question(
         raise RuntimeError("No Azure backend configured and local orchestrator is unavailable.")
 
 
-def execute_cleanup_temp_session(patient_id: str = TEMP_PATIENT_ID) -> Dict[str, Any]:
-    """Wipes temporary session data either on Azure or locally."""
+def execute_cleanup_temp_session(patient_id: str) -> Dict[str, Any]:
+    """Wipes one temporary session's data either on Azure or locally."""
     if api_client.is_remote_mode():
-        return api_client.cleanup_temp_session()
+        unregister_patient(patient_id)
+        return api_client.cleanup_temp_session(patient_id)
     elif cleanup_temp_patient is not None:
         return cleanup_temp_patient(patient_id=patient_id)
     return {"status": "skipped"}
@@ -101,22 +102,32 @@ def execute_cleanup_temp_session(patient_id: str = TEMP_PATIENT_ID) -> Dict[str,
 def execute_ingest_user_report(
     pdf_bytes: bytes,
     original_filename: str = "report.pdf",
-    patient_id: str = TEMP_PATIENT_ID,
     progress_callback=None,
 ) -> Dict[str, Any]:
-    """Ingests uploaded PDF either by dispatching to Azure API or running local pipeline."""
+    """
+    Ingests uploaded PDF as a new temporary patient, either by dispatching to Azure API
+    or running the local pipeline. The summary's patient_id identifies the session.
+    """
     if api_client.is_remote_mode():
         if progress_callback:
             progress_callback("Uploading PDF to Azure Docker backend & running clinical pipeline...")
         resp = api_client.upload_temp_report(pdf_bytes=pdf_bytes, filename=original_filename)
-        return resp.get("summary", resp)
+        summary = resp.get("summary", resp)
+        # The patient lives on the backend; register it here too so this frontend can label it.
+        register_patient(summary["patient_id"], summary.get("display_label"), is_temp=True)
+        return summary
     elif ingest_user_report is not None:
-        return ingest_user_report(
-            pdf_bytes=pdf_bytes,
-            original_filename=original_filename,
-            patient_id=patient_id,
-            progress_callback=progress_callback,
-        )
+        patient_id = new_temp_patient_id()
+        try:
+            return ingest_user_report(
+                pdf_bytes=pdf_bytes,
+                original_filename=original_filename,
+                patient_id=patient_id,
+                progress_callback=progress_callback,
+            )
+        except Exception:
+            cleanup_temp_patient(patient_id)
+            raise
     else:
         raise RuntimeError("No Azure backend configured and local ingestion pipeline is unavailable.")
 
@@ -324,80 +335,6 @@ header[data-testid="stHeader"] {
     font-family: var(--font-mono);
 }
 
-/* Dual Backend Comparison Cards */
-.comparison-card {
-    background: var(--bg-card);
-    border: 1px solid var(--border-subtle);
-    border-radius: 12px;
-    padding: 1.15rem;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-    position: relative;
-    overflow: hidden;
-}
-
-.comparison-card.graph-card {
-    border-top: 3px solid var(--graph-indigo);
-}
-
-.comparison-card.pageindex-card {
-    border-top: 3px solid var(--tree-emerald);
-}
-
-.comparison-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 0.85rem;
-    padding-bottom: 0.65rem;
-    border-bottom: 1px solid var(--border-subtle);
-}
-
-.comparison-title {
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: #ffffff;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.comparison-tag {
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    font-weight: 600;
-    padding: 0.18rem 0.5rem;
-    border-radius: 6px;
-    text-transform: uppercase;
-}
-
-.graph-tag {
-    background: rgba(99, 102, 241, 0.15);
-    color: #a5b4fc;
-    border: 1px solid rgba(99, 102, 241, 0.3);
-}
-
-.pageindex-tag {
-    background: rgba(16, 185, 129, 0.15);
-    color: #6ee7b7;
-    border: 1px solid rgba(16, 185, 129, 0.3);
-}
-
-.comparison-body {
-    font-size: 0.92rem;
-    line-height: 1.6;
-    color: #e2e8f0;
-    flex-grow: 1;
-}
-
-.comparison-citations-row {
-    margin-top: 0.9rem;
-    padding-top: 0.65rem;
-    border-top: 1px solid var(--border-subtle);
-}
-
 /* Citation Pill Badges */
 .cit-badge {
     display: inline-block;
@@ -551,7 +488,7 @@ div[data-testid="stExpander"] {
 /* Pipeline Step Markers */
 .pipeline-grid {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 0.6rem;
     margin: 1rem 0 1.25rem 0;
 }
@@ -585,9 +522,15 @@ div[data-testid="stExpander"] {
 # 1. Helper Functions & Evidence Store Lookups (SRS §9.1.3, Task 5.3)
 # -----------------------------------------------------------------------------
 
+def visible_patient_ids() -> List[str]:
+    """Persistent patients plus this browser session's own uploaded report, never other users' uploads."""
+    own_temp_id = st.session_state.get("temp_patient_id")
+    return [pid for pid in all_patient_ids() if not is_temp_patient(pid) or pid == own_temp_id]
+
+
 def get_label_to_id_mapping() -> Dict[str, str]:
     """Returns a reverse dictionary mapping display labels to patient IDs."""
-    return {label: pid for pid, label in PATIENTS.items()}
+    return {get_display_label(pid): pid for pid in visible_patient_ids()}
 
 
 def get_chat_avatar(role: str) -> str:
@@ -617,7 +560,7 @@ def resolve_selected_patients(
 
     # Group mode
     if all_patients_checked:
-        return all_patient_ids()
+        return visible_patient_ids()
 
     if isinstance(selected_label_or_labels, list):
         resolved = []
@@ -631,18 +574,6 @@ def resolve_selected_patients(
         return [pid] if pid else []
 
     return []
-
-
-def resolve_backend(backend_label: str) -> str:
-    """
-    Maps UI backend selection to code identifier ('graph', 'pageindex', or 'both').
-    """
-    lbl = backend_label.lower()
-    if "both" in lbl or "compare" in lbl:
-        return "both"
-    if "graph" in lbl:
-        return "graph"
-    return "pageindex"
 
 
 def get_confidence_badge_markdown(confidence: float) -> str:
@@ -679,10 +610,20 @@ def init_session_state() -> None:
         st.session_state.messages = []
     if "temp_messages" not in st.session_state:
         st.session_state.temp_messages = []
-    if "temp_report_active" not in st.session_state:
-        st.session_state.temp_report_active = False
+    if "temp_patient_id" not in st.session_state:
+        st.session_state.temp_patient_id = None
     if "temp_report_summary" not in st.session_state:
         st.session_state.temp_report_summary = None
+
+
+def end_temp_session() -> None:
+    """Purges this browser session's uploaded report everywhere and resets its state."""
+    patient_id = st.session_state.get("temp_patient_id")
+    if patient_id:
+        execute_cleanup_temp_session(patient_id)
+    st.session_state.temp_patient_id = None
+    st.session_state.temp_report_summary = None
+    st.session_state.temp_messages = []
 
 
 def clear_chat_history() -> None:
@@ -694,7 +635,7 @@ def clear_chat_history() -> None:
 # 2. Sidebar Component (SRS §9.1, FR-9.1.1)
 # -----------------------------------------------------------------------------
 
-def render_sidebar() -> Tuple[str, List[str], str, bool]:
+def render_sidebar() -> Tuple[str, List[str]]:
     """
     Renders clean executive sidebar controls:
     1. Operational Scope (Individual / Group)
@@ -728,15 +669,13 @@ def render_sidebar() -> Tuple[str, List[str], str, bool]:
     )
 
     # 2. Patient selector
-    display_names = list(PATIENTS.values())
+    patient_ids = visible_patient_ids()
+    display_names = [get_display_label(pid) for pid in patient_ids]
     selected_patients: List[str] = []
 
     # If temporary report was recently ingested, default to it
-    default_patient_index = 0
-    if TEMP_PATIENT_ID in PATIENTS:
-        temp_label = PATIENTS[TEMP_PATIENT_ID]
-        if temp_label in display_names:
-            default_patient_index = display_names.index(temp_label)
+    own_temp_id = st.session_state.get("temp_patient_id")
+    default_patient_index = patient_ids.index(own_temp_id) if own_temp_id in patient_ids else 0
 
     if mode == "Individual":
         selected_label = st.sidebar.selectbox(
@@ -753,8 +692,8 @@ def render_sidebar() -> Tuple[str, List[str], str, bool]:
             help="Select all registered patients in the hospital database.",
         )
         if all_patients:
-            st.sidebar.info(f"Targeting all {len(all_patient_ids())} registered patients.")
-            selected_patients = all_patient_ids()
+            st.sidebar.info(f"Targeting all {len(patient_ids)} registered patients.")
+            selected_patients = patient_ids
         else:
             selected_labels = st.sidebar.multiselect(
                 "Cohort Patients",
@@ -765,16 +704,6 @@ def render_sidebar() -> Tuple[str, List[str], str, bool]:
             selected_patients = resolve_selected_patients(mode, selected_labels, all_patients_checked=False)
 
     st.sidebar.markdown("---")
-
-    # Engine evaluation selection
-    backend_choice = st.sidebar.selectbox(
-        "Retrieval Engine",
-        options=["Dual Comparison (Both Engines)", "GraphRAG (Neo4j)", "PageIndex (Tree Index)"],
-        index=0,
-        help="Choose whether to evaluate both engines side-by-side or run a faster single engine on CPU.",
-    )
-    backend = resolve_backend(backend_choice)
-    compare_both = (backend == "both")
 
     # Clear chat affordance
     if st.sidebar.button("Clear Conversation", use_container_width=True):
@@ -797,8 +726,8 @@ def render_sidebar() -> Tuple[str, List[str], str, bool]:
             <div style="color: #ffffff; font-weight: 600; margin-bottom: 0.4rem;">{mode}</div>
             <div style="color: #94a3b8; font-size: 0.68rem; text-transform: uppercase; font-weight: 600;">Patient(s)</div>
             <div style="color: #ffffff; font-weight: 600; margin-bottom: 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{patient_display}">{patient_display}</div>
-            <div style="color: #94a3b8; font-size: 0.68rem; text-transform: uppercase; font-weight: 600;">Engine Evaluation</div>
-            <div style="color: #38bdf8; font-weight: 600; margin-bottom: 0.4rem;">{"Dual Comparison" if compare_both else ("GraphRAG (Neo4j)" if backend == "graph" else "PageIndex (Tree)")}</div>
+            <div style="color: #94a3b8; font-size: 0.68rem; text-transform: uppercase; font-weight: 600;">Retrieval Engine</div>
+            <div style="color: #38bdf8; font-weight: 600; margin-bottom: 0.4rem;">{ENGINE_LABELS[get_engine()]}</div>
             <div style="color: #94a3b8; font-size: 0.68rem; text-transform: uppercase; font-weight: 600;">Architecture</div>
             <div style="color: {deployment_color}; font-weight: 600; margin-bottom: 0.4rem;">{deployment_label}</div>
             <div style="color: #94a3b8; font-size: 0.68rem; text-transform: uppercase; font-weight: 600;">Compute</div>
@@ -808,8 +737,8 @@ def render_sidebar() -> Tuple[str, List[str], str, bool]:
         unsafe_allow_html=True,
     )
 
-    # Temporary Neo4j indicator badge if active
-    if any(is_temp_patient(p) for p in selected_patients):
+    # Temporary Neo4j indicator badge if active (only the GraphRAG build uses it)
+    if get_engine() == "graph" and any(is_temp_patient(p) for p in selected_patients):
         st.sidebar.markdown(
             """
             <div style="margin-top: 0.75rem; padding: 0.5rem 0.75rem; background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 6px; font-size: 0.72rem; color: #a5b4fc; font-family: var(--font-mono);">
@@ -820,17 +749,14 @@ def render_sidebar() -> Tuple[str, List[str], str, bool]:
         )
 
     # End Temporary Session button if temporary report is active
-    if TEMP_PATIENT_ID in PATIENTS:
+    if own_temp_id:
         st.sidebar.markdown("---")
-        if st.sidebar.button("End Session & Purge Report", use_container_width=True, help="Permanently wipes all uploaded files and temporary Neo4j records."):
-            execute_cleanup_temp_session(TEMP_PATIENT_ID)
-            st.session_state.temp_report_active = False
-            st.session_state.temp_report_summary = None
-            st.session_state.temp_messages = []
-            st.toast("Temporary session data and Neo4j records permanently cleared.")
+        if st.sidebar.button("End Session & Purge Report", use_container_width=True, help="Permanently wipes all uploaded files and temporary index records."):
+            end_temp_session()
+            st.toast("Temporary session data and index records permanently cleared.")
             st.rerun()
 
-    return mode, selected_patients, backend, compare_both
+    return mode, selected_patients
 
 
 # -----------------------------------------------------------------------------
@@ -934,8 +860,7 @@ def render_citations_list(citations: List[str]) -> None:
 
 def render_message_content(msg: Dict[str, Any]) -> None:
     """
-    Renders an individual message from history, handling both single-backend
-    and dual-backend comparison layouts.
+    Renders an individual message from history.
     """
     role = msg.get("role", "user")
 
@@ -945,144 +870,59 @@ def render_message_content(msg: Dict[str, Any]) -> None:
             return
 
         # Assistant message rendering
-        if msg.get("is_comparison"):
-            # Dual-Backend Comparison Layout
-            graph_res = msg.get("graph_result", {})
-            pi_res = msg.get("pageindex_result", {})
+        backend_used = msg.get("backend_used", "engine")
+        st.caption(f"Generated via **{ENGINE_LABELS.get(backend_used, backend_used)}**")
+        st.markdown(msg.get("content", ""))
 
-            col1, col2 = st.columns(2)
-
-            with col1:
-                citations_g = graph_res.get("citations", [])
-                answer_g = graph_res.get("answer", "No response generated.")
-                st.markdown(
-                    f"""
-                    <div class="comparison-card graph-card">
-                        <div class="comparison-header">
-                            <div class="comparison-title">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2.2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="16.5"/><line x1="6" y1="9" x2="6" y2="15"/></svg>
-                                <span>GraphRAG</span>
-                            </div>
-                            <span class="comparison-tag graph-tag">Neo4j Knowledge Graph</span>
-                        </div>
-                        <div class="comparison-body">
-                            {answer_g}
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-            with col2:
-                citations_pi = pi_res.get("citations", [])
-                answer_pi = pi_res.get("answer", "No response generated.")
-                st.markdown(
-                    f"""
-                    <div class="comparison-card pageindex-card">
-                        <div class="comparison-header">
-                            <div class="comparison-title">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                                <span>PageIndex</span>
-                            </div>
-                            <span class="comparison-tag pageindex-tag">Hierarchical Reasoning Tree</span>
-                        </div>
-                        <div class="comparison-body">
-                            {answer_pi}
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-            # Combined verifiable evidence trail below the comparison cards
-            all_cits = list(dict.fromkeys(citations_g + citations_pi))
-            if all_cits:
-                st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
-                render_citations_list(all_cits)
-
-        else:
-            # Single Backend Layout
-            backend_used = msg.get("backend_used", "engine")
-            backend_label = "GraphRAG (Neo4j)" if backend_used == "graph" else "PageIndex (Tree)"
-            st.caption(f"Generated via **{backend_label}**")
-            st.markdown(msg.get("content", ""))
-
-            citations = msg.get("citations", [])
-            if citations:
-                render_citations_list(citations)
+        citations = msg.get("citations", [])
+        if citations:
+            render_citations_list(citations)
 
 
 def execute_query(
     question: str,
     mode: str,
     selected_patients: List[str],
-    backend: str = "both",
-    compare_both: bool = True,
+    messages_key: str = "messages",
 ) -> None:
     """
-    Executes user query through orchestrate.answer_question, manages UI spinners,
-    and records results in session state (SRS FR-9.1.2).
+    Executes user query through orchestrate.answer_question on this deployment's engine,
+    manages UI spinners, and records results in st.session_state[messages_key] (SRS FR-9.1.2).
     """
     if not selected_patients:
         st.warning("Please select at least one patient in the sidebar before asking a question.")
         return
 
+    backend = get_engine()
+    messages = st.session_state[messages_key]
+
     # 1. Append and display user message
     user_msg = {"role": "user", "content": question}
-    st.session_state.messages.append(user_msg)
+    messages.append(user_msg)
     with st.chat_message("user", avatar=get_chat_avatar("user")):
         st.markdown(question)
 
     # 2. Execute retrieval & answer generation
     with st.chat_message("assistant", avatar=get_chat_avatar("assistant")):
         try:
-            if compare_both:
-                with st.spinner("Analyzing records with both GraphRAG and PageIndex engines..."):
-                    graph_res = execute_answer_question(
-                        question=question,
-                        mode=mode.lower(),
-                        selected_patients=selected_patients,
-                        backend="graph",
-                    )
-                    pi_res = execute_answer_question(
-                        question=question,
-                        mode=mode.lower(),
-                        selected_patients=selected_patients,
-                        backend="pageindex",
-                    )
+            with st.spinner(f"Querying {ENGINE_LABELS[backend]} & verifying evidence citations..."):
+                res = execute_answer_question(
+                    question=question,
+                    mode=mode.lower(),
+                    selected_patients=selected_patients,
+                    backend=backend,
+                )
 
-                assistant_msg = {
-                    "role": "assistant",
-                    "is_comparison": True,
-                    "graph_result": graph_res,
-                    "pageindex_result": pi_res,
-                    "mode": mode,
-                    "selected_patients": selected_patients,
-                }
-                st.session_state.messages.append(assistant_msg)
-                render_message_content(assistant_msg)
-
-            else:
-                backend_label = "GraphRAG (Neo4j)" if backend == "graph" else "PageIndex (Tree)"
-                with st.spinner(f"Querying {backend_label} & verifying evidence citations..."):
-                    res = execute_answer_question(
-                        question=question,
-                        mode=mode.lower(),
-                        selected_patients=selected_patients,
-                        backend=backend,
-                    )
-
-                assistant_msg = {
-                    "role": "assistant",
-                    "is_comparison": False,
-                    "content": res.get("answer", ""),
-                    "citations": res.get("citations", []),
-                    "backend_used": backend,
-                    "mode": mode,
-                    "selected_patients": selected_patients,
-                }
-                st.session_state.messages.append(assistant_msg)
-                render_message_content(assistant_msg)
+            assistant_msg = {
+                "role": "assistant",
+                "content": res.get("answer", ""),
+                "citations": res.get("citations", []),
+                "backend_used": backend,
+                "mode": mode,
+                "selected_patients": selected_patients,
+            }
+            messages.append(assistant_msg)
+            render_message_content(assistant_msg)
 
         except Exception as exc:
             st.error(f"An error occurred during retrieval or answer generation: {exc}")
@@ -1091,8 +931,6 @@ def execute_query(
 def render_chat_interface(
     mode: str,
     selected_patients: List[str],
-    backend: str = "both",
-    compare_both: bool = True,
 ) -> None:
     """
     Renders the chat history, sample query buttons, and active chat input (SRS FR-9.1.2).
@@ -1108,8 +946,6 @@ def render_chat_interface(
             question=prompt.strip(),
             mode=mode,
             selected_patients=selected_patients,
-            backend=backend,
-            compare_both=compare_both,
         )
 
 
@@ -1120,12 +956,18 @@ def render_chat_interface(
 def render_user_report_tab() -> None:
     """
     Renders the 'Upload & Query My Report' section where users can upload their own medical
-    report PDF, run the full document intelligence pipeline into an isolated temporary
-    Neo4j database (af2857f2), query their report with grounded citations, and clean up
-    the entire session upon completion.
+    report PDF, run the full document intelligence pipeline into this deployment's engine
+    (an isolated temporary Neo4j database af2857f2 for GraphRAG, or a PageIndex tree),
+    query their report with grounded citations, and clean up the entire session upon completion.
     """
+    is_graph = get_engine() == "graph"
+    index_desc = (
+        "GraphRAG nodes are saved to a temporary Neo4j database instance (<code>af2857f2</code>)"
+        if is_graph
+        else "the hierarchical reasoning tree is saved to a temporary PageIndex file"
+    )
     st.markdown(
-        """
+        f"""
         <div class="sandbox-card">
             <div class="sandbox-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1136,8 +978,8 @@ def render_user_report_tab() -> None:
             <div>
                 <div class="sandbox-title">Session Sandbox & Ephemeral Privacy Notice</div>
                 <div class="sandbox-desc">
-                    Uploaded documents are processed entirely in an isolated runtime sandbox. All OCR text, extracted entities,
-                    hierarchical reasoning trees, and GraphRAG nodes are saved to a temporary Neo4j database instance (<code>af2857f2</code>).
+                    Uploaded documents are processed entirely in an isolated runtime sandbox. All OCR text and extracted entities are kept
+                    in temporary session files, and {index_desc}.
                     No data persists beyond this session. When you click <strong>End Session</strong> or exit, all artifacts are permanently purged.
                 </div>
             </div>
@@ -1146,11 +988,11 @@ def render_user_report_tab() -> None:
         unsafe_allow_html=True,
     )
 
-    is_report_active = st.session_state.get("temp_report_active", False) and (TEMP_PATIENT_ID in PATIENTS)
+    temp_patient_id = st.session_state.get("temp_patient_id")
 
-    if is_report_active:
+    if temp_patient_id:
         summary = st.session_state.get("temp_report_summary") or {}
-        display_label = get_display_label(TEMP_PATIENT_ID)
+        display_label = summary.get("display_label") or get_display_label(temp_patient_id)
 
         # Active Report Banner
         st.markdown(
@@ -1203,12 +1045,16 @@ def render_user_report_tab() -> None:
                 unsafe_allow_html=True,
             )
         with mcol4:
+            if is_graph:
+                index_label, index_value, index_sub = "NEO4J TRIPLES", summary.get("triples_written", "—"), "Sandbox: af2857f2"
+            else:
+                index_label, index_value, index_sub = "PAGEINDEX TREE", "Ready" if summary.get("pageindex_ready") else "—", "Reasoning Tree"
             st.markdown(
                 f"""
                 <div class="med-kpi-card">
-                    <div class="med-kpi-label">NEO4J TRIPLES</div>
-                    <div class="med-kpi-value" style="color: #818cf8;">{summary.get("triples_written", "—")}</div>
-                    <div class="med-kpi-subtext">Sandbox: af2857f2</div>
+                    <div class="med-kpi-label">{index_label}</div>
+                    <div class="med-kpi-value" style="color: #818cf8;">{index_value}</div>
+                    <div class="med-kpi-subtext">{index_sub}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1220,12 +1066,9 @@ def render_user_report_tab() -> None:
         col_clean, _ = st.columns([1.5, 2])
         with col_clean:
             if st.button("End Session & Purge Report", type="secondary", use_container_width=True, help="Permanently wipes all files and graph records for this report."):
-                with st.spinner("Clearing temporary session data and purging isolated Neo4j database..."):
-                    execute_cleanup_temp_session(TEMP_PATIENT_ID)
-                    st.session_state.temp_report_active = False
-                    st.session_state.temp_report_summary = None
-                    st.session_state.temp_messages = []
-                st.toast("Temporary session data and Neo4j records permanently cleared.")
+                with st.spinner("Clearing temporary session data and purging the temporary index..."):
+                    end_temp_session()
+                st.toast("Temporary session data and index records permanently cleared.")
                 st.rerun()
 
         st.markdown("---")
@@ -1241,10 +1084,6 @@ def render_user_report_tab() -> None:
         if sample_cols[2].button("Treatments & Prescribed Drugs", use_container_width=True):
             sample_q = "What treatments, procedures, surgical notes, or medications are documented?"
 
-        # Render conversation history for this report
-        if "temp_messages" not in st.session_state:
-            st.session_state.temp_messages = []
-
         for msg in st.session_state.temp_messages:
             render_message_content(msg)
 
@@ -1253,48 +1092,18 @@ def render_user_report_tab() -> None:
         active_query = sample_q or prompt
 
         if active_query:
-            # Append and display user message
-            user_msg = {"role": "user", "content": active_query}
-            st.session_state.temp_messages.append(user_msg)
-
-            with st.chat_message("user", avatar=get_chat_avatar("user")):
-                st.markdown(active_query)
-
-            with st.chat_message("assistant", avatar=get_chat_avatar("assistant")):
-                with st.spinner("Analyzing your report with GraphRAG (isolated Neo4j) and PageIndex engines..."):
-                    try:
-                        graph_res = execute_answer_question(
-                            question=active_query,
-                            mode="individual",
-                            selected_patients=[TEMP_PATIENT_ID],
-                            backend="graph",
-                        )
-                        pi_res = execute_answer_question(
-                            question=active_query,
-                            mode="individual",
-                            selected_patients=[TEMP_PATIENT_ID],
-                            backend="pageindex",
-                        )
-
-                        assistant_msg = {
-                            "role": "assistant",
-                            "is_comparison": True,
-                            "graph_result": graph_res,
-                            "pageindex_result": pi_res,
-                            "mode": "individual",
-                            "selected_patients": [TEMP_PATIENT_ID],
-                        }
-                        st.session_state.temp_messages.append(assistant_msg)
-                        render_message_content(assistant_msg)
-
-                    except Exception as exc:
-                        st.error(f"Error analyzing report: {exc}")
+            execute_query(
+                question=active_query,
+                mode="Individual",
+                selected_patients=[temp_patient_id],
+                messages_key="temp_messages",
+            )
 
     else:
         # Pipeline Flow Visual
         st.markdown("#### Document Intelligence Pipeline")
         st.markdown(
-            """
+            f"""
             <div class="pipeline-grid">
                 <div class="pipeline-step">
                     <div class="pipeline-num">STEP 01</div>
@@ -1310,11 +1119,7 @@ def render_user_report_tab() -> None:
                 </div>
                 <div class="pipeline-step">
                     <div class="pipeline-num">STEP 04</div>
-                    <div class="pipeline-name">Neo4j Sandbox</div>
-                </div>
-                <div class="pipeline-step">
-                    <div class="pipeline-num">STEP 05</div>
-                    <div class="pipeline-name">Reasoning Tree</div>
+                    <div class="pipeline-name">{"Neo4j Sandbox" if is_graph else "Reasoning Tree"}</div>
                 </div>
             </div>
             """,
@@ -1335,7 +1140,7 @@ def render_user_report_tab() -> None:
                 "Process & Ingest Medical Report",
                 type="primary",
                 use_container_width=True,
-                help="Runs full ingestion pipeline: OCR -> Splitting -> Chunking -> Temporary Neo4j Graph -> PageIndex.",
+                help=f"Runs full ingestion pipeline: OCR -> Splitting -> Chunking -> {'Temporary Neo4j Graph' if is_graph else 'PageIndex Tree'}.",
             )
 
             if ingest_btn:
@@ -1344,7 +1149,6 @@ def render_user_report_tab() -> None:
                     summary = execute_ingest_user_report(
                         pdf_bytes=uploaded_file.getvalue(),
                         original_filename=uploaded_file.name,
-                        patient_id=TEMP_PATIENT_ID,
                         progress_callback=status_container.write,
                     )
                     status_container.update(
@@ -1352,7 +1156,7 @@ def render_user_report_tab() -> None:
                         state="complete",
                         expanded=True,
                     )
-                    st.session_state.temp_report_active = True
+                    st.session_state.temp_patient_id = summary["patient_id"]
                     st.session_state.temp_report_summary = summary
                     st.toast("Report ingested and ready for clinical queries!")
                     st.rerun()
@@ -1382,13 +1186,14 @@ def main():
 
     # Initialize session state (SRS FR-9.1.4)
     init_session_state()
+    engine_label = ENGINE_LABELS[get_engine()]
 
     # Render sidebar controls (SRS FR-9.1.1)
-    mode, selected_patients, backend, compare_both = render_sidebar()
+    mode, selected_patients = render_sidebar()
 
     # Executive App Bar Header
     st.markdown(
-        """
+        f"""
         <div class="med-app-bar">
             <div class="med-app-bar-brand">
                 <div class="med-brand-icon">
@@ -1403,7 +1208,7 @@ def main():
                         <span>Clinical Intelligence Workstation</span>
                     </div>
                     <div class="med-brand-subtitle">
-                        Multi-Modal GraphRAG & Hierarchical Reasoning over Longitudinal Patient Records
+                        {engine_label} Retrieval over Longitudinal Patient Records
                     </div>
                 </div>
             </div>
@@ -1449,14 +1254,14 @@ def main():
         )
     with kpi_col3:
         st.markdown(
-            """
+            f"""
             <div class="med-kpi-card">
                 <div class="med-kpi-label">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                    RAG ENGINES
+                    RAG ENGINE
                 </div>
-                <div class="med-kpi-value" style="color: #38bdf8;">GraphRAG + PageIndex</div>
-                <div class="med-kpi-subtext">Dual Grounded Comparison</div>
+                <div class="med-kpi-value" style="color: #38bdf8;">{engine_label}</div>
+                <div class="med-kpi-subtext">Grounded Citations</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1485,8 +1290,6 @@ def main():
         render_chat_interface(
             mode=mode,
             selected_patients=selected_patients,
-            backend=backend,
-            compare_both=compare_both,
         )
 
     with tab_upload:
