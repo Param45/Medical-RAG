@@ -27,6 +27,35 @@ def test_labelled_fields_titles_and_cross_page_names():
     assert scrub_pages(out) == out  # idempotent: a redaction is not a name
 
 
+def test_unlabelled_note_header_and_id_codes():
+    pages = {
+        1: "Kamini Rawat\nRT-DI-104455\n204455678 /61/F\n172209\nPerimenopausal woman, lump 2014",
+        2: "Kamini Rawat 204455678/61/F\nHPR-1234567 IDC grade 2\nPlatelets 250000 | Tel 011-26588500",
+        3: "RADIOTHERAPY\nPlan: 50 Gy in 25#",  # a title with no id line after it is not a name
+    }
+    out = scrub_pages(pages)
+    text = "\n".join(out.values()).lower()
+    for ident in ("kamini", "rawat", "104455", "204455678", "172209", "1234567", "26588500"):
+        assert ident not in text
+    assert "rt-di-[redacted]" in text and "hpr-[redacted] idc grade 2" in text
+    assert "platelets 250000" in text and "/61/f" in text and out[3] == pages[3]
+
+
+def test_hindi_labels_and_village_address():
+    pages = {1: "सहमति पत्र नाम Kamini Rawat. लिंग F 55ys आयु\n·Vill. Nagla Khurd Po. Etah\nदूरभाष : 98100 12345"}
+    out = scrub_pages(pages)[1].lower()
+    for ident in ("kamini", "rawat", "nagla", "khurd", "98100"):
+        assert ident not in out
+    assert "लिंग f 55ys" in out
+
+
+def test_name_on_the_line_after_its_label():
+    pages = {1: "नाम\nKamini Rawat.\n\nलिंग\nF\n55ys", 2: "Patient Name\nCategory | : DELHI"}
+    out = scrub_pages(pages)
+    assert "Kamini" not in out[1] and "Rawat" not in out[1] and "लिंग" in out[1]
+    assert out[2] == pages[2]  # the next line is not followed by age/sex: left alone
+
+
 def test_blank_name_fields_change_nothing():
     pages = {1: "Patient Name |  | Age | 55 | Sex F\nHb : 11 gms/dl"}
     assert scrub_pages(pages) == pages

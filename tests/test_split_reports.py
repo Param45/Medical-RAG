@@ -25,8 +25,13 @@ class TestExtractReportDate:
         assert extract_report_date(text) == "2021-08-15"
 
     def test_extract_dd_mm_yyyy_slash(self):
-        text = "AIIMS Hospital\nReg. Date: 08/12/2016 Clinic Adult Medical Oncology"
+        text = "AIIMS Hospital\nVisit Date: 08/12/2016 Clinic Adult Medical Oncology"
         assert extract_report_date(text) == "2016-12-08"
+
+    def test_registration_date_is_never_the_document_date(self):
+        # QUALITY_PLAN 2.4: a file's registration date is not when the document was written
+        text = "AIIMS Hospital\nReg. Date: 08/12/2016 Clinic Adult Medical Oncology"
+        assert extract_report_date(text) is None
 
     def test_extract_dd_mm_yyyy_dot(self):
         text = "Nuclear Medicine Study\nDate: 31.01.2018\nPatient Study ID: 123"
@@ -38,7 +43,7 @@ class TestExtractReportDate:
 
     def test_extract_dd_mon_yyyy_slash(self):
         text = "DISCHARGE SUMMARY\nDOS 28/May/2014 DOD 31/May/2014"
-        assert extract_report_date(text) == "2014-05-28"
+        assert extract_report_date(text) == "2014-05-31"  # a discharge summary is dated by discharge
 
     def test_extract_two_digit_year_20xx(self):
         # 00-79 maps to 2000-2079
@@ -177,12 +182,11 @@ class TestSplitPatientReportsRealCorpus:
         reports = split_patient_reports(patient_id)
         assert len(reports) >= 5, f"Expected at least 5 reports for {patient_id}, got {len(reports)}"
 
-        # Check required report types per BUILD_GUIDE Task 1.5 requirement 6:
-        # At least one HISTOPATHOLOGY, one RADIOLOGY_PET_CT, and one ONCOLOGY_FLOWSHEET
+        # Check required report types per BUILD_GUIDE Task 1.5 requirement 6: pathology, imaging and
+        # a flowsheet. Patient B has no PET-CT: its nuclear medicine study is a bone scan (fact sheet).
         report_types = {r.report_type for r in reports}
-        assert "HISTOPATHOLOGY" in report_types or "CYTOPATHOLOGY" in report_types, f"Missing pathology in {patient_id}"
         assert "HISTOPATHOLOGY" in report_types, f"Missing HISTOPATHOLOGY in {patient_id}"
-        assert "RADIOLOGY_PET_CT" in report_types, f"Missing RADIOLOGY_PET_CT in {patient_id}"
+        assert any(t.startswith("RADIOLOGY_") for t in report_types), f"Missing imaging in {patient_id}"
         assert "ONCOLOGY_FLOWSHEET" in report_types, f"Missing ONCOLOGY_FLOWSHEET in {patient_id}"
 
         # Verify contiguous and valid page numbers

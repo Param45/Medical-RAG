@@ -851,11 +851,12 @@ def llm_normalize(
 
 def normalize_date(raw: str) -> Optional[str]:
     """
-    Normalize raw date string to ISO format YYYY-MM-DD (SRS §5.4.4).
-    Reuses date extractor from split_reports.py.
+    Normalize raw date string to ISO format YYYY-MM-DD (SRS §5.4.4): the first date in it,
+    whatever its label (picking a document's date is extract_report_date's job).
     """
-    from pipeline.split_reports import extract_report_date
-    return extract_report_date(raw)
+    from pipeline.split_reports import _date_candidates
+    found = _date_candidates(raw or "")
+    return found[0][1] if found else None
 
 
 def normalize_chunk_text(

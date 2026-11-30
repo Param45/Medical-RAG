@@ -344,7 +344,38 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       - `tests/test_scrub.py` covers the rules on invented names.
       - It also checks that scrubbing the stored evidence again finds nothing.
     - **Limit (a `ponytail:` note in the code):** label rules, not NER. A name never written next to a label or a title survives.
-23. **2.4** Report dates, types and boundaries. The rules are [both] and come first; uploads get only these, so they are measured alone against the fact sheets' dates, as the upload number. Then a [build] per-page `gpt-5.4-mini` call for the persistent patients (~$0.05), measured on top.
+    - **Gaps found during item 23 and fixed:**
+      - B35 and B37, handwritten radiotherapy notes, open with the patient's name and hospital numbers, with no label in front.
+      - A9, a Hindi consent form, has the name on the line after "नाम" and a village address.
+      - Fixes:
+        - A name-shaped first line followed by an id line is redacted, along with the numbers in that header.
+        - Id codes ("RT-DI-…", "HPR-…") and 8+ digit runs are redacted.
+        - Hindi name, address and phone labels are covered, and so are "Vill.", "Teh." and "Distt.".
+        - A name on the line after its label counts when the age/sex field follows it.
+      - These were in the OCR text, evidence and eval runs from before; the stored text is now re-scrubbed.
+      - One false positive found and fixed: "DIST." (RED CELL DIST. WIDTH).
+23. ~~**2.4** Report dates, types and boundaries. The rules are [both] and come first; uploads get only these, so they are measured alone against the fact sheets' dates, as the upload number. Then a [build] per-page `gpt-5.4-mini` call for the persistent patients (~$0.05), measured on top.~~ (done 2026-12-01; `eval/run_report_eval.py` scores each page's report type and date against the fact sheets)
+
+    | Pages scored against the fact sheets | Type (76 pages) | Date (69 dated pages) |
+    |---|---|---|
+    | Before | 0.46 | 0.23 |
+    | Rules (shipped, persistent and uploads) | **1.00** | **0.80** |
+    | Rules + `gpt-5.4-mini` page reading, as planned | 1.00 | 0.71 |
+    | Rules + the reading, only where the rules have no date | 1.00 | 0.80 |
+
+    - **The rules:**
+      - **Labelled dates:** the best-labelled date wins ("Reporting Date" over "Date of Examination" or "DOD", over "Date"). Registration, receipt, admission and print dates are never the document's date. Earlier dates win ties, so a history year further down the page cannot.
+      - **Handwritten pages:** they never take a printed-report anchor; A24's mention of a PET-CT made it a "PET-CT" before. A handwritten page that opens with its own new date starts a new visit note, and one without continues the note or form before it. A note dated more than a year before the note it follows is a misread and is ignored (A33's "12/12/12").
+      - **Covers:** short pages naming only the hospital or department are file covers.
+      - **Anchors:** bone scan is checked before PET-CT (same department). Ultrasound matches anywhere in the header. FNAC on a lab form is cytology, and a histopathology title further down the page counts. An OPD ticket is a clinic note.
+      - **`normalize_date`:** it now parses the first date it is given; it used to call the document-date picker.
+    - **The model reading did not pay off; it is not used.** It said "continues the previous page" for nearly every handwritten page, including new dated visits. Its dates were history dates printed on the page (2014 surgery dates on 2018 notes) or later entries on multi-entry pages. It was right on A36 and B14, but no way of combining it beats the rules. The readings stay in the gitignored `data/reports/*_page_meta.json`, and the code was removed.
+    - **Still wrong:**
+      - OCR misreads of handwritten dates: A32 "16/8/17" for 16/X/17, B4 "0/4/18".
+      - A31–A36 and B30–B32: later entries on multi-entry pages, or a test date opening the page.
+      - B13/B14: anaesthesia pages continuing a February record.
+      - A9: the date is only in the procedure text.
+    - **Changes downstream:** 49 reports instead of 35, so evidence ids changed. The old PageIndex trees were already stale and are rebuilt in stage 6.
 24. **2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges [both]: built on Azure's `a | b` rows first, because those are clean.
 25. **1.1** Detector resolution, then **1.2** row rebuilding [runtime]: local OCR produces the same `a | b` format, so the 2.2 parser serves uploads unchanged. Scored against 0.3.
 26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag [runtime].
@@ -388,7 +419,7 @@ The answer targets apply twice: once to the persistent patients (data built with
 | Local OCR word recall vs Azure (uploads) | set after 0.3; 1.1 and 1.2 should raise it |
 | Answer latency, 4 vCPU | measure first; 4.5 and 6.1 should cut it |
 | Upload build time (OCR to finished graph/tree), 4 vCPU | measure in 8.6 first; the latency budget is set from it |
-| Report dates from the rules alone (what uploads get) | set after 2.4's rules-only measurement |
+| Report dates from the rules alone (what uploads get) | measured 0.80 on Azure text (2.4); on local OCR text, measure in 8.6 |
 
 ## 7. Deliberately not planned
 

@@ -54,58 +54,83 @@ MONTH_ABBREVIATIONS: Dict[str, str] = {
 }
 
 
+_MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATE_PATTERNS = [
+    # ISO: 2014-06-10
+    (re.compile(r"(?<!\d)(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})(?!\d)"), False),
+    # 30TH NOVEMBER, 2016 / 03-Dec-2016 / 20-MAR-18
+    (re.compile(rf"(?<!\d)(?P<d>\d{{1,2}})(?:st|nd|rd|th)?[\s\-/.]*(?P<m>{_MON})[\s\-/.,]*(?P<y>\d{{4}}|\d{{2}})(?!\d)", re.I), False),
+    # 29/12/16, 16-01-2017, "8. 12 . 2016": both separators the same, so a lab range like 11.5-13.1 is no date.
+    (re.compile(r"(?<![\d/.\-])(?P<d>\d{1,2})\s*(?P<s>[-/.])\s*(?P<m>\d{1,2})\s*(?P=s)\s*(?P<y>\d{4}|\d{2})(?![\d/])"), True),
+]
+# Labels in the ~30 characters before a date: lower rank wins; AVOID dates are never the document's date.
+_DATE_RANK = [
+    (1, re.compile(r"report(?:ing|ed)?\s*(?:generated\s*)?(?:date|on)|date\s*of\s*report|reported|generated", re.I)),
+    (2, re.compile(r"date\s*of\s*(?:exam(?:ination)?|discharge)|\bdod\b|discharged?\s*on", re.I)),
+    (3, re.compile(r"\bdos\b|date\s*of\s*(?:surgery|procedure)|\bdor\b|dated|collect|\bdate\b", re.I)),
+]
+_DATE_AVOID = re.compile(r"(?:\breg(?:n|d|istration|istered)?\.?\s*(?:date|on)?|received(?:\s*(?:on|time|date))?|drawn"
+                         r"|print(?:ed)?(?:\s*(?:on|date))?|admi(?:ssion|tted)(?:\s*(?:on|date))?|\bdoa|birth|\bdob)$", re.I)
+
+
+def _date_candidates(text: str) -> List[Tuple[int, str, Optional[int]]]:
+    """(position, ISO date, label rank or None) for every plausible date, in page order."""
+    found = []
+    for pattern, numeric in _DATE_PATTERNS:
+        for m in pattern.finditer(text):
+            try:
+                day, year = int(m.group("d")), int(m.group("y"))
+                mon = m.group("m")
+                month = int(MONTH_ABBREVIATIONS[mon[:3].upper()]) if mon[:1].isalpha() else int(mon)
+            except (ValueError, KeyError):
+                continue
+            if numeric and month > 12 and day <= 12:
+                day, month = month, day  # MM/DD/YYYY, as some printed notes use
+            if year < 100:
+                year += 2000 if year <= 79 else 1900
+            if not (1 <= day <= 31 and 1 <= month <= 12 and 1990 <= year <= 2035):
+                continue
+            before = text[max(0, m.start() - 30):m.start()]
+            if _DATE_AVOID.search(re.sub(r"[\s:|\-]*$", "", before)):
+                rank: Optional[int] = -1
+            else:
+                rank = next((r for r, rx in _DATE_RANK if rx.search(before)), None)
+            found.append((m.start(), f"{year:04d}-{month:02d}-{day:02d}", rank))
+    return sorted(found)
+
+
 def extract_report_date(text: str) -> Optional[str]:
     """
-    Extract a report date from the first ~500 characters of a report's opening page.
-    
-    Supports: DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY, DD-MON-YYYY, DD/MON/YYYY, DD MON YYYY,
-              and 2-digit year variants (DD-MM-YY, DD/MM/YY, DD.MM.YY, DD-MON-YY).
-              
-    Explicit assumption per SRS §5.3.4 & Task 1.5:
-    For 2-digit years, years 00–79 are assumed 20xx (2000–2079), and years 80–99
-    are assumed 19xx (1980–1999).
-    
-    Returns ISO date string 'YYYY-MM-DD' or None if no confident date is matched.
+    The document date of a page (QUALITY_PLAN 2.4): the best-labelled date anywhere on the
+    page ("Reporting Date" over "Date of Examination" over "Date"), never a registration,
+    receipt or admission date; otherwise the first unlabelled date in the opening 600
+    characters. Earlier dates win ties, so a history year further down cannot.
+
+    Two-digit years are 20xx up to 79 and 19xx after (SRS §5.3.4). Returns ISO or None.
     """
     if not text:
         return None
+    cands = [c for c in _date_candidates(text) if c[2] != -1]
+    labelled = [c for c in cands if c[2] is not None]
+    if labelled:
+        return min(labelled, key=lambda c: (c[2], c[0]))[1]
+    return next((iso for pos, iso, _ in cands if pos < 600), None)
 
-    prefix = text[:500]
 
-    # Regex patterns for dates
-    patterns = [
-        # Numeric: DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY
-        r"\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b",
-        # Alphanumeric month: DD-MON-YYYY, DD/MON/YYYY, DD MON YYYY
-        r"\b(\d{1,2})[-/\s.]([A-Za-z]{3})[-/\s.](\d{4})\b",
-        # Numeric 2-digit year: DD-MM-YY, DD/MM/YY, DD.MM.YY
-        r"\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})\b",
-        # Alphanumeric month 2-digit year: DD-MON-YY, DD/MON/YY, DD MON YY
-        r"\b(\d{1,2})[-/\s.]([A-Za-z]{3})[-/\s.](\d{2})\b",
-    ]
-
-    for pattern in patterns:
-        for match in re.finditer(pattern, prefix):
-            g1, g2, g3 = match.group(1), match.group(2), match.group(3)
-            try:
-                day = int(g1)
-                g2_upper = g2.upper()
-                if g2_upper in MONTH_ABBREVIATIONS:
-                    month = int(MONTH_ABBREVIATIONS[g2_upper])
-                else:
-                    month = int(g2)
-                
-                year = int(g3)
-                # 2-digit year normalization (Assumption: 00-79 -> 20xx, 80-99 -> 19xx)
-                if len(g3) == 2 or year < 100:
-                    year = 2000 + year if year <= 79 else 1900 + year
-
-                if 1 <= day <= 31 and 1 <= month <= 12 and 1900 <= year <= 2099:
-                    return f"{year:04d}-{month:02d}-{day:02d}"
-            except (ValueError, KeyError):
-                continue
-
+def opening_date(text: str) -> Optional[str]:
+    """A handwritten note's own date: a date in the first 30 characters, not in brackets."""
+    flat = " ".join((text or "").split())[:40]
+    for pos, iso, rank in _date_candidates(flat):
+        if pos < 30 and rank != -1 and "(" not in flat[max(0, pos - 3):pos]:
+            return iso
     return None
+
+
+def is_cover_page(text: str) -> bool:
+    """A file cover: little more than the hospital and department name, and no date."""
+    flat = " ".join((text or "").split())
+    return (len(flat) < 200 and not _date_candidates(flat)
+            and re.search(r"hospital|institute|aiims|department", flat, re.I) is not None)
 
 
 # Anchor rules: (report_type, matcher_func(header_text_upper, full_text_upper))
@@ -131,15 +156,15 @@ REPORT_ANCHORS: List[Tuple[str, Callable[[str, str], bool]]] = [
         "ECHOCARDIOGRAPHY",
         lambda h, f: "ECHOCARDIOGRAPHY" in h,
     ),
-    # 5. PET-CT (Department of Nuclear Medicine / PET-CT study / Positron Emission)
+    # 5. Bone Scan, before PET-CT: both come from the "Nuclear Medicine and PET-CT" department
+    (
+        "RADIOLOGY_BONE_SCAN",
+        lambda h, f: any(k in h for k in ["MDP WHOLE BODY", "BONE SCAN REPORT", "WHOLE BODY BONE SCAN", "MDP BONE SCAN", "SKELETAL SCINTIGRAPHY"]),
+    ),
+    # 6. PET-CT (Department of Nuclear Medicine / PET-CT study / Positron Emission)
     (
         "RADIOLOGY_PET_CT",
         lambda h, f: any(k in h for k in ["PET-CT", "PET CT", "POSITRON EMISSION", "NUCLEAR MEDICINE AND PET", "OLECONY EMISSION", "WHOLE BODY EN-FANGEH"]),
-    ),
-    # 6. Bone Scan
-    (
-        "RADIOLOGY_BONE_SCAN",
-        lambda h, f: any(k in h for k in ["MDP WHOLE BODY", "BONE SCAN REPORT", "MDP BONE SCAN", "WHOLE BODY BONE SCAN"]),
     ),
     # 7. Mammography
     (
@@ -158,23 +183,24 @@ REPORT_ANCHORS: List[Tuple[str, Callable[[str, str], bool]]] = [
     (
         "RADIOLOGY_USG",
         lambda h, f: (
-            ("RADIOLOGY" in h or "ULTRASOUND" in h or "USG" in h)
-            and any(k in h for k in ["ULTRASOUND REPORT", "USG REPORT", "SONOGRAPHY"])
-            and not any(k in h for k in ["PET", "HISTO", "CYTO", "MAMMOG"])
+            any(k in h for k in ["ULTRASOUND", "USG", "SONOGRAPHY"])
+            and not any(k in h for k in ["PET", "HISTO", "CYTO", "MAMMOG", "ECHOCARDIO"])
         ),
     ),
-    # 10. Histopathology (Department of Pathology / Histopathology Report)
+    # 10. Histopathology (Department of Pathology / Histopathology Report, or the title further down)
     (
         "HISTOPATHOLOGY",
         lambda h, f: (
             any(k in h for k in ["HISTOPATHOLOGY REPORT", "HISTOLOGY REPORT", "HISTO REPORT", "HISTO_REPORT", "HPE REPORT"])
-            or ("DEPARTMENT OF PATHOLOGY" in h and "HISTO" in f)
-        ) and "REPORT AWAITED" not in h,
+            or ("DEPARTMENT OF PATHOLOGY" in h and "HISTO" in f and "CYTO_REPORT" not in h)
+            or "HISTOPATHOLOGY" in f[:1500]
+        ) and "REPORT AWAITED" not in h and "CYTO_REPORT" not in h,
     ),
-    # 11. Cytopathology
+    # 11. Cytopathology (also an FNAC report on a general lab form)
     (
         "CYTOPATHOLOGY",
-        lambda h, f: any(k in h for k in ["CYTOPATHOLOGY REPORT", "CYTOLOGY REPORT", "CYTO REPORT", "CYTOLOGY CARD PRINT", "CYTOLOGY ENT OF ALL INDIA"]),
+        lambda h, f: any(k in h for k in ["CYTOPATHOLOGY REPORT", "CYTOLOGY REPORT", "CYTO REPORT", "CYTO_REPORT", "CYTOLOGY CARD PRINT", "CYTOLOGY ENT OF ALL INDIA"])
+        or "CYTO-FNAC" in f or "FNAC NO" in f,
     ),
     # 12. Chemo Drug Administration Record
     (
@@ -233,7 +259,7 @@ REPORT_ANCHORS: List[Tuple[str, Callable[[str, str], bool]]] = [
     # 22. Outpatient / Inpatient Consultation Note
     (
         "CONSULTATION_NOTE",
-        lambda h, f: any(k in h for k in ["CONSULTATION NOTE", "OPD SLIP", "OUTPATIENT RECORD", "CLINICAL PROGRESS NOTE", "EMERGENCY NOTE", "TRIAGE ASSESSMENT"]),
+        lambda h, f: any(k in h for k in ["CONSULTATION NOTE", "OPD SLIP", "OPD TICKET", "OUTPATIENT RECORD", "CLINICAL PROGRESS NOTE", "EMERGENCY NOTE", "TRIAGE ASSESSMENT"]),
     ),
     # 23. General Lab Report (Hematology, Biochemistry, Diagnostics, etc.)
     (
@@ -244,6 +270,11 @@ REPORT_ANCHORS: List[Tuple[str, Callable[[str, str], bool]]] = [
         ),
     ),
 ]
+
+
+NOTE_TYPE = "CLINICIAN_PROGRESS_NOTE"
+# Reports a handwritten page may continue: notes, and the handwritten parts of forms.
+_NOTE_TYPES = {NOTE_TYPE, "ANESTHESIA_RECORD", "CONSENT_FORM"}
 
 
 def match_report_anchor(text: str) -> Optional[str]:
@@ -304,6 +335,29 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> Li
         page_num = int(data.get("page_number", 0))
         raw_text = str(data.get("raw_text", ""))
 
+        def start(report_type: str, date: Optional[str]) -> ReportSpan:
+            if current_report is not None:
+                reports.append(current_report)
+            return ReportSpan(f"report_{page_num:04d}", report_type, page_num, page_num, date)
+
+        # A handwritten page is a clinic note: printed-report anchors would only match the
+        # tests it mentions. A note opening with its own new date is a new visit; one without
+        # a date continues the note (or form) before it.
+        if data.get("is_handwritten"):
+            own_date = opening_date(raw_text)
+            cur = current_report
+            # A file runs forward in time: a date over a year before the note it follows is a misread.
+            if own_date and cur is not None and cur.report_date and own_date < f"{int(cur.report_date[:4]) - 1}{cur.report_date[4:]}":
+                own_date = None
+            if cur is not None and cur.report_type in _NOTE_TYPES and own_date in (None, cur.report_date):
+                cur.page_end = page_num
+            else:
+                current_report = start(NOTE_TYPE, own_date or extract_report_date(raw_text))
+            continue
+        if is_cover_page(raw_text):
+            current_report = start("CASE_FILE_COVER", None)
+            continue
+
         matched_type = match_report_anchor(raw_text)
         page_date = extract_report_date(raw_text)
 
@@ -329,7 +383,7 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> Li
             else:
                 current_report = ReportSpan(
                     report_id=f"report_{page_num:04d}",
-                    report_type="CLINICIAN_PROGRESS_NOTE",
+                    report_type=NOTE_TYPE,
                     page_start=page_num,
                     page_end=page_num,
                     report_date=page_date,
