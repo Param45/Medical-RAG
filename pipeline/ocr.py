@@ -15,6 +15,8 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
+from pipeline.scrub import scrub_pages
+
 try:
     from dotenv import load_dotenv
 except ImportError:
@@ -468,6 +470,14 @@ def ocr_all_pages(
 
         results.append(page_res)
         seen_pages.append((page_num, norm_text, page_res.confidence))
+
+    # QUALITY_PLAN 7.2: identity fields leave the text before anything downstream reads it.
+    scrubbed = scrub_pages({r.page_number: r.raw_text for r in results})
+    for r in results:
+        if scrubbed[r.page_number] != r.raw_text:
+            r.raw_text = scrubbed[r.page_number]
+            with open(out_dir / f"page_{r.page_number}.json", "w", encoding="utf-8") as f:
+                json.dump(r.to_dict(), f, indent=2, ensure_ascii=False)
 
     return results
 

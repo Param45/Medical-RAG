@@ -312,8 +312,38 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
 - **[both]** is code with no model call, so it serves both paths.
 
 ### Stage 5: structure and local OCR (free, except 2.4's page calls)
-21. **0.3** [build] Azure text becomes the reference for scoring local OCR.
-22. **7.2** [both] Text scrub: everything downstream reads scrubbed text, on the persistent data and on uploads.
+21. ~~**0.3** [build] Azure text becomes the reference for scoring local OCR.~~ (done 2026-12-01: `eval/run_ocr_eval.py`; `--run --tag X` OCRs the pages afresh with local MinerU into the gitignored `data/eval_runs/ocr_local/X/`)
+    - It scores bags of tokens: word recall and precision, and number recall (lab values and dates).
+    - Character error rate was left out: the two engines order a page's lines differently, and that alone would dominate it.
+
+    | Saved MinerU text vs Azure | Word recall | Word precision | Number recall |
+    |---|---|---|---|
+    | All 76 pages | 0.73 | 0.82 | 0.65 |
+    | Printed | 0.85 | 0.92 | 0.76 |
+    | Handwritten | 0.37 | 0.48 | 0.48 |
+    | Patient A / B | 0.76 / 0.69 | 0.84 / 0.81 | 0.71 / 0.60 |
+
+    Worst pages: B40 (MinerU read nothing), B37, B36, A32, A27, B33, A33 and B26, all handwritten. This is the yardstick for items 25–26.
+22. ~~**7.2** [both] Text scrub: everything downstream reads scrubbed text, on the persistent data and on uploads.~~ (done: `pipeline/scrub.py`, run at the end of `ocr_all_pages`, so `data/ocr` and everything after it hold only scrubbed text)
+    - **Rules:**
+      - A labelled field's value on the same line is redacted; an age/sex sharing the name cell is kept.
+      - A titled name ("Mrs.", "Smt.", "Shri") is redacted.
+      - Every name word found either way is redacted on all of that patient's pages.
+      - Mobile numbers are redacted.
+    - **Deliberately not redacted:**
+      - `c/o` and `s/o`, which in these records mostly mean "complains of" and "suggestive of".
+      - "Test Name" and "Drug Name".
+      - The line after a bare label: on these forms it was always the next label or "Age/Sex", never a name.
+    - **On the data:**
+      - The printed reports were already blacked out at the source, so their name fields read empty.
+      - Patient A: 8 name words, 40 redactions on 16 pages.
+      - Patient B: 6 redactions (no names in the text).
+      - No redacted word is in the fact sheets or the questions.
+      - Evidence ids are unchanged.
+    - **Tests:**
+      - `tests/test_scrub.py` covers the rules on invented names.
+      - It also checks that scrubbing the stored evidence again finds nothing.
+    - **Limit (a `ponytail:` note in the code):** label rules, not NER. A name never written next to a label or a title survives.
 23. **2.4** Report dates, types and boundaries. The rules are [both] and come first; uploads get only these, so they are measured alone against the fact sheets' dates, as the upload number. Then a [build] per-page `gpt-5.4-mini` call for the persistent patients (~$0.05), measured on top.
 24. **2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges [both]: built on Azure's `a | b` rows first, because those are clean.
 25. **1.1** Detector resolution, then **1.2** row rebuilding [runtime]: local OCR produces the same `a | b` format, so the 2.2 parser serves uploads unchanged. Scored against 0.3.
