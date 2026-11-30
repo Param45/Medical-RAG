@@ -561,3 +561,21 @@ def test_thread_count_follows_the_container_cpu_limit(monkeypatch):
     monkeypatch.setattr(llm_client, "_cgroup_cpu_limit", lambda: None)
     monkeypatch.setattr(llm_client.os, "cpu_count", lambda: 16)
     assert llm_client.default_thread_count() == 7
+
+
+def test_qwen3_gets_thinking_switched_off():
+    llama = MagicMock()
+    llama.create_chat_completion.return_value = {"choices": [{"message": {"content": "ok"}}]}
+    llama.tokenize.return_value = [0]
+    with patch("core.llm_client._get_local_llama_client", return_value=llama):
+        for model, suffix in (("models/Qwen3-8B-Q4_K_M.gguf", " /no_think"), ("Qwen2.5-7B-Instruct-Q4_K_M.gguf", "")):
+            llm_client._call_local(model=model, messages=[{"role": "user", "content": "Q"}])
+            assert llama.create_chat_completion.call_args[1]["messages"][-1]["content"] == "Q" + suffix
+
+
+def test_reasoning_tags_are_removed_from_local_replies():
+    llama = MagicMock()
+    llama.create_chat_completion.return_value = {"choices": [{"message": {"content": "<think>\n</think>\n\nHb 11.5 [E1]."}}]}
+    llama.tokenize.return_value = [0]
+    with patch("core.llm_client._get_local_llama_client", return_value=llama):
+        assert llm_client._call_local(model="Qwen3-8B-Q4_K_M.gguf", messages=[{"role": "user", "content": "Q"}]) == "Hb 11.5 [E1]."

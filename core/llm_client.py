@@ -226,6 +226,10 @@ def _call_local_unlocked(
             "role": m.get("role", "user"),
             "content": m.get("content", ""),
         })
+    # Qwen3 thinks by default; its soft switch turns that off (QUALITY_PLAN 6.3).
+    if ("qwen3" in os.path.basename(str(model)).lower() and formatted_messages
+            and formatted_messages[-1]["role"] == "user"):
+        formatted_messages[-1]["content"] += " /no_think"
 
     # Leave the reply whatever context the prompt did not use, so an unexpectedly long
     # evidence block yields a shorter answer instead of "requested tokens exceed context".
@@ -258,7 +262,8 @@ def _call_local_unlocked(
 
     choices = response.get("choices", [])
     if choices and "message" in choices[0]:
-        return choices[0]["message"].get("content", "") or ""
+        # A reasoning model (Qwen3) emits <think>...</think> even with thinking off.
+        return _REASONING_TAGS.sub("", choices[0]["message"].get("content", "") or "").strip()
     return ""
 
 

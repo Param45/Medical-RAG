@@ -219,7 +219,25 @@ Still open:
 Graph-engine changes (4.2 fallback, 4.3, 4.4) are covered by unit tests only, until stage 6.
 
 ### Stage 3: choose the local model (free)
-16. **6.3** Try the model candidates on the answer eval now: prompt tuning is model-specific, so a later switch would waste stages 2 and 5. Keep Qwen2.5-7B Q4 unless a candidate wins and fits in 8 GB.
+16. ~~**6.3** Try the model candidates on the answer eval now: prompt tuning is model-specific, so a later switch would waste stages 2 and 5. Keep Qwen2.5-7B Q4 unless a candidate wins and fits in 8 GB.~~ (done 2026-11-30: **keep Qwen2.5-7B Q4_K_M**)
+
+| Metric | Q4_K_M (current) | Q5_K_M | Q6_K | Qwen3-8B Q4_K_M |
+|---|---|---|---|---|
+| File size | 4.7 GB | 5.4 GB | 6.3 GB | 5.0 GB |
+| Fact recall | 0.565 | 0.564 | 0.559 | stopped at 13/39 |
+| Wrong facts asserted | 3 | 3 | 2 | 2 on A04 alone |
+| Correct "not documented" | 4/5 | 4/5 | 4/5 | |
+| Wrong "not documented" | 6 | 4 | 6 | |
+| Citation on the right page | 79.4% | 82.4% | 82.4% | |
+| Numbers found in the cited evidence | 77.9% | 78.1% | 79.0% | |
+| Seconds per answer, mean | 122 | 136 | 134 | ~1,200 per model-written answer |
+| Peak memory (Windows working set) | not measured | 6.2 GB | 6.9 GB | ~9 GB |
+
+The three Qwen2.5 runs differ on only three questions:
+- Q5 avoided the false refusal on A06 and B03.
+- Q6 avoided B13's wrong claim but still did not refuse.
+
+That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10% slower and leave too little of the 8 GB for two Neo4j instances. Qwen3-8B ran to the 4,096-token limit on every model-written answer (~20 min each) even with `/no_think`, and was stopped. The run with its recommended sampling (temperature 0.7, presence penalty) was not tried, because the eval assumes deterministic answers.
 
 ### Stage 4: decide the extraction setting, then Azure OCR (paid, ~$0.80)
 17. **3.3** Score `gpt-5.4-mini` on gold v2, using the saved old chunks so the run is comparable with Qwen (~$0.02).
