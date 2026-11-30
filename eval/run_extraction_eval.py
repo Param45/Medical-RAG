@@ -126,8 +126,9 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
         source_text = "\n".join(c.get("evidence_record", {}).get("raw_text", "") for c in on_page)
 
         meta = {
-            # A temp patient id forces the local model path regardless of routing.
-            "patient_id": "temp_eval_session",
+            # A temp patient id forces the local model; a persistent one routes to the
+            # external model, as a persistent rebuild does (--cloud).
+            "patient_id": "patient_a" if os.getenv("EVAL_EXTRACTION_CLOUD") == "1" else "temp_eval_session",
             "report_id": spec["report_id"],
             "report_type": spec.get("report_type", "CLINICAL_REPORT"),
             "report_date": ev.get("report_date", ""),
@@ -258,6 +259,9 @@ def evaluate(gold_path: Path, n_chunks: int, chunks_path: Path) -> Dict[str, Any
             "json_grammar": os.getenv("LOCAL_LLM_JSON_GRAMMAR", "true"),
             "temperature": os.getenv("LOCAL_LLM_TEMPERATURE") or "0.0",
             "few_shot": os.getenv("EXTRACTION_FEW_SHOT", "true"),
+            "cloud": os.getenv("EVAL_EXTRACTION_CLOUD") == "1",
+            "external_model": os.getenv("EXTERNAL_LLM_MODEL"),
+            "reasoning_effort": os.getenv("EXTERNAL_LLM_REASONING_EFFORT") or "none",
         },
         "chunks": len(rows),
         "gold_facts": gold_total,
@@ -288,7 +292,11 @@ def main() -> None:
     ap.add_argument("--chunks", default="data/reports/patient_a_chunks.json")
     ap.add_argument("--n", type=int, default=8, help="how many gold chunks to run")
     ap.add_argument("--model", default=None, help="override LLM_MODEL / LOCAL_MODEL_PATH")
+    ap.add_argument("--cloud", action="store_true", help="extract with the external model (paid)")
     args = ap.parse_args()
+
+    if args.cloud:
+        os.environ["EVAL_EXTRACTION_CLOUD"] = "1"
 
     if args.model:
         os.environ["LLM_MODEL"] = args.model

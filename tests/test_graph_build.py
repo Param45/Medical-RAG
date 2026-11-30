@@ -223,6 +223,10 @@ class TestWriteTriplesToNeo4j:
 class TestBuildGraphForPatient:
     """Tests for build_graph_for_patient pipeline execution."""
 
+    @pytest.fixture(autouse=True)
+    def _build_machine(self, external_allowed):
+        """A persistent patient is built only where the external switch is on (WS8)."""
+
     @patch("graph_backend.build.extract_triples")
     @patch("graph_backend.build.write_triples_to_neo4j")
     def test_build_graph_for_patient_with_mock_data(self, mock_write, mock_extract, tmp_path):

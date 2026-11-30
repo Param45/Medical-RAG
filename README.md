@@ -62,7 +62,8 @@ For the project's aim, history, status and open issues, see [PROJECT_OVERVIEW.md
 ├── models/                  GGUF and OCR weights (gitignored)
 ├── Dockerfile               one backend image per engine
 ├── requirements.txt         full local install (frontend + backend)
-└── requirements-backend.txt backend image dependencies
+├── requirements-backend.txt backend image dependencies
+└── requirements-build.txt   build machine only: the paid-API client (not in the image)
 ```
 
 ### Data layout
@@ -96,7 +97,7 @@ pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llam
 python scripts/install_ocr_resources.py
 python scripts/download_models.py --all
 
-cp .env.example .env              # fill in passwords, EXTERNAL_LLM_*, LLM_API_KEY
+cp .env.example .env              # fill in passwords, EXTERNAL_LLM_*, LLM_API_KEY; ALLOW_EXTERNAL_APIS=true to rebuild the persistent data
 
 # Local Neo4j (GraphRAG only): persistent on 7687, upload sandbox on 7688
 docker compose -f docker/neo4j-dev.yml --env-file .env up -d
@@ -126,6 +127,7 @@ All settings live in `.env` (template: [.env.example](.env.example)).
 | Setting | Purpose |
 |---|---|
 | `LLM_PROVIDER`, `LLM_MODEL`, `LOCAL_MODEL_PATH` | local GGUF model for answers and the upload sandbox |
+| `ALLOW_EXTERNAL_APIS` | `true` only on the build machine. Off (the default, and the image), every external model or OCR call is refused, and persistent rebuilds stop before starting. Uploads are local either way. |
 | `EXTERNAL_LLM_PROVIDER`, `EXTERNAL_LLM_MODEL` | external model for persistent rebuilds (`openai`, `gpt-5.4-mini`) |
 | `EXTERNAL_LLM_BASE_URL` | Azure: the full Responses URL with `?api-version=`; blank for api.openai.com |
 | `LLM_API_KEY` | key for the external model |
@@ -153,7 +155,7 @@ docker run --env-file .env -p 8000:8000 medrag-graph   # or medrag-pageindex
 
 - **GraphRAG image**: contains Neo4j Community 5.26. On start, `docker/entrypoint.sh` launches two instances inside the container, bound to `127.0.0.1` (persistent on 7687, sandbox on 7688). The API then loads the persistent graph from `data/graph/` with no LLM calls. **Run `rebuild_backends.py` before building the image**, so `data/graph/` exists.
 - **PageIndex image**: built without Neo4j; never starts or contacts it.
-- Both images run the local Qwen2.5-7B model only. Give the deployed containers no `LLM_API_KEY` or `AZURE_OCR_*`: paid APIs are for building the persistent data, before the image is built.
+- Both images run the local Qwen2.5-7B model only. The image sets `ALLOW_EXTERNAL_APIS=false` and does not install the `openai` client; give the deployed containers no `LLM_API_KEY` or `AZURE_OCR_*` either. Paid APIs are for building the persistent data, before the image is built. Upload sessions are built with the local OCR and model only, on any machine.
 - A backend answers only for its own engine: `/health` reports it, and a `/query` for the other engine returns 400.
 
 On Streamlit Community Cloud, deploy two apps with main file `frontend/app_graph.py` or `frontend/app_pageindex.py`, and `BACKEND_API_URL` pointing at the matching backend. Streamlit Cloud picks up `frontend/requirements.txt`.

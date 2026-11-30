@@ -15,6 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     LOCAL_LLM_N_CTX=8192 \
     LLM_PROVIDER=local \
+    ALLOW_EXTERNAL_APIS=false \
     LLM_MODEL=Qwen2.5-7B-Instruct-Q4_K_M.gguf \
     LOCAL_MODEL_PATH=models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
 

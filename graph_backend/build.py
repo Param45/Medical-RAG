@@ -30,6 +30,7 @@ if hasattr(sys.stdout, "reconfigure"):
 # Ensure .env is loaded
 load_dotenv()
 
+from core.external import require_build_access
 from core.patients import all_patient_ids, get_display_label
 from core.llm_client import chat, parse_json_list
 from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
@@ -1055,6 +1056,8 @@ def build_graph_for_patient(
     A persistent patient's extracted triples are saved to triples_cache_path(), so the
     graph can be rewritten into a fresh Neo4j (from_cache=True) without any LLM call.
     """
+    if not from_cache:
+        require_build_access(patient_id)
     if data_dir is None:
         data_dir = Path(__file__).parent.parent / "data"
     else:

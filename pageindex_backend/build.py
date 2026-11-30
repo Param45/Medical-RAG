@@ -567,6 +567,8 @@ def build_pageindex_for_patient(
     """
     Build and save PageIndex tree for a single patient (SRS §7.1).
     """
+    from core.external import require_build_access
+    require_build_access(patient_id)
     tree = build_tree_for_patient(patient_id, reports_dir=reports_dir)
     save_tree(patient_id, tree, pageindex_dir=pageindex_dir)
     return tree

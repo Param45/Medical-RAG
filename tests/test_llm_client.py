@@ -12,6 +12,11 @@ from core import llm_client
 from pipeline.normalize import llm_normalize, NormalizedEntity
 
 
+@pytest.fixture(autouse=True)
+def _build_machine(external_allowed):
+    """These tests cover routing to the external providers, which a build machine allows."""
+
+
 class TestLLMClientLocal:
     """Tests for Local LLM (MedGemma / Llama-cpp) provider dispatch."""
 
@@ -169,13 +174,14 @@ class TestLLMClientOpenAI:
             model="gpt-4o",
             messages=messages,
             system="System prompt",
+            json_schema=None,
         )
 
 
 class TestCallOpenAIWire:
     """What _call_openai actually sends, captured offline by a mock HTTP transport."""
 
-    def _capture(self, monkeypatch, base_url, model="gpt-5.4-mini"):
+    def _capture(self, monkeypatch, base_url, model="gpt-5.4-mini", json_schema=None):
         import httpx
         import openai
 
@@ -200,11 +206,12 @@ class TestCallOpenAIWire:
 
         reply = llm_client._call_openai(
             api_key="azure-key", model=model,
-            messages=[{"role": "user", "content": "chunk"}], system="rules",
+            messages=[{"role": "user", "content": "chunk"}], system="rules", json_schema=json_schema,
         )
         return reply, seen
 
     def test_azure_responses_endpoint(self, monkeypatch):
+        monkeypatch.delenv("EXTERNAL_LLM_REASONING_EFFORT", raising=False)
         reply, seen = self._capture(
             monkeypatch,
             "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview",
@@ -216,6 +223,15 @@ class TestCallOpenAIWire:
         assert seen["body"]["instructions"] == "rules"
         assert seen["body"]["input"] == [{"role": "user", "content": "chunk"}]
         assert seen["body"]["reasoning"] == {"effort": "none"}
+
+    def test_schema_and_reasoning_effort_reach_azure(self, monkeypatch):
+        monkeypatch.setenv("EXTERNAL_LLM_REASONING_EFFORT", "low")
+        schema = {"type": "object", "properties": {"triples": {"type": "array"}}}
+        _, seen = self._capture(
+            monkeypatch, "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview",
+            json_schema=schema)
+        assert seen["body"]["text"]["format"] == {"type": "json_schema", "name": "reply", "schema": schema, "strict": False}
+        assert seen["body"]["reasoning"] == {"effort": "low"}
 
     def test_plain_openai_without_reasoning_for_older_models(self, monkeypatch):
         _, seen = self._capture(monkeypatch, "", model="gpt-4o")
@@ -392,6 +408,7 @@ class TestTaskRouting:
             model="gpt-5.4-mini",
             messages=messages,
             system=None,
+            json_schema=None,
         )
         mock_local.assert_not_called()
 

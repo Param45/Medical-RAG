@@ -245,7 +245,7 @@ def azure_env(monkeypatch):
     monkeypatch.setenv("OCR_ENGINE", "mineru")
 
 
-def test_persistent_patients_route_to_azure_and_uploads_stay_local(azure_env):
+def test_persistent_patients_route_to_azure_and_uploads_stay_local(azure_env, external_allowed):
     assert ocr_engine_for("patient_a") == "azure-layout"
     assert isinstance(get_ocr_provider("patient_a"), AzureLayoutProvider)
     assert ocr_engine_for("temp_0123456789ab") == "mineru"

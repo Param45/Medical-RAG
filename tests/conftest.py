@@ -10,3 +10,11 @@ def no_paid_azure_ocr(monkeypatch):
     """
     monkeypatch.setenv("AZURE_OCR_BASE_URL", "")
     monkeypatch.setenv("AZURE_OCR_API_KEY", "")
+    # As deployed: no paid calls unless a test opts in with external_allowed (WS8).
+    monkeypatch.setenv("ALLOW_EXTERNAL_APIS", "false")
+
+
+@pytest.fixture
+def external_allowed(monkeypatch):
+    """The build machine's setting, for tests of routing to the paid APIs."""
+    monkeypatch.setenv("ALLOW_EXTERNAL_APIS", "true")

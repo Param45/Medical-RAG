@@ -33,3 +33,12 @@ scratch/
 data/raw/
 data/eval_snapshot/
 data/eval_runs/
+
+# Local models other than the one the image runs (e.g. QUALITY_PLAN stage 3 candidates).
+models/*.gguf
+!models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
+
+# Ground truth transcribed from the records, and the persistent patients' raw OCR text:
+# runtime reads neither (patients come from data/evidence/; data/ocr/ serves uploads).
+eval/
+data/ocr/patient_*

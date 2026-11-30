@@ -74,6 +74,8 @@ Everything in `data/` except the two PDFs was generated automatically, and nobod
 
 ## 3. Principles
 
+- **Production is local-only.** The submitted Docker images run only the local OCR and the local Qwen model. `gpt-5.4-mini` and Azure Document Intelligence are build tools: they produce the ground truth and the stored data for the two persistent PDFs, before the image is built, and are never called from a container.
+- **Temporary sessions are built locally, always.** An upload's OCR, report split, evidence, sandbox graph (Neo4j 7688) and PageIndex tree are built with the local OCR and Qwen only. This holds on the dev machine too, where the external switch is on. Upload quality is therefore measured with local components only (WS8, 0.4).
 - **Code beats the 7B wherever it can do the job:** parsing lab rows, biomarkers, staging, counting cycles, ordering by date, adding the disclaimer, checking citations.
 - **Build-time beats query-time.** Patient A/B may use `gpt-5.4-mini` while building, so anything that needs judgement and doesn't depend on the question is precomputed then, verified, and stored with citations.
 - **Show less, choose it better.** The answer model gets the relevant passages, not the first 1,000 characters of each page.
@@ -166,6 +168,32 @@ Size: **S** ≤ half a day, **M** 1–2 days, **L** 3+ days. Every item lists ho
 | 7.3 Redact the images | The source redaction is incomplete on the images too: identifiers are visible on Patient A pages 9 (handwritten name, address), 11–12 (relative's name), 36 (printed hospital label: name, phone, address, IDs) and Patient B pages 1 (printed footer: name, date of birth), 35 and 37 (handwritten name, hospital numbers). Azure's word positions show where printed and handwritten values sit, so black them out in `data/pages` (the evidence viewer shows these images), then check those pages by eye. | S |
 | 7.4 Keep the PDFs out of the image | **Done:** `data/raw/` and `data/eval_snapshot/` are in `.dockerignore`. Runtime doesn't need them (patients are also discovered from `data/evidence/`; uploads write into the `data/raw/` the Dockerfile creates), and the PDFs carry the hidden text layer with names. | done |
 
+### WS8. Production is local-only (audit 2026-11-30)
+
+**Already true:**
+- Query answering always runs on the local model; no answer or retrieval path calls an external model.
+- Uploads are temp patients, and their OCR, extraction and PageIndex summaries are local even when keys are set (`ocr_engine_for` is tested for this).
+- Startup makes no model calls: Neo4j is refilled from the cached triples in `data/graph/`, and the trees are read from files.
+- The image sets `LLM_PROVIDER=local`, excludes `.env`, and the docs say to give the containers no `LLM_API_KEY` or `AZURE_OCR_*`.
+
+**Gaps:**
+- **G1:** "local-only" holds by convention, not in code. Persistent patients go to the cloud whenever keys exist (`graph_backend/build.py:577`, `pageindex_backend/build.py:47`, `pipeline/ocr.py:358`). No endpoint rebuilds persistent data today, but nothing stops a future one. A persistent build without keys also fails late, deep in a chunk loop.
+- **G2:** `COPY models/` would ship the three Stage 3 candidate models (16.7 GB).
+- **G3:** the `openai` client is installed in the image, though nothing at runtime uses it.
+- **G4:** `eval/` (fact sheets and gold sets transcribed from the records) and the persistent `data/ocr/patient_*` (raw Azure text) are copied into the image. Runtime reads neither: patients are found from `data/evidence/`, and `data/ocr/` is used only for temp sessions.
+- **G5:** no test proves that the production configuration makes zero external calls.
+
+| Item | Change | Size |
+|---|---|---|
+| 8.1 External-API switch | Add `ALLOW_EXTERNAL_APIS`, default off. Off: `chat()` refuses every external route, `ocr_engine_for` never picks Azure, and a persistent graph/PageIndex build stops at the start with a clear error instead of quietly using the local model. The dev `.env` turns it on for build scripts and `eval --cloud`; the Dockerfile sets it off. A temp patient stays local whatever the switch says: one check in `chat()` forces `use_external=False` for temp patients, so a missed call site cannot leak an upload. Closes G1. | S |
+| 8.2 Build-only dependencies | Move `openai` to a new `requirements-build.txt`; the image installs only `requirements-backend.txt`. It is already imported lazily. Closes G3. | S |
+| 8.3 Image contents | `.dockerignore`: `models/*.gguf` except `Qwen2.5-7B-Instruct-Q4_K_M.gguf`; `eval/`; `data/ocr/patient_*`. Closes G2 and G4. | S |
+| 8.4 Production test | With keys set and the switch off: `chat(use_external=True)` raises; Azure is never chosen; one query and one upload run end to end with the external client patched to fail. Then the same upload with the switch **on**: the temp session's OCR, evidence, graph triples and PageIndex tree still make no external call. Closes G5. | S |
+| 8.6 Upload quality, measured locally | Move the PageIndex half of **0.4** (shadow upload) forward to stage 5. Upload the two persistent PDFs as temp sessions, build them locally, and run the answer eval against the temp patients. That is the production number for uploads. The graph half still needs Docker Desktop for the sandbox Neo4j. Also time the build: local extraction runs ~69 s per chunk, so a 40-page upload could take most of an hour on CPU. The upload latency budget is set from this measurement. | M |
+| 8.5 Plan labels | Mark each item build-time or runtime. Build-time only: Azure OCR, 0.2, 0.3, the 2.4 page call, 3.1, 3.2, persistent extraction. Runtime work for uploads (1.x, 2.1–2.3, 2.5, 5.x) is judged on local-only numbers. Qwen's extraction F1 (0.44) is the upload figure; `gpt-5.4-mini`'s (0.65) applies only to the two persistent PDFs. | S |
+
+Phase 2 adds a pre-build check that `data/graph/`, the PageIndex trees and the evidence exist for both persistent patients, so an image is never built with an empty graph.
+
 ## 5. Order of execution
 
 Each stage depends on the ones before it. Within a stage, run the items in the order listed: each one is measured on the eval before the next goes in, so every change's effect is visible. Paid steps are marked.
@@ -240,9 +268,29 @@ The three Qwen2.5 runs differ on only three questions:
 That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10% slower and leave too little of the 8 GB for two Neo4j instances. Qwen3-8B ran to the 4,096-token limit on every model-written answer (~20 min each) even with `/no_think`, and was stopped. The run with its recommended sampling (temperature 0.7, presence penalty) was not tried, because the eval assumes deterministic answers.
 
 ### Stage 4: decide the extraction setting, then Azure OCR (paid, ~$0.80)
-17. **3.3** Score `gpt-5.4-mini` on gold v2, using the saved old chunks so the run is comparable with Qwen (~$0.02).
-18. **3.4** Reasoning effort `none` vs `low`, on the same chunks (~$0.02).
-19. Azure OCR of the 76 pages: `run_pipeline_phase1.py` (~$0.76).
+17. ~~**3.3** Score `gpt-5.4-mini` on gold v2, using the saved old chunks so the run is comparable with Qwen (~$0.02).~~ (done 2026-11-30)
+18. ~~**3.4** Reasoning effort `none` vs `low`, on the same chunks (~$0.02).~~ (done: **keep `none`**)
+
+    | Gold v2, 8 chunks, old MinerU text | Qwen2.5-7B Q4 | gpt-5.4-mini, effort none | gpt-5.4-mini, effort low |
+    |---|---|---|---|
+    | Recall | 0.38 | 0.71 | 0.74 |
+    | Precision | 0.52 | 0.60 | 0.66 |
+    | F1 | 0.44 | 0.65 | 0.69 |
+    | Relation accuracy | 0.92 | 1.00 | 0.96 |
+    | Forbidden facts asserted | 1 | 0 | 1 (a lab value used as a test name) |
+    | Seconds per chunk | 69 | 4.2 | 6.0 |
+
+    `low` finds one more of the 34 gold facts, which is within noise. It is 40% slower and pays for reasoning tokens. `EXTERNAL_LLM_REASONING_EFFORT` now selects the effort; the default stays `none`.
+
+    **Found and fixed on the way:** the Azure call never sent the extraction JSON schema. `gpt-5.4-mini` then nested its objects (`{"label", "name"}`) and the validator dropped every fact. The first run scored recall 0.0, and a persistent graph rebuild would have produced an empty graph. The schema now goes to the Responses API as `text.format` (non-strict).
+19. ~~Azure OCR of the 76 pages: `run_pipeline_phase1.py` (~$0.76)~~ (done 2026-11-30: all 76 pages on `azure-layout`, 19 + 16 reports detected). The new text moved some report boundaries: 17 of 76 evidence ids changed (13 for A, 4 for B), so the old PageIndex trees cite ids that no longer exist until the stage 6 rebuild. The pre-Azure `data/ocr`, `reports`, `evidence` and `pageindex` are kept in `data/eval_snapshot/pre_azure/`.
+19a. ~~**WS8** (8.1–8.5): make "production is local-only, uploads always local" a tested guarantee~~ (done).
+    - `core/external.py` holds the `ALLOW_EXTERNAL_APIS` switch, `local_only()` and `require_build_access()`.
+    - `ingest_user_report` runs inside `local_only()`.
+    - The Dockerfile sets the switch off, `openai` moved to `requirements-build.txt`, and `.dockerignore` drops the extra models, `eval/` and the persistent raw OCR.
+    - `tests/test_local_only.py` covers it, and the suite passes with the switch on and off (`conftest` pins it off; routing tests opt in).
+
+    8.6 runs in stage 5, once local OCR and the lab parser exist to measure.
 20. **0.2** Cross-check the fact sheets against `gpt-5.4-mini`'s reading of the Azure text, settling disagreements on the image (~$0.05).
 
 ### Stage 5: structure and local OCR (free, except 2.4's page calls)

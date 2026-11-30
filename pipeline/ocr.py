@@ -348,14 +348,16 @@ class AzureLayoutProvider(OCRProvider):
 def ocr_engine_for(patient_id: Optional[str] = None) -> str:
     """
     The OCR engine a patient's pages go through. Persistent patients use Azure Document
-    Intelligence when AZURE_OCR_BASE_URL and AZURE_OCR_API_KEY are set; upload-sandbox
-    patients always stay on OCR_ENGINE (local), so an uploaded report never leaves the host.
+    Intelligence when AZURE_OCR_BASE_URL and AZURE_OCR_API_KEY are set and ALLOW_EXTERNAL_APIS
+    is on (a build machine); upload-sandbox patients always stay on OCR_ENGINE (local), so an
+    uploaded report never leaves the host.
     """
     load_dotenv()
+    from core.external import external_apis_allowed
     from core.patients import is_temp_patient
 
     azure_configured = os.getenv("AZURE_OCR_BASE_URL", "").strip() and os.getenv("AZURE_OCR_API_KEY", "").strip()
-    if patient_id and not is_temp_patient(patient_id) and azure_configured:
+    if patient_id and not is_temp_patient(patient_id) and azure_configured and external_apis_allowed():
         return AZURE_LAYOUT_ENGINE
     return os.getenv("OCR_ENGINE", "mineru").lower().strip()
 

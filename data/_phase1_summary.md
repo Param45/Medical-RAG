@@ -1,10 +1,10 @@
 # Medical Records RAG Demo — Phase 1 Pipeline Summary
 
-- **Generated**: 2026-11-29 20:54:39
-- **Elapsed Execution Time**: 5.83s
+- **Generated**: 2026-11-30 22:12:54
+- **Elapsed Execution Time**: 17.11s
 
 | Patient ID | Display Label | Pages | Reports Detected | Total Chunks | Evidence Records | Normalized Entities |
 |---|---|---|---|---|---|---|
-| `patient_a` | Patient A | 36 | 17 | 36 | 36 | 145 |
-| `patient_b` | Patient B | 40 | 17 | 40 | 40 | 182 |
-| **TOTAL** | **All Patients** | **76** | **34** | **76** | **76** | **327** |
+| `patient_a` | Patient A | 36 | 19 | 36 | 36 | 194 |
+| `patient_b` | Patient B | 40 | 16 | 40 | 40 | 234 |
+| **TOTAL** | **All Patients** | **76** | **35** | **76** | **76** | **428** |

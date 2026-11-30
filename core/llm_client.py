@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 
+from core.external import external_apis_allowed, in_local_only
+
 # Ensure .env is loaded
 load_dotenv()
 
@@ -348,6 +350,7 @@ def _call_openai(
     model: str,
     messages: List[Dict[str, str]],
     system: Optional[str] = None,
+    json_schema: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Call OpenAI, or Azure OpenAI when EXTERNAL_LLM_BASE_URL is an Azure endpoint, through
@@ -387,7 +390,14 @@ def _call_openai(
     # GPT-5.1+ bill reasoning as output tokens; pinning 'none' (the documented default)
     # keeps a rebuild's cost predictable whatever the deployment's default is.
     if re.match(r"gpt-5\.\d", model):
-        kwargs["reasoning"] = {"effort": "none"}
+        kwargs["reasoning"] = {"effort": os.getenv("EXTERNAL_LLM_REASONING_EFFORT") or "none"}
+
+    if json_schema:
+        # Same reply shape as the local grammar; without it the model invents its own
+        # nesting and the extraction validator drops every fact. Not strict: strict mode
+        # rejects the free-form "properties" object.
+        kwargs["text"] = {"format": {"type": "json_schema", "name": "reply",
+                                     "schema": json_schema, "strict": False}}
 
     response = client.responses.create(**kwargs)
     return response.output_text or ""
@@ -637,6 +647,10 @@ def chat(
     """
     task_norm = (task or os.getenv("LLM_TASK", "")).strip().lower()
 
+    # An upload session is built on local models whatever the call site asks for (WS8).
+    if in_local_only() and (use_external or (provider and provider not in ("local", "llama_cpp", "llama-cpp", "gguf", "medgemma"))):
+        use_external, provider, model = False, None, None
+
     if not provider:
         if USE_LOCAL_LLM_EVERYWHERE and not use_external:
             # Default everywhere to Local LLM
@@ -685,6 +699,13 @@ def chat(
 
     is_local = provider in ("local", "llama_cpp", "llama-cpp", "gguf", "medgemma")
 
+    # Deployed images never call paid APIs: only a build machine turns this on (WS8).
+    if not is_local and not external_apis_allowed():
+        raise RuntimeError(
+            f"External model call refused ({provider}): ALLOW_EXTERNAL_APIS is off. "
+            "Paid APIs are for building the persistent data on a dev machine, never at runtime."
+        )
+
     # API key only required for non-local providers
     if not is_local and not api_key:
         raise ValueError(
@@ -723,7 +744,8 @@ def chat(
             elif provider == "anthropic":
                 return _call_anthropic(api_key=api_key, model=model, messages=messages, system=system)
             elif provider in ("openai", "groq"):
-                return _call_openai(api_key=api_key, model=model, messages=messages, system=system)
+                return _call_openai(api_key=api_key, model=model, messages=messages, system=system,
+                                    json_schema=json_schema)
             else:
                 raise ValueError(
                     f"Unsupported LLM_PROVIDER '{provider}'. Supported providers: local, gemini, anthropic, openai."

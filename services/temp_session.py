@@ -36,6 +36,7 @@ from graph_backend.build import (
 )
 from pipeline.ingest import render_pdf_to_pages
 from pipeline.ocr import ocr_all_pages
+from core.external import local_only
 from pageindex_backend.build import build_pageindex_for_patient
 from core.patients import get_display_label, register_patient, unregister_patient
 from pipeline.split_reports import split_patient_reports
@@ -222,7 +223,15 @@ def purge_all_temporary_data() -> None:
 atexit.register(purge_all_temporary_data)
 
 
-def ingest_user_report(
+def ingest_user_report(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    """Builds an uploaded report's session on local models only (QUALITY_PLAN WS8): OCR,
+    evidence, graph and PageIndex tree never reach a paid API, even on a build machine
+    where ALLOW_EXTERNAL_APIS is on. See _ingest_user_report for the steps."""
+    with local_only():
+        return _ingest_user_report(*args, **kwargs)
+
+
+def _ingest_user_report(
     pdf_bytes: bytes,
     original_filename: str = "report.pdf",
     patient_id: Optional[str] = None,

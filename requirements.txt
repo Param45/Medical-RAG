@@ -17,3 +17,4 @@
 
 -r frontend/requirements.txt
 -r requirements-backend.txt
+-r requirements-build.txt
