@@ -140,3 +140,89 @@ class TestGroundingAndAnswerGeneration:
         system_arg = kwargs.get("system", "")
         assert "PER PATIENT" in system_arg
         assert cites == ["ev_a", "ev_b"]
+
+
+class TestAnswerChecks:
+    """QUALITY_PLAN 5.4: numbers are checked against the evidence each sentence cites."""
+    FACTS = [{"patient_id": "patient_a", "evidence_id": "patient_a__report_0001__page_21__chunk_0",
+              "text": "Sample date 03-Dec-16. HEMOGLOBIN 11.5 gm/dl 12.0-15.0"}]
+    EV = FACTS[0]["evidence_id"]
+
+    @patch("services.orchestrate.chat")
+    def test_wrong_number_is_retried_with_the_error_pointed_out(self, mock_chat):
+        mock_chat.side_effect = ["Hb was 12.5 on 2016-12-03 [E1].", "Hb was 11.5 on 2016-12-03 [E1]."]
+        ans, cites = generate_answer("What was my hemoglobin?", self.FACTS)
+        assert ans == f"Hb was 11.5 on 2016-12-03 [{self.EV}]." and cites == [self.EV]
+        feedback = mock_chat.call_args.kwargs["messages"][-1]["content"]
+        assert "12.5" in feedback and "[E1]" in feedback
+
+    @patch("services.orchestrate.chat")
+    def test_number_still_wrong_after_retry_is_dropped_or_quoted(self, mock_chat):
+        mock_chat.side_effect = ["Hb was 12.5 [E1]. It is below the normal range [E1].", "Hb was 12.5 [E1]. It is below the normal range [E1]."]
+        ans, _ = generate_answer("What was my hemoglobin?", self.FACTS)
+        assert "12.5" not in ans and "below the normal range" in ans
+
+        mock_chat.side_effect = ["Hb was 12.5 [E1].", "Hb was 13 [E1]."]
+        ans, cites = generate_answer("What was my hemoglobin?", self.FACTS)
+        assert ans.startswith("The records state:") and "11.5" in ans and cites == [self.EV]
+
+        # A page that does not mention what was asked is not quoted as an answer.
+        mock_chat.side_effect = ["BRCA was 12.5 [E1].", "BRCA was 13 [E1]."]
+        ans, cites = generate_answer("What is my BRCA status?", self.FACTS)
+        assert ans == "Not documented in the available records." and cites == []
+
+        # Dropping the cited sentence must not leave an uncited claim standing alone.
+        mock_chat.side_effect = ["Your hemoglobin is low. It was 12.5 [E1].", "Your hemoglobin is low. It was 13 [E1]."]
+        ans, cites = generate_answer("What was my hemoglobin?", self.FACTS)
+        assert ans.startswith("The records state:") and cites == [self.EV]
+
+    @patch("services.orchestrate.chat")
+    def test_long_citation_list_is_not_read_as_numbers(self, mock_chat):
+        # 15 full ids in one bracket run past 600 chars; their digits are not claims.
+        facts = [{"patient_id": "patient_b", "evidence_id": f"patient_b__report_00{i:02d}__page_{i}__chunk_0",
+                  "text": f"page {i} text"} for i in range(1, 16)]
+        labels = ", ".join(f"E{i}" for i in range(1, 16))
+        mock_chat.return_value = f"Not documented in the available records [{labels}]."
+        ans, cites = generate_answer("What is my BRCA status?", facts)
+        assert ans.startswith("Not documented in the available records") and len(cites) == 15
+        assert mock_chat.call_count == 1
+
+    @patch("services.orchestrate.chat")
+    def test_invented_ids_are_removed_and_advice_gets_the_disclaimer(self, mock_chat):
+        mock_chat.return_value = "Hb is 11.5 [E1] [patient_a__report_0009__page_9__chunk_0]."
+        ans, cites = generate_answer("Should I worry about my hemoglobin?", self.FACTS)
+        assert "report_0009" not in ans and cites == [self.EV]
+        assert ans.endswith(MEDICAL_DISCLAIMER) and mock_chat.call_count == 1
+
+
+class TestTemplateAnswers:
+    """QUALITY_PLAN 5.3: biomarker/staging/cycle facts are stated by code, not paraphrased."""
+    FACTS = [
+        {"patient_id": "patient_a", "evidence_id": "patient_a__report_0008__page_8__chunk_0",
+         "text": "HER2/neu: recorded as Negative (1+) (2017-01-12). Value(s) quoted exactly as documented.",
+         "template": True},
+        {"patient_id": "patient_a", "evidence_id": "patient_a__report_0003__page_3__chunk_0",
+         "text": "page text", "retrieval": "bm25"},
+    ]
+
+    @patch("services.orchestrate.chat")
+    def test_staff_view_is_code_only(self, mock_chat):
+        ans, cites = generate_answer("HER2 status?", self.FACTS, mode="group")
+        mock_chat.assert_not_called()
+        assert "Negative (1+) (2017-01-12)" in ans and "quoted exactly" not in ans
+        assert cites == ["patient_a__report_0008__page_8__chunk_0"]
+
+    @patch("services.orchestrate.chat")
+    def test_patient_explanation_is_kept_only_without_new_numbers(self, mock_chat):
+        mock_chat.return_value = "HER2 negative means a protein is not over-produced."
+        ans, _ = generate_answer("What is my HER2 status?", self.FACTS)
+        assert ans.endswith("not over-produced.")
+        mock_chat.return_value = "Your HER2 score is 3, which is high."
+        ans, _ = generate_answer("What is my HER2 status?", self.FACTS)
+        assert "score is 3" not in ans and "Negative (1+)" in ans
+
+    @patch("services.orchestrate.chat")
+    def test_a_non_template_fact_uses_the_normal_path(self, mock_chat):
+        mock_chat.return_value = "Not documented in the available records."
+        generate_answer("HER2 status?", self.FACTS + [{"patient_id": "patient_a", "evidence_id": "x", "text": "y"}])
+        assert "RETRIEVED EVIDENCE" in mock_chat.call_args.kwargs["messages"][0]["content"]

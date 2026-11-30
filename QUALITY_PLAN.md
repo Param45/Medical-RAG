@@ -179,7 +179,7 @@ Each stage depends on the ones before it. Within a stage, run the items in the o
 1. ~~Gold set v2, abnormal-flag fix, eval snapshot~~ (done, §2.1 D1–D2). The old MinerU chunks are saved in `data/eval_snapshot/` (gitignored), so the old-OCR results stay reproducible.
 2. ~~**0.0** Patient fact sheets for all 76 pages, from the images~~ (done: `eval/facts/patient_a.json`, `eval/facts/patient_b.json`).
 3. ~~**0.1** Answer eval, built on the fact sheets~~ (done: `eval/answer_questions.json`, 39 questions incl. 6 unanswerable; `eval/run_answer_eval.py`).
-4. Baseline: answer eval on PageIndex, and the extraction eval with Qwen on gold v2.
+4. ~~Baseline: answer eval on PageIndex, and the extraction eval with Qwen on gold v2~~ (done 2026-11-30; numbers in the Stage 2 table below). Extraction, Qwen2.5-7B on the old MinerU chunks vs gold v2: recall 0.38, precision 0.52, F1 0.44, valid JSON 75%, ~69 s per chunk.
 5. ~~**7.1** Privacy decision~~ (done: treat as de-identified; 7.2 and 7.3 run in stages 5 and 6).
 
 ### Stage 2: answer quick wins (free; measured one at a time against stage 1)
@@ -193,6 +193,30 @@ Each stage depends on the ones before it. Within a stage, run the items in the o
 13. **5.3, first part:** templates for biomarkers, staging and cycle counts. Lab templates need dated rows (stage 5).
 14. **4.4** Constrain routing replies to the valid IDs and intent names.
 15. **6.1** Thread count, so latency numbers mean something.
+
+**Stage 2 done (2026-11-30), items 6–15 together.** One item at a time would have taken 10+ hours of CPU eval, so all ten went in and were measured as one run, with the regressions traced and fixed. PageIndex, 39 questions, Qwen2.5-7B Q4 on CPU:
+
+| Metric | Baseline | Stage 2 |
+|---|---|---|
+| Fact recall | 0.57 | 0.565 |
+| Wrong facts asserted | 4 | 3 |
+| Correct "not documented" | 5/5 | 4/5 |
+| Wrong "not documented" | 7 | 6 |
+| Answers with a citation | 100% | 100% |
+| Citation on a page holding the answer | 76.5% | 79.4% |
+| Invented citation ids | 1 | 0 |
+| Numbers found in the cited evidence | 72.1% | 77.9% |
+| Seconds per answer, mean | 148 | 122 |
+
+Fixed during measurement: citation brackets with 14+ ids exceeded a 400-character pattern limit, so their digits were read as numbers and the checker deleted the cited sentences. Removing the limit fixed it, and the checker now falls back to quoting the records when no cited sentence is left. That fallback quotes only passages that share a word with the question.
+
+Still open:
+- **B13:** a PET-CT question is answered from the bone scan, whose page header names the "Nuclear Medicine and PET CT" department. A prompt rule did not stop it. It needs report types taken from the scan title (2.4).
+- **B07:** stress changes on the bone scan are read as metastasis.
+- **A04:** Herceptin is said to be given because the day-care protocol lists it; only Taxol is recorded as given.
+- **G01/G02:** the template answers carry the wrong 2004 biomarker dates (D3, fixed by 2.4). The scorer flags their numbers because it checks the page text, not the stored facts.
+
+Graph-engine changes (4.2 fallback, 4.3, 4.4) are covered by unit tests only, until stage 6.
 
 ### Stage 3: choose the local model (free)
 16. **6.3** Try the model candidates on the answer eval now: prompt tuning is model-specific, so a later switch would waste stages 2 and 5. Keep Qwen2.5-7B Q4 unless a candidate wins and fits in 8 GB.

@@ -147,7 +147,8 @@ class TestRetrieveOrchestration:
     """Tests for retrieve public entry point."""
 
     @patch("graph_backend.retrieve.get_diagnoses")
-    def test_retrieve_individual_patient(self, mock_get_diag):
+    @patch("graph_backend.retrieve.search_evidence", return_value=[])
+    def test_retrieve_individual_patient(self, _search, mock_get_diag):
         mock_get_diag.return_value = [{"text": "Diagnosis Breast Cancer", "patient_id": "patient_a", "evidence_id": "ev1", "confidence": 0.9}]
         mock_driver = MagicMock()
 
@@ -157,7 +158,8 @@ class TestRetrieveOrchestration:
         mock_get_diag.assert_called_once_with(patient_id="patient_a", driver=mock_driver)
 
     @patch("graph_backend.retrieve.get_staging_and_biomarkers")
-    def test_retrieve_multiple_patients(self, mock_get_st_bm):
+    @patch("graph_backend.retrieve.search_evidence", return_value=[])
+    def test_retrieve_multiple_patients(self, _search, mock_get_st_bm):
         mock_get_st_bm.side_effect = [
             [{"text": "Patient A HER2 3+", "patient_id": "patient_a", "evidence_id": "ev_a", "confidence": 0.9}],
             [{"text": "Patient B HER2 1+", "patient_id": "patient_b", "evidence_id": "ev_b", "confidence": 0.9}],
@@ -169,3 +171,22 @@ class TestRetrieveOrchestration:
         assert facts[0]["patient_id"] == "patient_a"
         assert facts[1]["patient_id"] == "patient_b"
         assert mock_get_st_bm.call_count == 2
+
+
+@patch("graph_backend.retrieve.open_ended_query")
+@patch("graph_backend.retrieve.classify_intents", return_value=["open_ended"])
+def test_uncovered_question_is_answered_from_text_not_llm_cypher(_intents, mock_cypher, monkeypatch):
+    monkeypatch.delenv("GRAPH_LLM_CYPHER", raising=False)
+    passage = {"text": "Echo: EF 60%", "patient_id": "patient_b", "evidence_id": "ev_echo", "confidence": 1.0}
+    with patch("graph_backend.retrieve.search_evidence", return_value=[passage]) as search:
+        facts = retrieve("Is my heart OK?", ["patient_b"], driver=MagicMock())
+    assert facts == [passage]
+    mock_cypher.assert_not_called()
+    assert search.call_args.kwargs["k"] == 5
+
+
+@patch("graph_backend.retrieve.chat", return_value='{"intent": "lab_trend"}')
+def test_llm_intent_fallback_is_held_to_valid_names(mock_chat):
+    from graph_backend.retrieve import classify_intents
+    assert classify_intents("Anything unusual lately?") == ["lab_trend"]
+    assert "lab_trend" in mock_chat.call_args.kwargs["json_schema"]["properties"]["intent"]["enum"]

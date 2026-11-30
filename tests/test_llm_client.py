@@ -32,6 +32,7 @@ class TestLLMClientLocal:
             messages=messages,
             system="You are a medical assistant.",
             json_schema=None,
+            repeat_penalty=1.1,
         )
 
     def test_local_call_sdk_mock(self):
@@ -348,6 +349,7 @@ class TestTaskRouting:
             messages=messages,
             system=None,
             json_schema=None,
+            repeat_penalty=1.1,
         )
         mock_gemini.assert_not_called()
 
@@ -368,6 +370,7 @@ class TestTaskRouting:
             messages=messages,
             system=None,
             json_schema=None,
+            repeat_penalty=1.0,
         )
         mock_gemini.assert_not_called()
 
@@ -540,3 +543,21 @@ class TestCloudRateLimiting:
     def test_token_estimate_counts_system_and_messages(self):
         n = llm_client._estimate_tokens([{"role": "user", "content": "a" * 400}], "b" * 400)
         assert 150 <= n <= 250  # ~800 chars / 4
+
+
+def test_repeat_penalty_is_off_for_answers_and_on_for_extraction(monkeypatch):
+    monkeypatch.delenv("LOCAL_LLM_REPEAT_PENALTY", raising=False)
+    seen = []
+    monkeypatch.setattr(llm_client, "_call_local", lambda **kw: seen.append(kw["repeat_penalty"]) or "ok")
+    msg = [{"role": "user", "content": "x"}]
+    llm_client.chat(msg, provider="local", task="inference")
+    llm_client.chat(msg, provider="local", task="build")
+    assert seen == [1.0, 1.1]
+
+
+def test_thread_count_follows_the_container_cpu_limit(monkeypatch):
+    monkeypatch.setattr(llm_client, "_cgroup_cpu_limit", lambda: 2.0)
+    assert llm_client.default_thread_count() == 2
+    monkeypatch.setattr(llm_client, "_cgroup_cpu_limit", lambda: None)
+    monkeypatch.setattr(llm_client.os, "cpu_count", lambda: 16)
+    assert llm_client.default_thread_count() == 7

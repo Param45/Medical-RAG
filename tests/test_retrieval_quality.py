@@ -14,7 +14,7 @@ from graph_backend.retrieve import (
     classify_intents,
     get_improvement_trend,
 )
-from services.orchestrate import build_facts_block, extract_and_filter_citations
+from services.orchestrate import build_facts_block, extract_and_filter_citations, render_facts, resolve_labels
 from pageindex_backend.retrieve import resolve_structured_query
 
 
@@ -392,3 +392,25 @@ class TestStructuredBranchesUnion:
         text = " ".join(f["text"] for f in facts)
         assert "Paclitaxel" in text
         assert "mg" not in text
+
+
+class TestShortCitationLabels:
+    FACTS = [
+        {"patient_id": "patient_a", "evidence_id": "patient_a__report_0001__page_1__chunk_0", "text": "x"},
+        {"patient_id": "patient_a", "evidence_id": "patient_a__report_0002__page_3__chunk_0", "text": "y"},
+        {"patient_id": "patient_a", "evidence_id": "patient_a__report_0001__page_1__chunk_0", "text": "x again"},
+    ]
+
+    def test_block_labels_each_evidence_once(self):
+        block, labels = render_facts(self.FACTS)
+        assert "[E1]" in block and "[E2]" in block and "[E3]" not in block
+        assert labels == {"E1": self.FACTS[0]["evidence_id"], "E2": self.FACTS[1]["evidence_id"]}
+        assert "patient_a__report" not in block  # the model never has to copy long ids
+
+    def test_labels_resolve_to_ids_and_unknown_labels_are_dropped(self):
+        _, labels = render_facts(self.FACTS)
+        text = resolve_labels("Hb 11.5 [E1]. Seen [E1, E2]. Made up [E9]. Kept [Citation ID: abc].", labels)
+        a, b = self.FACTS[0]["evidence_id"], self.FACTS[1]["evidence_id"]
+        assert text == f"Hb 11.5 [{a}]. Seen [{a}, {b}]. Made up. Kept [Citation ID: abc]."
+        _, cites = extract_and_filter_citations(text, set(labels.values()))
+        assert cites == [a, b]

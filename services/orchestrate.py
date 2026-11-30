@@ -29,6 +29,8 @@ load_dotenv()
 
 from core.llm_client import chat
 from core.patients import get_display_label
+from core.answer_check import strip_citations, unsupported_numbers
+from core.search import BM25, question_tokens, select_passage, tokenize
 import graph_backend.retrieve as graph_retriever
 import pageindex_backend.retrieve as pageindex_retriever
 
@@ -58,7 +60,7 @@ def extract_and_filter_citations(
     # label and multiple ids per bracket are both accepted.
     # Scan each bracketed span and keep every token that is a known evidence id.
     # This accepts a bare id, a labelled one, and several ids listed in one bracket.
-    bracket_pattern = re.compile(r"\[([^\[\]]{0,400})\]")
+    bracket_pattern = re.compile(r"\[([^\[\]]*)\]")
 
     found_citations: List[str] = []
     seen_valid: Set[str] = set()
@@ -66,48 +68,79 @@ def extract_and_filter_citations(
     # No length rule: membership in valid_evidence_ids is the filter, so label words
     # like "Citation" fall out on their own and short ids still match.
     id_token = re.compile(r"[a-zA-Z0-9_\-]+")
-    for bracket in bracket_pattern.finditer(answer_text):
-        for cid in id_token.findall(bracket.group(1)):
-            if cid in valid_evidence_ids and cid not in seen_valid:
+
+    def keep_valid(bracket: "re.Match[str]") -> str:
+        tokens = id_token.findall(bracket.group(1))
+        valid = [c for c in tokens if c in valid_evidence_ids]
+        for cid in valid:
+            if cid not in seen_valid:
                 seen_valid.add(cid)
                 found_citations.append(cid)
+        if not any("__" in c for c in tokens):
+            return bracket.group(0)  # not a citation, e.g. "[sic]"
+        # An invented id is removed rather than shown as a source (QUALITY_PLAN 5.4a).
+        return f"[{', '.join(dict.fromkeys(valid))}]" if valid else ""
 
-    return answer_text, found_citations
-
-
-def is_numeric_or_count_query(question: str) -> bool:
-    """
-    Checks if the question targets numerical quantities, counts, cycles, lab values, or specific measurements.
-    """
-    q_lower = question.lower()
-    numeric_patterns = [
-        r"(?:how many|count|number of|remaining|cycle|round)",
-        r"(?:sugar|glucose|creatinine|hemoglobin|hb|platelet|wbc|bilirubin).*?(?:level|value|reading)",
-        r"(?:what was|what were).*?(?:level|value|reading|score)",
-        r"(?:trend|improvement|improving|better|worse)",
-        r"(?:suggested|performed|done|pending).*?(?:test)",
-    ]
-    for pat in numeric_patterns:
-        if re.search(pat, q_lower):
-            return True
-    return False
+    cleaned = bracket_pattern.sub(keep_valid, answer_text)
+    return re.sub(r"[ \t]+([.,;:])", r"\1", cleaned), found_citations
 
 
-# Character budget for the evidence block in the answer prompt. Sized to leave room
-# for the system prompt and the model's reply inside an 8K-token local context.
-FACTS_BLOCK_BUDGET = 15000
+# Character budget for the evidence block (~1.6k tokens). On CPU, reading the prompt
+# is most of an answer's time, and a 7B misses facts in the middle of a long one;
+# ranking (below) puts the best evidence inside this budget instead.
+FACTS_BLOCK_BUDGET = 6000
+# Per-fact cap; long pages are cut to the lines that match the question.
+FACT_CHARS = 1000
+
+# Questions about change over time read evidence in date order, not by relevance.
+_CHRONOLOGICAL = re.compile(
+    r"trend|over time|improv|progress|timeline|history|chang|sequence|so far|when", re.IGNORECASE)
 
 
 def build_facts_block(
     facts: List[Dict[str, Any]],
     budget: int = FACTS_BLOCK_BUDGET,
+    question: str = "",
 ) -> str:
+    return render_facts(facts, budget, question)[0]
+
+
+_LABEL = re.compile(r"\bE(\d+)\b")
+
+
+def resolve_labels(answer_text: str, label_to_id: Dict[str, str]) -> str:
+    """Rewrite the model's [E1] / [E1, E3] citations to real evidence ids.
+
+    A 7B copies "E3" reliably and a 40-character id often not. Unknown labels are
+    dropped, and a bracket left with no valid label is removed. Brackets with no
+    E-label (a full id the model copied anyway) are left for the id filter.
     """
-    Render retrieved facts for the answer prompt within a character budget.
+    def sub(m: "re.Match[str]") -> str:
+        labels = _LABEL.findall(m.group(1))
+        if not labels:
+            return m.group(0)
+        ids = list(dict.fromkeys(label_to_id[f"E{n}"] for n in labels if f"E{n}" in label_to_id))
+        return f"[{', '.join(ids)}]" if ids else ""
+
+    text = re.sub(r"\[([^\[\]]*)\]", sub, answer_text or "")
+    return re.sub(r"[ \t]+([.,;:])", r"\1", text)  # tidy "claim ." left by a dropped label
+
+
+def render_facts(
+    facts: List[Dict[str, Any]],
+    budget: int = FACTS_BLOCK_BUDGET,
+    question: str = "",
+) -> Tuple[str, Dict[str, str]]:
+    """
+    Render retrieved facts for the answer prompt within a character budget, labelled
+    [E1]..[En]. Returns the block and the label -> evidence id map.
 
     The budget is shared equally between the patients present, because truncating
     the joined block from the tail used to drop the last patient's evidence almost
     entirely in cohort mode — a two-patient comparison answered from one patient.
+    With a question, each patient's facts are ranked by BM25 (date order is kept
+    for questions about change over time) and long pages are cut to the matching
+    lines; a fact that does not fit is skipped so a shorter one can still go in.
     """
     order: List[str] = []
     by_patient: Dict[str, List[Dict[str, Any]]] = {}
@@ -119,27 +152,33 @@ def build_facts_block(
         by_patient[p_id].append(f)
 
     if not order:
-        return ""
+        return "", {}
 
     per_patient = max(1, budget // len(order))
     blocks: List[str] = []
-    idx = 0
+    labels: Dict[str, str] = {}  # evidence id -> label; a repeated id keeps its label
+
+    rank = bool(question) and not _CHRONOLOGICAL.search(question)
 
     for p_id in order:
         used = 0
         p_label = get_display_label(p_id)
-        for f in by_patient[p_id]:
-            idx += 1
+        p_facts = by_patient[p_id]
+        if rank:
+            scores = BM25(f.get("text") or "" for f in p_facts).scores(question_tokens(question))
+            p_facts = [f for _, f in sorted(zip(scores, p_facts), key=lambda pair: -pair[0])]
+        for f in p_facts:
             ev_id = f.get("evidence_id") or "N/A"
-            # Collapse inner whitespace for prompt readability.
-            snippet = " ".join((f.get("text") or "").split())[:1000]
-            line = f"Fact {idx} [Patient: {p_label} ({p_id})] [Citation ID: {ev_id}]:\n\"{snippet}\"\n"
+            label = labels.get(ev_id) or f"E{len(labels) + 1}"
+            snippet = select_passage(f.get("text") or "", question, FACT_CHARS)
+            line = f"[{label}] Patient: {p_label} ({p_id})\n\"{snippet}\"\n"
             if used + len(line) > per_patient and used > 0:
-                break
+                continue
+            labels[ev_id] = label
             blocks.append(line)
             used += len(line)
 
-    return "\n".join(blocks)
+    return "\n".join(blocks), {lab: ev for ev, lab in labels.items() if ev != "N/A"}
 
 
 def generate_answer(
@@ -168,7 +207,11 @@ def generate_answer(
         f.get("evidence_id") for f in facts if f.get("evidence_id")
     }
 
-    facts_block = build_facts_block(facts)
+    core_facts = [f for f in facts if f.get("retrieval") != "bm25"]
+    if core_facts and all(f.get("template") for f in core_facts):
+        return _template_answer(question, core_facts, mode, valid_evidence_ids)
+
+    facts_block, label_to_id = render_facts(facts, question=question)
 
     # Distinct patient IDs in retrieved facts
     patient_ids_in_facts = list({f.get("patient_id") for f in facts if f.get("patient_id")})
@@ -182,8 +225,6 @@ def generate_answer(
             "Never blend statements from different patients into one uncited sentence (SRS FR-8.2.3).\n"
         )
 
-    is_numeric = is_numeric_or_count_query(question)
-
     precomputed_instruction = (
         "5. PRE-COMPUTED DETERMINISTIC FACTS: When a retrieved fact contains a pre-computed numerical result, "
         "cycle count, trend direction, or suggested/performed test list (e.g., 'Completed 4 of 8 cycles, 4 remaining' "
@@ -191,16 +232,20 @@ def generate_answer(
         "Do NOT recount, recompute, or verify the arithmetic — the computation has already been done deterministically.\n"
     )
 
-    if is_numeric:
-        style_instruction = (
-            "6. NUMERIC/COUNT ACCURACY: This question seeks specific numbers, dates, or counts. "
-            "State the exact numbers and dates directly from the facts. Do not hedge, round, or paraphrase specific numbers into vague terms.\n"
+    # Style by view (QUALITY_PLAN 5.5): individual mode is the patient reading their
+    # own records, group mode is hospital staff. Numbers are exact in both.
+    numbers_instruction = (
+        "6. NUMBERS: Copy every number, unit and date exactly as written in the evidence. "
+        "Do not round, convert or recompute them.\n"
+    )
+    if mode.lower() == "group":
+        style_instruction = numbers_instruction + (
+            "7. STYLE: The reader is clinical staff. Be concise and clinical; do not explain terms.\n"
         )
     else:
-        style_instruction = (
-            "6. PATIENT-FRIENDLY EXPLANATIONS: This tool helps patients understand their medical reports. "
-            "Whenever advanced medical jargon, staging codes, or clinical acronyms appear, explain them in simple, reassuring, "
-            "and easy-to-understand terms for non-experts, while preserving all factual information.\n"
+        style_instruction = numbers_instruction + (
+            "7. STYLE: The reader is the patient. Use plain language and explain each medical term, "
+            "staging code or abbreviation in a few simple words, without changing any fact.\n"
         )
 
     system_prompt = (
@@ -208,12 +253,15 @@ def generate_answer(
         "Your task is to answer the user's clinical question using ONLY the provided facts.\n\n"
         "STRICT REQUIREMENTS:\n"
         "1. Answer ONLY based on the facts provided below. Do not invent, extrapolate, or assume facts not explicitly stated.\n"
-        "2. If the facts are insufficient to fully answer the question, state clearly: 'Not documented in the available records.'\n"
-        "3. Ground every factual claim with an inline citation using the exact Citation ID in square brackets, e.g., "
-        "[patient_a__report_0001__page_1__chunk_0]. Place citation markers directly after the claim.\n"
+        "2. Answer every part of the question the evidence covers. For a part it does not cover, say "
+        "'Not documented in the available records' for that part. Only if nothing in the evidence answers "
+        "the question, reply just 'Not documented in the available records.' If the question names a "
+        "test, scan, drug or procedure, answer only from evidence that names that same one; never give "
+        "the result of a different test in its place.\n"
+        "3. Ground every factual claim with an inline citation: the label of the evidence it comes from, "
+        "in square brackets, e.g. [E2] or [E1, E4]. Place it directly after the claim.\n"
         "4. If the question appears to ask for clinical advice, disease prognosis, or treatment recommendations, "
-        "answer strictly with what is documented in the records and append this standard disclaimer sentence: "
-        f"'{MEDICAL_DISCLAIMER}'.\n"
+        "answer strictly with what is documented in the records; do not give advice.\n"
         f"{precomputed_instruction}"
         f"{style_instruction}"
         f"{group_structure_instruction}"
@@ -227,14 +275,9 @@ def generate_answer(
         "Provide a concise, cited clinical answer:"
     )
 
+    messages = [{"role": "user", "content": user_prompt}]
     try:
-        raw_answer = chat(
-            messages=[{"role": "user", "content": user_prompt}],
-            system=system_prompt,
-            task="inference",
-            max_retries=2,
-            retry_delay_seconds=4.0,
-        ).strip()
+        raw_answer = _ask(messages, system_prompt)
     except Exception as exc:
         print(f"Warning: generate_answer LLM call failed: {exc}")
         return (
@@ -242,10 +285,129 @@ def generate_answer(
             list(valid_evidence_ids),
         )
 
+    # Check every number against the evidence its sentence cites (QUALITY_PLAN 5.4);
+    # one retry with the errors pointed out, then drop what still fails.
+    evidence_text: Dict[str, str] = {}
+    for f in facts:
+        if f.get("evidence_id"):
+            evidence_text[f["evidence_id"]] = evidence_text.get(f["evidence_id"], "") + "\n" + (f.get("text") or "")
+    answer = resolve_labels(raw_answer, label_to_id)
+    problems = unsupported_numbers(answer, evidence_text, question)
+    if problems:
+        id_to_label = {v: k for k, v in label_to_id.items()}
+        listed = "\n".join(
+            f"- \"{_relabel(' '.join(p['sentence'].split()), id_to_label)}\" (not in its evidence: {', '.join(p['numbers'])})"
+            for p in problems)
+        retry = messages + [
+            {"role": "assistant", "content": raw_answer},
+            {"role": "user", "content": (
+                "These sentences state numbers or dates that do not appear in the evidence they cite:\n"
+                f"{listed}\n\nRewrite the whole answer. Copy every number and date exactly from the evidence, "
+                "and cite each claim with its [E] label.")},
+        ]
+        try:
+            answer = resolve_labels(_ask(retry, system_prompt), label_to_id)
+            problems = unsupported_numbers(answer, evidence_text, question)
+        except Exception as exc:
+            print(f"Warning: answer retry failed: {exc}")
+        for p in problems:
+            answer = answer.replace(p["sentence"], "")
+        # Dropping the sentences that held the evidence can leave a bare, uncited claim.
+        if problems and (len(strip_citations(answer).strip()) < 20 or not _cites_any(answer, valid_evidence_ids)):
+            answer = _quoted_evidence(facts, label_to_id, question)
+
+    if _ADVICE.search(question) and MEDICAL_DISCLAIMER not in answer:
+        answer = f"{answer.rstrip()}\n\n{MEDICAL_DISCLAIMER}"
+
     # Perform grounding check on citations (SRS FR-8.2.2)
-    cleaned_answer, valid_citations = extract_and_filter_citations(raw_answer, valid_evidence_ids)
+    cleaned_answer, valid_citations = extract_and_filter_citations(answer.strip(), valid_evidence_ids)
 
     return cleaned_answer, valid_citations
+
+
+# Questions asking for advice or prognosis get the disclaimer, added in code so it
+# never depends on the model remembering it.
+_ADVICE = re.compile(
+    r"\bshould i\b|prognos|recommend|what (treatment|should)|\bwill i\b|surviv|\bcure|chances?\b|"
+    r"safe to|serious|dangerous|life expectancy|outlook|what can i do", re.IGNORECASE)
+
+
+_PROMPT_WORDING = re.compile(r"\[PRE-COMPUTED\]\s*|\s*Value\(s\) quoted exactly as documented\.")
+
+
+def _template_answer(
+    question: str,
+    facts: List[Dict[str, Any]],
+    mode: str,
+    valid_evidence_ids: Set[str],
+) -> Tuple[str, List[str]]:
+    """Biomarkers, staging and cycle counts (QUALITY_PLAN 5.3): the facts are stated
+    by code, exactly as stored, with citations attached by code. The model only adds
+    a short plain-language explanation for the patient view, and that explanation
+    may not state a number the facts do not hold."""
+    group = mode.lower() == "group"
+    lines: List[str] = []
+    last_patient = None
+    for f in facts:
+        pid = f.get("patient_id") or ""
+        if group and pid != last_patient:
+            lines.append(f"{get_display_label(pid)}:")
+            last_patient = pid
+        text = _PROMPT_WORDING.sub("", f.get("fact_text") or f.get("text") or "").strip()
+        lines.append(f"- {text}" + (f" [{f['evidence_id']}]" if f.get("evidence_id") else ""))
+    answer = "\n".join(dict.fromkeys(lines))
+
+    if not group:
+        listed = strip_citations(answer)
+        try:
+            note = _ask([{"role": "user", "content": (
+                f"Question: \"{question}\"\nRecorded facts:\n{listed}\n\n"
+                "In one or two short sentences of plain language, explain what these recorded facts mean. "
+                "Do not repeat or add any number or date, and give no advice.")}],
+                "You explain medical records to patients in simple words.")
+            ev = {"facts": listed}
+            if note and not unsupported_numbers(note, ev, question):
+                answer = f"{answer}\n\n{' '.join(note.split())}"
+        except Exception as exc:
+            print(f"Warning: template explanation failed: {exc}")
+
+    if _ADVICE.search(question):
+        answer = f"{answer}\n\n{MEDICAL_DISCLAIMER}"
+    return extract_and_filter_citations(answer, valid_evidence_ids)
+
+
+def _ask(messages: List[Dict[str, str]], system_prompt: str) -> str:
+    return chat(messages=messages, system=system_prompt, task="inference",
+                max_retries=2, retry_delay_seconds=4.0).strip()
+
+
+def _cites_any(answer: str, valid_evidence_ids: Set[str]) -> bool:
+    return bool(extract_and_filter_citations(answer, valid_evidence_ids)[1])
+
+
+def _relabel(text: str, id_to_label: Dict[str, str]) -> str:
+    for ev_id, label in id_to_label.items():
+        text = text.replace(ev_id, label)
+    return text
+
+
+def _quoted_evidence(facts: List[Dict[str, Any]], label_to_id: Dict[str, str], question: str) -> str:
+    """Last resort when the model cannot state the numbers faithfully: quote the
+    top-ranked evidence instead of paraphrasing it. Only passages that share a word
+    with the question are quoted; a page header is no answer."""
+    by_id = {f.get("evidence_id"): f for f in facts}
+    asked = set(question_tokens(question))
+    quotes = []
+    for label in sorted(label_to_id, key=lambda lab: int(lab[1:])):
+        f = by_id.get(label_to_id[label]) or {}
+        passage = select_passage(f.get("text") or "", question, 300)
+        if asked & set(tokenize(passage)):
+            quotes.append(f"- \"{passage}\" [{label_to_id[label]}]")
+        if len(quotes) == 2:
+            break
+    if not quotes:
+        return "Not documented in the available records."
+    return "The records state:\n" + "\n".join(quotes)
 
 
 def answer_question(

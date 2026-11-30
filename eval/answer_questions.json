@@ -132,7 +132,7 @@
   {"id": "B07", "uc": "UC-2", "mode": "individual", "patients": ["patient_b"],
    "question": "Has my cancer spread to my bones or other organs?",
    "expect": ["\\bno\\b[^.\\n]{0,40}(metasta|spread)|not spread|without metasta|no (definite )?(scan )?evidence"],
-   "forbid": ["(bone|skeletal) metasta[^.\\n]{0,20}(were|was|is|are) (found|seen|present)", "has spread to (the |your )?(bone|liver|lung|brain)"],
+   "forbid": ["(bone|skeletal) metasta[^.\\n]{0,20}(were|was|is|are) (found|seen|present)", "has spread to (the |your )?(bone|liver|lung|brain)", "(?<!no )(?<!any )evidence of (bone|skeletal|osseous) metasta"],
    "source_pages": {"patient_b": [6, 7, 29, 31, 36]}},
   {"id": "B08", "uc": "UC-2", "mode": "individual", "patients": ["patient_b"],
    "question": "What did my echocardiogram show?",

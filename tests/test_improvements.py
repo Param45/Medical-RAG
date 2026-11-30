@@ -24,7 +24,6 @@ from pageindex_backend.retrieve import (
     is_structured_query,
     resolve_structured_query,
 )
-from services.orchestrate import is_numeric_or_count_query
 
 
 class TestNormalizationImprovements:
@@ -208,13 +207,3 @@ class TestPageIndexEnhancements:
         assert len(facts) == 1
         assert "completed 4 of 8 planned cycles" in facts[0]["text"]
         assert "4 cycles are remaining" in facts[0]["text"]
-
-
-class TestOrchestrationEnhancements:
-    """Phase 4 orchestration numeric detection tests."""
-
-    def test_is_numeric_or_count_query(self):
-        assert is_numeric_or_count_query("How many cycles of chemotherapy are remaining?") is True
-        assert is_numeric_or_count_query("What were my blood sugar levels?") is True
-        assert is_numeric_or_count_query("Are there any improvements in my health?") is True
-        assert is_numeric_or_count_query("Explain what my pathology report means.") is False

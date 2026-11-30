@@ -5,9 +5,9 @@ score the answers against facts transcribed from the page images (eval/facts/).
     python eval/run_answer_eval.py --label baseline --backend pageindex
     python eval/run_answer_eval.py --label quick --backend pageindex --ids A02,B02,G02
 
-Writes the metrics to eval/results/answers_<label>.json (tracked) and the full answers to
-data/eval_runs/answers_<label>.json (gitignored: answers quote record text, which may hold
-identifiers until the text scrub lands).
+Writes the metrics to eval/results/answers_<label>.json and the full answers to
+data/eval_runs/answers_<label>.json. Both are gitignored (answers quote record text, which
+may hold identifiers until the text scrub lands); headline numbers go in QUALITY_PLAN.md.
 
 Metrics, and why each one is here:
 
@@ -42,44 +42,14 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from core.answer_check import (  # noqa: E402  (shared with the answer path)
+    evidence_number_tokens, number_tokens, strip_citations)
+
 EVIDENCE_ID = re.compile(r"(patient_\w+?)__report_\d+__page_(\d+)__chunk_\d+")
 NOT_DOCUMENTED = re.compile(
     r"not documented|no (record|information|mention|documentation)|not (found|available|mentioned|recorded)",
     re.IGNORECASE,
 )
-_MONTHS = {m: i for i, m in enumerate(
-    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
-
-
-def _norm_number(tok: str) -> str:
-    """'1.10' -> '1.1', '06' -> '6', so equal values compare equal."""
-    if "." in tok:
-        tok = tok.rstrip("0").rstrip(".")
-    return tok.lstrip("0") or "0"
-
-
-def number_tokens(text: str) -> Set[str]:
-    # Digits glued to a preceding letter are names, not values: HER2, T3N0M0, pT1c, C3.
-    return {_norm_number(t) for t in re.findall(r"(?<![A-Za-z\d.])\d+(?:\.\d+)?", text or "")}
-
-
-def evidence_number_tokens(text: str) -> Set[str]:
-    """Numbers in the evidence, plus day/month/4-digit year of every date it contains,
-    so an answer writing 2016-12-03 matches evidence that wrote 03-Dec-16."""
-    toks = number_tokens(text)
-    for d, m, y in re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)?[-/. ]+(\d{1,2}|[A-Za-z]{3,9})[-/., ]+(\d{2,4})\b", text or ""):
-        month = _MONTHS.get(m[:3].lower()) if m.isalpha() else int(m)
-        year = y if len(y) == 4 else "20" + y
-        if month:
-            toks |= {_norm_number(d), str(month), year}
-    for m, y in re.findall(r"\b([A-Za-z]{3,9})[a-z]*,?\s+(\d{4})\b", text or ""):
-        if m[:3].lower() in _MONTHS:
-            toks |= {str(_MONTHS[m[:3].lower()]), y}
-    return toks
-
-
-def strip_citations(answer: str) -> str:
-    return re.sub(r"\[[^\[\]]*\]", " ", answer or "")
 
 
 def score_question(q: Dict[str, Any], answer: str, citations: List[str],
@@ -169,9 +139,8 @@ def main() -> None:
     ap.add_argument("--backend", default="pageindex", choices=["pageindex", "graph"])
     ap.add_argument("--questions", default="eval/answer_questions.json")
     ap.add_argument("--ids", default="", help="comma-separated question ids to run (default: all)")
+    ap.add_argument("--rescore", default="", help="re-score the saved answers of this label instead of asking")
     args = ap.parse_args()
-
-    from services.orchestrate import answer_question
 
     spec = json.loads(Path(args.questions).read_text(encoding="utf-8"))
     questions = spec["questions"]
@@ -181,6 +150,18 @@ def main() -> None:
 
     evidence_text = load_evidence_text(sorted({p for q in questions for p in q["patients"]}))
     rows: List[Dict[str, Any]] = []
+    if args.rescore:
+        saved = json.loads((ROOT / "data" / "eval_runs" / f"answers_{args.rescore}.json").read_text(encoding="utf-8"))
+        by_id = {q["id"]: q for q in questions}
+        for row in saved["rows"]:
+            if row["id"] in by_id and not row.get("error"):
+                row["score"] = score_question(by_id[row["id"]], row["answer"], row["citations"], evidence_text)
+            if row["id"] in by_id:
+                rows.append(row)
+        questions = []
+
+    from services.orchestrate import answer_question
+
     for q in questions:
         t0 = time.time()
         row: Dict[str, Any] = {"id": q["id"], "uc": q["uc"], "mode": q["mode"], "patients": q["patients"],
@@ -203,6 +184,8 @@ def main() -> None:
     summary = summarize(rows)
     meta = {"label": args.label, "backend": args.backend, "questions_file": args.questions,
             "model": os.getenv("LLM_MODEL"), "ran": time.strftime("%Y-%m-%d %H:%M")}
+    if args.rescore:
+        meta["rescored_from"] = args.rescore
 
     results_dir = ROOT / "eval" / "results"
     results_dir.mkdir(parents=True, exist_ok=True)

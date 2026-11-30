@@ -62,6 +62,33 @@ def _resolve_local_model_path(model_path_or_name: Optional[str] = None) -> str:
         ) from exc
 
 
+def _cgroup_cpu_limit() -> Optional[float]:
+    """The container's CPU limit (cgroup v2, then v1), or None outside a limit.
+    os.cpu_count() reports the host's CPUs inside a container: on a 2-vCPU Azure
+    Container App on a 64-core host it would start 31 threads for 2 CPUs."""
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        return None if quota == "max" else int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    try:
+        quota = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text())
+        period = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text())
+        return quota / period if quota > 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def default_thread_count() -> int:
+    """Threads for llama.cpp when LOCAL_LLM_N_THREADS is unset (QUALITY_PLAN 6.1)."""
+    limit = _cgroup_cpu_limit()
+    if limit:
+        # A container limit is in vCPUs; use all of them, the model is the workload.
+        return max(1, int(limit))
+    # Bare host: physical cores (llama.cpp gains nothing from hyperthreads), one spare.
+    return max(1, (os.cpu_count() or 4) // 2 - 1)
+
+
 def _get_local_llama_client(model_path: Optional[str] = None) -> Any:
     """Load or return cached llama_cpp.Llama instance."""
     global _LOCAL_LLAMA_MODEL, _LOCAL_LLAMA_MODEL_PATH
@@ -87,9 +114,7 @@ def _get_local_llama_client(model_path: Optional[str] = None) -> Any:
     if n_threads_env and n_threads_env.isdigit():
         n_threads = int(n_threads_env)
     else:
-        # Default to the physical core count. llama.cpp gains nothing from
-        # hyperthreads on this workload, and leaves one core for everything else.
-        n_threads = max(1, (os.cpu_count() or 4) // 2 - 1)
+        n_threads = default_thread_count()
     n_gpu_layers = get_llama_gpu_layers()
 
     model_kwargs: Dict[str, Any] = {
@@ -167,10 +192,12 @@ def _call_local(
     messages: List[Dict[str, str]],
     system: Optional[str] = None,
     json_schema: Optional[Dict[str, Any]] = None,
+    repeat_penalty: float = 1.1,
 ) -> str:
     """Run local inference, one call at a time (see _LOCAL_LLAMA_LOCK)."""
     with _LOCAL_LLAMA_LOCK:
-        return _call_local_unlocked(model, messages, system=system, json_schema=json_schema)
+        return _call_local_unlocked(model, messages, system=system, json_schema=json_schema,
+                                    repeat_penalty=repeat_penalty)
 
 
 def _call_local_unlocked(
@@ -178,6 +205,7 @@ def _call_local_unlocked(
     messages: List[Dict[str, str]],
     system: Optional[str] = None,
     json_schema: Optional[Dict[str, Any]] = None,
+    repeat_penalty: float = 1.1,
 ) -> str:
     """
     Run local inference using llama-cpp-python with chat format.
@@ -217,9 +245,7 @@ def _call_local_unlocked(
         # Extraction is transcription, not composition: sample greedily by default
         # so the same chunk yields the same facts on every build.
         "temperature": float(os.getenv("LOCAL_LLM_TEMPERATURE") or 0.0),
-        # Greedy sampling inside a repetitive structure loops; this discourages
-        # re-emitting the same field values over and over.
-        "repeat_penalty": float(os.getenv("LOCAL_LLM_REPEAT_PENALTY") or 1.1),
+        "repeat_penalty": repeat_penalty,
     }
 
     if json_schema and (os.getenv("LOCAL_LLM_JSON_GRAMMAR", "true").strip().lower()
@@ -558,6 +584,15 @@ def throttle_cloud_call(est_tokens: int) -> None:
 USE_LOCAL_LLM_EVERYWHERE: bool = True
 
 
+def _repeat_penalty_for(task_norm: str) -> float:
+    """1.1 for extraction, where greedy decoding of repetitive JSON loops without it;
+    1.0 for answers and routing, which must copy citation ids and repeated numbers."""
+    env = os.getenv("LOCAL_LLM_REPEAT_PENALTY")
+    if env:
+        return float(env)
+    return 1.0 if task_norm in ("inference", "query", "retrieve") else 1.1
+
+
 def chat(
     messages: List[Dict[str, str]],
     system: Optional[str] = None,
@@ -675,7 +710,8 @@ def chat(
 
             if is_local:
                 return _call_local(
-                    model=model, messages=messages, system=system, json_schema=json_schema
+                    model=model, messages=messages, system=system, json_schema=json_schema,
+                    repeat_penalty=_repeat_penalty_for(task_norm),
                 )
             elif provider in ("gemini", "google"):
                 return _call_gemini(api_key=api_key, model=model, messages=messages, system=system)

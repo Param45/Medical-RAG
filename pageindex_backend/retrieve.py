@@ -229,6 +229,7 @@ def resolve_structured_query(
                 "evidence_id": ev_id,
                 "confidence": 1.0,
                 "node_id": "structured_facts_chemo",
+                "template": True,
             })
 
     # 2. Suggested vs Performed tests query
@@ -297,6 +298,7 @@ def resolve_structured_query(
                 "evidence_id": ev,
                 "confidence": 1.0,
                 "node_id": f"structured_facts_biomarker_{name.lower().replace(' ', '_')}",
+                "template": True,
             })
         collected.extend(facts)
 
@@ -440,50 +442,8 @@ def _parse_llm_node_selection(llm_response: str, available_node_ids: List[str]) 
     return found_nodes
 
 
-# Words too common in clinical prose to identify a document.
-_ROUTING_STOPWORDS = {
-    "the", "and", "for", "are", "was", "were", "has", "have", "had", "did", "does",
-    "what", "which", "when", "where", "any", "all", "other", "my", "me", "i", "is",
-    "in", "on", "of", "to", "a", "an", "it", "its", "been", "being", "from", "that",
-    "this", "these", "those", "there", "about", "documented", "record", "records",
-    "report", "reports", "patient", "please", "tell", "show", "list", "give",
-    "apart", "besides", "also", "after", "before", "with", "status", "found",
-}
-
-
-# Patients ask in lay words; reports are written in clinical ones. Without this,
-# "has my cancer come back" shares no vocabulary with "Recurrent carcinoma" and the
-# report holding the answer is never shortlisted.
-_LAY_TO_CLINICAL = {
-    "come back": ("recurrent", "recurrence", "relapse"),
-    "came back": ("recurrent", "recurrence", "relapse"),
-    "return": ("recurrent", "recurrence"),
-    "returned": ("recurrent", "recurrence"),
-    "spread": ("metastasis", "metastatic", "metastases"),
-    "spreading": ("metastasis", "metastatic"),
-    "lump": ("mass", "nodule", "lesion"),
-    "other conditions": ("comorbid", "history", "known case"),
-    "other medical conditions": ("comorbid", "history", "known case"),
-    "conditions": ("comorbid", "diagnosis", "known case"),
-    "surgery": ("mastectomy", "lumpectomy", "excision", "operative"),
-    "operation": ("mastectomy", "lumpectomy", "excision"),
-    "sugar": ("glucose",),
-    "kidney": ("renal", "creatinine"),
-    "liver": ("hepatic", "sgot", "sgpt"),
-}
-
-
-def _routing_terms(question: str) -> set:
-    """Distinctive words from the question, expanded with clinical equivalents."""
-    q = (question or "").lower()
-    words = re.findall(r"[a-z0-9][a-z0-9\-/]{2,}", q)
-    terms = {w for w in words if w not in _ROUTING_STOPWORDS}
-
-    for lay, clinical in _LAY_TO_CLINICAL.items():
-        if lay in q or lay in terms:
-            terms.update(clinical)
-
-    return terms
+# Shared with the BM25 evidence search, so both expand lay words the same way.
+from core.search import query_terms as _routing_terms  # noqa: E402
 
 
 def lexically_relevant_children(
@@ -573,8 +533,8 @@ def select_children(
         "You are an expert clinical reasoning assistant navigating a hierarchical medical records index. "
         "Given a clinical question and a list of report summaries, determine which report node(s) "
         "contain the specific clinical evidence needed to answer the question accurately.\n"
-        "Respond ONLY with a valid JSON array of selected Node IDs, e.g. [\"report_0001\", \"report_0003\"]. "
-        "If no reports are relevant to the question, return an empty array []."
+        "Respond ONLY with JSON of the form {\"node_ids\": [\"report_0001\", \"report_0003\"]}. "
+        "If no reports are relevant to the question, return {\"node_ids\": []}."
     )
 
     user_prompt = (
@@ -584,14 +544,18 @@ def select_children(
         f"{children_block}\n"
         f"----------------------------------------\n"
         f"{multi_instruction}\n\n"
-        "Return a JSON array of selected Node IDs:"
+        "Return the JSON with the selected Node IDs:"
     )
 
+    # The local model's decoding is held to the real node ids (QUALITY_PLAN 4.4).
+    schema = {"type": "object", "required": ["node_ids"], "properties": {"node_ids": {
+        "type": "array", "items": {"type": "string", "enum": list(child_map.keys())}}}}
     try:
         response = chat(
             messages=[{"role": "user", "content": user_prompt}],
             system=system_prompt,
             task="inference",
+            json_schema=schema,
             max_retries=2,
             retry_delay_seconds=4.0,
         ).strip()

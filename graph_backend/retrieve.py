@@ -28,7 +28,8 @@ if hasattr(sys.stdout, "reconfigure"):
 load_dotenv()
 
 from graph_backend.build import get_driver, get_driver_for_patient
-from core.llm_client import chat
+from core.llm_client import chat, parse_json_object
+from core.search import attach_source_text, search_evidence
 from pipeline.normalize import resolve_lab_test_name
 
 
@@ -307,6 +308,7 @@ def get_staging_and_biomarkers(
                     "evidence_id": rec.get("evidence_id", ""),
                     "confidence": float(rec.get("confidence") or 0.9),
                     "raw_data": dict(rec),
+                    "template": True,
                 })
 
             # Staging
@@ -323,6 +325,7 @@ def get_staging_and_biomarkers(
                     "evidence_id": rec.get("evidence_id", ""),
                     "confidence": float(rec.get("confidence") or 0.9),
                     "raw_data": dict(rec),
+                    "template": True,
                 })
 
     finally:
@@ -416,6 +419,7 @@ def get_chemo_cycle_status(
                     "evidence_id": cycles[0].get("evidence_id", ""),
                     "confidence": float(cycles[0].get("confidence") or 0.9),
                     "is_precomputed": True,
+                    "template": True,
                 })
             else:
                 results.append({
@@ -779,17 +783,23 @@ def classify_intents(question: str) -> List[str]:
         f"- staging_biomarker\n"
         f"- open_ended\n\n"
         f"Question: \"{question}\"\n\n"
-        f"Respond ONLY with the single category name."
+        f"Respond ONLY with JSON: {{\"intent\": \"<category>\"}}."
     )
+    valid_intents = [
+        "chemo_cycle_status", "suggested_vs_performed", "improvement_trend",
+        "specific_lab_value", "lab_trend", "diagnosis_list",
+        "medication_history", "staging_biomarker", "open_ended",
+    ]
+    # The local model's decoding is held to the valid names (QUALITY_PLAN 4.4).
+    schema = {"type": "object", "properties": {"intent": {"type": "string", "enum": valid_intents}},
+              "required": ["intent"]}
     try:
-        resp = chat([{"role": "user", "content": prompt}], task="inference").strip().lower()
-        valid_intents = {
-            "chemo_cycle_status", "suggested_vs_performed", "improvement_trend",
-            "specific_lab_value", "lab_trend", "diagnosis_list",
-            "medication_history", "staging_biomarker", "open_ended",
-        }
-        for valid in valid_intents:
-            if valid in resp:
+        resp = chat([{"role": "user", "content": prompt}], task="inference", json_schema=schema).strip()
+        picked = (parse_json_object(resp) or {}).get("intent")
+        if picked in valid_intents:
+            return [picked]
+        for valid in valid_intents:  # providers that ignore the schema
+            if valid in resp.lower():
                 return [valid]
     except Exception:
         pass
@@ -825,6 +835,12 @@ def assert_read_only_patient_scoped(cypher_query: str) -> str:
         raise ValueError("query is not scoped by $patient_ids")
 
     return q
+
+
+def _llm_cypher_enabled() -> bool:
+    """Model-written Cypher is off by default: a 7B writes it unreliably and it is a
+    query-injection surface. BM25 passages answer uncovered questions instead."""
+    return os.getenv("GRAPH_LLM_CYPHER", "false").strip().lower() in ("1", "true", "yes")
 
 
 def open_ended_query(
@@ -1004,14 +1020,21 @@ def retrieve(
                     facts = get_staging_and_biomarkers(patient_id=p_id, driver=p_driver)
                     all_facts.extend(facts)
 
-                else:
-                    # Open-ended query
+                elif _llm_cypher_enabled():
                     facts = open_ended_query(patient_ids=[p_id], question=question, driver=p_driver)
                     all_facts.extend(facts)
 
         finally:
             if p_should_close and p_driver is not None:
                 p_driver.close()
+
+        # Source passages from the record text: the whole answer when no intent
+        # covered the question (model-written Cypher was the old fallback, and on
+        # failure it answered "Not documented" while the text held the answer),
+        # and context the bare graph facts lack otherwise.
+        have = {f.get("evidence_id") for f in all_facts}
+        k = 3 if "open_ended" not in intents else 5
+        all_facts.extend(f for f in search_evidence(question, p_id, k=k) if f["evidence_id"] not in have)
 
     # Several intents can retrieve the same row; keep the first occurrence of each fact.
     seen: Set[Tuple[str, str]] = set()
@@ -1023,7 +1046,7 @@ def retrieve(
         seen.add(key)
         deduped.append(f)
 
-    return deduped
+    return attach_source_text(deduped)
 
 
 if __name__ == "__main__":
