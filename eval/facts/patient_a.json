@@ -10,7 +10,7 @@
    "status: present | negated | uncertain. Negated findings are listed so answers can be checked for negation errors."
   ],
   "verified": "2026-11-30, all 36 pages",
-  "cross_check": "Pending QUALITY_PLAN.md 0.2 (independent gpt-5.4-mini reading of the Azure OCR text, disagreements settled on the image)."
+  "cross_check": "QUALITY_PLAN 0.2 (2026-11-30): gpt-5.4-mini read every page's Azure OCR text independently (eval/crosscheck_facts.py). Each hard disagreement (dates, lab values, biomarkers, drug given, diagnosis status) was settled on the page image; this sheet was right in all but the edits noted on the pages, which are marked in their 'evidence' or 'date_basis'."
  },
  "pages": [
   {
@@ -1439,7 +1439,8 @@
     {
      "marker": "ER",
      "value": "positive",
-     "detail": "8/8"
+     "detail": "8/8 or 5/8",
+     "evidence": "Handwritten copy of the 17108 result; the first digit reads as 5 or 8. The printed report (page 8, same specimen) says 8/8."
     },
     {
      "marker": "PR",

@@ -1,7 +1,7 @@
 # Medical Records RAG Demo — Phase 1 Pipeline Summary
 
-- **Generated**: 2026-11-30 22:12:54
-- **Elapsed Execution Time**: 17.11s
+- **Generated**: 2026-11-30 23:00:03
+- **Elapsed Execution Time**: 29.74s
 
 | Patient ID | Display Label | Pages | Reports Detected | Total Chunks | Evidence Records | Normalized Entities |
 |---|---|---|---|---|---|---|

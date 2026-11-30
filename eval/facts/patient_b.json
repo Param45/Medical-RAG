@@ -10,7 +10,7 @@
    "status: present | negated | uncertain."
   ],
   "verified": "2026-11-30, all 40 pages",
-  "cross_check": "Pending QUALITY_PLAN.md 0.2."
+  "cross_check": "QUALITY_PLAN 0.2 (2026-11-30): gpt-5.4-mini read every page's Azure OCR text independently (eval/crosscheck_facts.py). Each hard disagreement (dates, lab values, biomarkers, drug given, diagnosis status) was settled on the page image; this sheet was right in all but the edits noted on the pages, which are marked in their 'evidence' or 'date_basis'."
  },
  "pages": [
   {
@@ -1314,6 +1314,12 @@
     {
      "name": "Left axillary node 8 mm (clinically negative axilla)",
      "status": "uncertain"
+    },
+    {
+     "name": "Skeletal metastasis",
+     "status": "negated",
+     "evidence": "Bone scan (31/1/18) - No e/o skeletal mets",
+     "date": "2018-01-31"
     }
    ],
    "biomarkers": [
@@ -1380,7 +1386,7 @@
    "page": 32,
    "doc_type": "CLINICAL_NOTES",
    "doc_date": "2018-04-13",
-   "date_basis": "Dated 13/04/18 (written '13/04/18'), on a printed 'Surgery performed after presentation at Dr. B.R.A. IRCH' sheet",
+   "date_basis": "Dated 13/04/18 (written '13/04/18'), on a printed 'Surgery performed after presentation at Dr. B.R.A. IRCH' sheet; the year's last digit reads as 6 or 8, 2018 by context (the excision of the January 2018 chest-wall nodule)",
    "handwritten": true,
    "diagnoses": [
     {
@@ -1563,7 +1569,15 @@
    "handwritten": true,
    "duplicate_of_page": 36,
    "assessment": "On examination: ECOG performance status 1; systemic examination: no abnormality detected.",
-   "notes": "Same content as page 36 (no adjuvant treatment, defaulted 3.5 years, chest wall recurrence excised 15/1/18, HP 181578 ER 8/8 PR 8/8 HER2 3+ Ki-67 12-15%, margins free, planned 4 EC -> 4 T +/- H, trastuzumab not affordable, 1st EC 15/4/18)."
+   "notes": "Same content as page 36 (no adjuvant treatment, defaulted 3.5 years, chest wall recurrence excised 15/1/18, HP 181578 ER 8/8 PR 8/8 HER2 3+ Ki-67 12-15%, margins free, planned 4 EC -> 4 T +/- H, trastuzumab not affordable, 1st EC 15/4/18).",
+   "diagnoses": [
+    {
+     "name": "Skeletal metastasis",
+     "status": "negated",
+     "evidence": "Bone Scan 31/1/18: No e/o skeletal mets",
+     "date": "2018-01-31"
+    }
+   ]
   },
   {
    "page": 39,

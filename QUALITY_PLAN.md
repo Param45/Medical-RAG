@@ -291,7 +291,20 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     - `tests/test_local_only.py` covers it, and the suite passes with the switch on and off (`conftest` pins it off; routing tests opt in).
 
     8.6 runs in stage 5, once local OCR and the lab parser exist to measure.
-20. **0.2** Cross-check the fact sheets against `gpt-5.4-mini`'s reading of the Azure text, settling disagreements on the image (~$0.05).
+20. ~~**0.2** Cross-check the fact sheets against `gpt-5.4-mini`'s reading of the Azure text, settling disagreements on the image (~$0.05).~~ (done 2026-11-30; `eval/crosscheck_facts.py`, readings and disagreements in the gitignored `data/eval_runs/`)
+    - **The comparison:** 76 hard disagreements (dates, lab values, biomarkers, drug given, diagnosis status), plus 241 conditions only GPT listed. All 76 were settled on the page image or the Azure text.
+    - **The sheets were right on every one.** GPT's errors:
+      - It read handwritten dates month-first (2/1/17 is 2 January), or took a page's later entry as its date.
+      - It shifted lab columns.
+      - It read "planned" where the page records a drug as received.
+      - It read printed checklist labels as symptoms, where each was marked ⊝.
+      - It turned "likely metastatic" into "present".
+    - **Corrections:**
+      - A29 ER is now "8/8 or 5/8". The handwritten digit is ambiguous; the printed report for the same specimen (page 8) says 8/8, and ER is positive either way.
+      - B32's year is noted as ambiguous (2018 by context).
+      - B30 and B38 gained the negated skeletal metastasis that both pages state ("No e/o skeletal mets", bone scan 31/1/18).
+      - Those two pages joined B07's source pages.
+    - **The 241 GPT-only conditions** were scanned for metastasis, recurrence, cancer, effusion, thrombus and nodes. They are the sheets' grouped findings split apart, apart from the two negations above.
 
 **Where each item runs (WS8).**
 - **[build]** runs on the build machine with `ALLOW_EXTERNAL_APIS=true`, for the two persistent patients only, and may use `gpt-5.4-mini` and Azure.
