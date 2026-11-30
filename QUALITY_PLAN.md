@@ -190,7 +190,7 @@ Size: **S** ≤ half a day, **M** 1–2 days, **L** 3+ days. Every item lists ho
 | 8.3 Image contents | `.dockerignore`: `models/*.gguf` except `Qwen2.5-7B-Instruct-Q4_K_M.gguf`; `eval/`; `data/ocr/patient_*`. Closes G2 and G4. | S |
 | 8.4 Production test | With keys set and the switch off: `chat(use_external=True)` raises; Azure is never chosen; one query and one upload run end to end with the external client patched to fail. Then the same upload with the switch **on**: the temp session's OCR, evidence, graph triples and PageIndex tree still make no external call. Closes G5. | S |
 | 8.6 Upload quality, measured locally | Move the PageIndex half of **0.4** (shadow upload) forward to stage 5. Upload the two persistent PDFs as temp sessions, build them locally, and run the answer eval against the temp patients. That is the production number for uploads. The graph half still needs Docker Desktop for the sandbox Neo4j. Also time the build: local extraction runs ~69 s per chunk, so a 40-page upload could take most of an hour on CPU. The upload latency budget is set from this measurement. | M |
-| 8.5 Plan labels | Mark each item build-time or runtime. Build-time only: Azure OCR, 0.2, 0.3, the 2.4 page call, 3.1, 3.2, persistent extraction. Runtime work for uploads (1.x, 2.1–2.3, 2.5, 5.x) is judged on local-only numbers. Qwen's extraction F1 (0.44) is the upload figure; `gpt-5.4-mini`'s (0.65) applies only to the two persistent PDFs. | S |
+| 8.5 Plan labels | Done in §5 as [build] / [runtime] / [both]; §6 has the upload targets. Mark each item build-time or runtime. Build-time only: Azure OCR, 0.2, 0.3, the 2.4 page call, 3.1, 3.2, persistent extraction. Runtime work for uploads (1.x, 2.1–2.3, 2.5, 5.x) is judged on local-only numbers. Qwen's extraction F1 (0.44) is the upload figure; `gpt-5.4-mini`'s (0.65) applies only to the two persistent PDFs. | S |
 
 Phase 2 adds a pre-build check that `data/graph/`, the PageIndex trees and the evidence exist for both persistent patients, so an image is never built with an empty graph.
 
@@ -293,26 +293,38 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     8.6 runs in stage 5, once local OCR and the lab parser exist to measure.
 20. **0.2** Cross-check the fact sheets against `gpt-5.4-mini`'s reading of the Azure text, settling disagreements on the image (~$0.05).
 
+**Where each item runs (WS8).**
+- **[build]** runs on the build machine with `ALLOW_EXTERNAL_APIS=true`, for the two persistent patients only, and may use `gpt-5.4-mini` and Azure.
+- **[runtime]** runs in the image and in every upload session, on the local OCR and Qwen only. A runtime item is judged on local-only numbers.
+- **[both]** is code with no model call, so it serves both paths.
+
 ### Stage 5: structure and local OCR (free, except 2.4's page calls)
-21. **0.3** Azure text becomes the reference for scoring local OCR.
-22. **7.2** Text scrub: everything downstream reads scrubbed text.
-23. **2.4** Report dates, types and boundaries. Rules first, then the persistent per-page `gpt-5.4-mini` call (~$0.05). Checked against the fact sheets' dates.
-24. **2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges, built on Azure's `a | b` rows first, because those are clean.
-25. **1.1** Detector resolution, then **1.2** row rebuilding in the same `a | b` format, so the 2.2 parser serves uploads unchanged.
-26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag.
-27. **2.3** Biomarkers and staging written without the LLM.
-28. **5.3, second part:** lab-value and trend templates, now that dated rows exist.
+21. **0.3** [build] Azure text becomes the reference for scoring local OCR.
+22. **7.2** [both] Text scrub: everything downstream reads scrubbed text, on the persistent data and on uploads.
+23. **2.4** Report dates, types and boundaries. The rules are [both] and come first; uploads get only these, so they are measured alone against the fact sheets' dates, as the upload number. Then a [build] per-page `gpt-5.4-mini` call for the persistent patients (~$0.05), measured on top.
+24. **2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges [both]: built on Azure's `a | b` rows first, because those are clean.
+25. **1.1** Detector resolution, then **1.2** row rebuilding [runtime]: local OCR produces the same `a | b` format, so the 2.2 parser serves uploads unchanged. Scored against 0.3.
+26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag [runtime].
+27. **2.3** Biomarkers and staging written without the LLM [both].
+28. **5.3, second part:** lab-value and trend templates [both], now that dated rows exist.
+28a. **8.6** [runtime] Shadow upload, PageIndex half: upload the two PDFs as temp sessions and build them locally. Then run the answer eval against them (the upload number) and time the build (sets the upload latency budget). The graph half follows in stage 7.
 
 ### Stage 6: persistent rebuild (paid, ~$0.40–0.70)
-29. Implement **3.1** verification and **3.2** build-time summaries, using 5.4's checker.
-30. Re-estimate the cost (2.1 changed the chunk count), then rebuild graph and PageIndex once.
-31. **7.3** Image redaction (7.4 is already done).
+29. **3.1** verification and **3.2** summaries.
+    - [build] for the persistent patients, with `gpt-5.4-mini` checked by 5.4's checker.
+    - Uploads keep their local Qwen summaries [runtime], checked by the same 5.4 checker in code; no external model is involved.
+30. [build] Re-estimate the cost (2.1 changed the chunk count), then rebuild graph and PageIndex once, with `ALLOW_EXTERNAL_APIS=true`. The output (`data/graph/`, trees, evidence) is what the image ships.
+31. **7.3** [build] Image redaction (7.4 is already done).
 
 ### Stage 7: full measurement, then Phase 2
-32. Answer eval on both engines: the first graph result.
+32. Answer eval on both engines over the persistent data. The answers come from the local model [runtime]; the data was built with the external models [build]. This is the first graph result.
 33. **4.6** Retire local Cypher writing: measurable only now; 4.2 replaces it.
-34. **0.4** Shadow upload, which needs Docker Desktop for the sandbox Neo4j.
-35. Phase 2: build and test both Docker images.
+34. **0.4** [runtime] Shadow upload, graph half (8.6): needs Docker Desktop for the sandbox Neo4j. It gives the graph engine's upload number and build time.
+35. Phase 2: build and test both Docker images, including the WS8 checks:
+    - the pre-build check that `data/graph/`, the trees and the evidence exist for both persistent patients;
+    - inside the image, `ALLOW_EXTERNAL_APIS` is off and `openai` is not installed;
+    - the image size shows the `.dockerignore` rules took effect (one GGUF, no `eval/`);
+    - one upload runs end to end in the container with no keys set.
 
 **Later:** 5.7 (answer as checked claims), 6.2 (prompt caching), 1.6 (photo clean-up).
 
@@ -320,8 +332,11 @@ Total paid spend is about $1.30–1.60 (Azure OCR ~$0.76, extraction checks ~$0.
 
 ## 6. Targets (set after the WS0 baseline; first guesses)
 
+The answer targets apply twice: once to the persistent patients (data built with the external models), once to the same PDFs uploaded as temp sessions (8.6, local only). Only the second is what a user's upload gets. The upload targets may sit lower, but they are reported every time, never left out.
+
 | Metric | Target |
 |---|---|
+| External calls from the image or from any upload session | 0 (enforced by WS8 and its tests) |
 | Valid-citation rate | 100% (enforced by 5.4) |
 | Number faithfulness (every number in the answer is in its cited evidence) | 100% for template answers, ≥ 95% for free text |
 | Forbidden-fact hits | 0 |
@@ -329,6 +344,8 @@ Total paid spend is about $1.30–1.60 (Azure OCR ~$0.76, extraction checks ~$0.
 | Expected-fact recall | set after the baseline; must not fall when 5.4 starts removing claims |
 | Local OCR word recall vs Azure (uploads) | set after 0.3; 1.1 and 1.2 should raise it |
 | Answer latency, 4 vCPU | measure first; 4.5 and 6.1 should cut it |
+| Upload build time (OCR to finished graph/tree), 4 vCPU | measure in 8.6 first; the latency budget is set from it |
+| Report dates from the rules alone (what uploads get) | set after 2.4's rules-only measurement |
 
 ## 7. Deliberately not planned
 
