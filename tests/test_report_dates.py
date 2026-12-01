@@ -45,3 +45,43 @@ def test_handwritten_visits_split_and_covers_stand_alone(tmp_path):
                    ("CLINICIAN_PROGRESS_NOTE", 3, 4, "2016-12-29"),
                    ("CLINICIAN_PROGRESS_NOTE", 5, 6, "2017-01-16")]
 
+
+
+def _split_pages(tmp_path, pages):
+    import json
+
+    from pipeline.split_reports import split_patient_reports
+    d = tmp_path / "temp_0123456789ab"
+    d.mkdir()
+    for n, page in enumerate(pages, 1):
+        (d / f"page_{n}.json").write_text(json.dumps({"page_number": n, **page}), encoding="utf-8")
+    return [(s.report_type, s.page_start, s.page_end, s.report_date)
+            for s in split_patient_reports("temp_0123456789ab", ocr_dir=tmp_path)]
+
+
+NOTE = "12/12/16\nc/o pain in back. Advised PET-CT whole body scan. Review after report."
+
+
+def test_low_confidence_local_page_splits_as_a_handwritten_note(tmp_path):
+    """QUALITY_PLAN 8.6: an upload's handwritten note must not take a printed PET-CT anchor."""
+    spans = _split_pages(tmp_path, [
+        {"raw_text": "Visit Date: 08/12/2016\nOPD TICKET\nc/o lump", "confidence": 0.97, "engine": "mineru"},
+        {"raw_text": NOTE, "confidence": 0.84, "engine": "mineru"},
+        {"raw_text": "Bone scan reviewed with patient.", "confidence": 0.86, "engine": "mineru"},
+    ])
+    assert spans[1:] == [("CLINICIAN_PROGRESS_NOTE", 2, 3, "2016-12-12")]
+
+
+def test_confidence_is_not_a_handwriting_signal_for_azure_text(tmp_path):
+    spans = _split_pages(tmp_path, [{"raw_text": NOTE, "confidence": 0.84, "engine": "azure-layout"}])
+    assert spans[0][0] != "CLINICIAN_PROGRESS_NOTE"
+
+
+def test_poorly_read_flowsheet_sheet_continues_its_flowsheet(tmp_path):
+    """A7: a flowsheet's second sheet read at low confidence is not a new handwritten note."""
+    sheet = "FLOWSHEET\nDATE | HB/PCV | WBC | PLATELATES\n3/12/16 | 11.5 | 8.4 | 522"
+    spans = _split_pages(tmp_path, [
+        {"raw_text": sheet, "confidence": 0.95, "engine": "mineru", "is_table": True},
+        {"raw_text": "DATE | HB/PCV | WBC\n10/1/17 | 12.7 | 6.1", "confidence": 0.88, "engine": "mineru", "is_table": True},
+    ])
+    assert [(t, a, b) for t, a, b, _ in spans] == [("ONCOLOGY_FLOWSHEET", 1, 2)]

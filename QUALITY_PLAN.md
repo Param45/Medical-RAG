@@ -506,9 +506,20 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       | Azure's handwritten labels (ceiling) | 0.92 | 0.55 |
 
       - The 0.90 cut nearly reaches the ceiling for types (it also marks A7, a printed flowsheet). Dates stay low whatever the signal, because local OCR misreads the handwritten dates themselves.
-    - **Proposed next** (not done here):
-      - (a) Use confidence < 0.90 as the upload's handwriting signal for splitting, then rebuild the shadow sessions and re-run.
-      - (b) The answer-step errors (protocol read as given, a lead sentence contradicting its own quote) belong to 5.4 and the stage 7 answer work.
+    - **(a) applied (2026-12-01):** `looks_handwritten` in `pipeline/split_reports.py`. For splitting only, a local-OCR page (engine `mineru`) read below 0.90 confidence counts as handwritten. `is_handwritten` itself stays as OCR reported it, and Azure and PDF-text pages are unaffected.
+      - **Refinement:** a table page right after a flowsheet continues that flowsheet. Without it, A7, the flowsheet's second sheet (confidence 0.889), became a separate undated note, and A06 (hemoglobin over time) refused. Exempting every table page instead would let the handwritten notes A24 and A25 take the PET-CT anchor again.
+      - The shadow sessions were rebuilt and re-measured. The final run is the fix (a) run with A06 asked again after the refinement:
+
+      | Shadow upload, PageIndex | Report types | Report dates | Fact recall | Forbidden hits | False refusals | Right page | Number faithfulness |
+      |---|---|---|---|---|---|---|---|
+      | First run | 0.54 | 0.57 | 0.62 | 6 | 3 | 0.82 | 1.00 |
+      | **With (a) + flowsheet refinement** | **0.91** | 0.55 | 0.60 | 5 | 3 | 0.85 | 1.00 |
+
+      - **Answers barely move.** PageIndex reaches pages by their summaries, so report types matter less to it than to the graph, whose facts carry the report's type and date.
+      - **Three questions changed:** A12 went up (0.6 to 1.0). A17 went down (1.0 to 0.0), but it cites the same page in the same report and only worded the finding differently ("no significant change", not "stable"), which is run-to-run variance. A06 is back to its first-run result after the refinement.
+      - **Persistent (Azure text) splitting is unchanged:** 76/76 types and 55/69 dates.
+      - **Builds with (a):** patient A 28 min, patient B 18 min. A tree rebuild alone (no OCR) takes 12–14 min per patient.
+    - **Left for later:** the answer-step errors (the protocol read as given, a lead sentence contradicting its own quote) belong to 5.4 and the stage 7 answer work. Handwritten dates stay low on uploads (0.55): local OCR misreads the dates themselves.
 
 ### Stage 6: persistent rebuild (paid, ~$0.40–0.70)
 29. **3.1** verification and **3.2** summaries.
@@ -546,7 +557,7 @@ The answer targets apply twice: once to the persistent patients (data built with
 | Local OCR word recall vs Azure (uploads) | 0.75 all pages, 0.87 printed (after 1.1/1.2); must not fall. Lab results recovered: 21/22 |
 | Answer latency, 4 vCPU | measure first; 4.5 and 6.1 should cut it |
 | Upload build time (OCR to finished graph/tree), 4 vCPU | PageIndex: 26–34 min for 36–40 pages on a 16-thread machine (8.6); 4 vCPU still to measure. OCR is ~60%, the tree's local summaries ~40% |
-| Report dates from the rules alone (what uploads get) | 0.80 on Azure text (2.4); **0.57 on local OCR text** (8.6), types 0.54; a handwriting signal brings types to 0.89 (proposed) |
+| Report dates from the rules alone (what uploads get) | 0.80 on Azure text (2.4); **0.55 on local OCR text** (8.6). Types on uploads: 0.91 with the local handwriting signal (0.54 without) |
 
 ## 7. Deliberately not planned
 

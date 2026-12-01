@@ -294,6 +294,20 @@ def match_report_anchor(text: str) -> Optional[str]:
     return None
 
 
+# Local OCR has no handwriting detector, so uploads never carry is_handwritten. Its
+# confidence stands in for splitting only (QUALITY_PLAN 8.6): below 0.90 marked 30 of the 31
+# handwritten pages and one printed flowsheet (A7); report types on the uploads went from
+# 0.54 to 0.89, against 0.92 with Azure's own handwriting labels.
+LOCAL_HANDWRITING_CONFIDENCE = 0.90
+
+
+def looks_handwritten(page: Dict) -> bool:
+    """Handwritten as OCR labelled it, or a local-OCR page read with low confidence."""
+    if page.get("is_handwritten"):
+        return True
+    return page.get("engine", "mineru") == "mineru" and float(page.get("confidence", 1.0)) < LOCAL_HANDWRITING_CONFIDENCE
+
+
 def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> List[ReportSpan]:
     """
     Split a patient's OCR pages into ReportSpan sections (SRS §5.3.2).
@@ -343,7 +357,10 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> Li
         # A handwritten page is a clinic note: printed-report anchors would only match the
         # tests it mentions. A note opening with its own new date is a new visit; one without
         # a date continues the note (or form) before it.
-        if data.get("is_handwritten"):
+        # A table page right after a flowsheet is that flowsheet's next sheet, however poorly read.
+        flowsheet_next = (bool(data.get("is_table")) and current_report is not None
+                          and current_report.report_type == "ONCOLOGY_FLOWSHEET")
+        if looks_handwritten(data) and not flowsheet_next:
             own_date = opening_date(raw_text)
             cur = current_report
             # A file runs forward in time: a date over a year before the note it follows is a misread.
