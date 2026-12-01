@@ -34,6 +34,7 @@ from core.external import require_build_access
 from core.patients import all_patient_ids, get_display_label
 from core.llm_client import chat, parse_json_list
 from pipeline.labs import lab_row_triples, printed_range_flag
+from pipeline.markers import canonical_marker, marker_triples
 from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
 
 
@@ -1122,6 +1123,15 @@ def build_graph_for_patient(
             if parsed_tests:  # the page's printed results already came from its lab_row chunks
                 triples = [t for t in triples if not (t.get("relation") == "HAS_RESULT" and resolve_lab_test_name(
                     str(t.get("object_name") or (t.get("properties") or {}).get("test_name", ""))) in parsed_tests)]
+            if chunk.get("chunk_type", "page") in ("page", "table_summary"):
+                # QUALITY_PLAN 2.3: receptor status and TNM from code; the LLM's copies of them are dropped.
+                coded = marker_triples(raw_text, ev.get("report_date"))
+                markers = {t["object_name"] for t in coded if t["relation"] == "HAS_BIOMARKER"}
+                staged = any(t["relation"] == "HAS_STAGING" for t in coded)
+                triples = coded + [t for t in triples if not (
+                    (t.get("relation") == "HAS_BIOMARKER" and canonical_marker(str(
+                        (t.get("properties") or {}).get("marker") or t.get("object_name") or "")) in markers)
+                    or (t.get("relation") == "HAS_STAGING" and staged))]
             stats["triples_extracted"] += len(triples)
 
             written = write_triples_to_neo4j(

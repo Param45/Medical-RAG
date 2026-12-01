@@ -429,7 +429,26 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       - PageIndex leaves now carry the page's confidence instead of a fixed 1.0 / 0.8 from `source_type`. Trees built before this fall back to the old values.
       - On the persistent data only B31 (Azure confidence 0.49, already red) gets the caution.
       - This is not handwriting detection. Seven handwritten pages score above 0.85 and are not flagged.
-27. **2.3** Biomarkers and staging written without the LLM [both].
+27. ~~**2.3** Biomarkers and staging written without the LLM [both].~~ (done 2026-12-01: `pipeline/markers.py`)
+    - **What it reads:** ER, PR, HER2 and Ki-67 results and TNM stages, in the forms these records use. That includes spelled-out names ("Estrogen receptor-positive(8/8)"), signs ("IDC/ER+/PR+/Her2+") and OCR slips ("He-2-neu", "Herzneu", "P ( Tlc NO Mx)", "rT2NIM0").
+    - **Polarity by rule:** a written word or sign counts as written. Otherwise an Allred score of 3/8 or more is positive and 0–2/8 negative; HER2 0 or 1+ is negative, 2+ equivocal and 3+ positive.
+      - The score stays beside the polarity, as in "negative (1+)".
+      - A dash before a score or a word is a separator, not a minus: "PR -8/8" and "Receptor - Positive".
+    - **No result, no fact:** a marker named without a result gives nothing, so "biopsy for ER, PR, Her 2" yields no fact. "PR-78 min" (a pulse rate) gives nothing either.
+    - **History stages:** a TNM stage with a year written right after it ("T3 No Mo. 2004") is dated to that year, not to the page.
+    - **In the graph build:** on each page's whole-text chunk, these facts are written by code. The LLM's own receptor facts for the same markers, and its stages when the page has a coded one, are dropped. It still extracts everything else, including other biomarkers such as LVEF. A page still costs one LLM call, so this buys correctness, not cost.
+    - **The normalizer's older regexes** (which keep "8/8" or "+" without a polarity) are left as hints for the model only.
+
+    | Against the fact sheets (all 76 pages) | Receptors right | Receptors wrong | Receptors missed | TNM right | TNM wrong | TNM missed |
+    |---|---|---|---|---|---|---|
+    | Old normalizer regexes, Azure text | 2 | 22 | 42 | 3 | 1 | 7 |
+    | New parser, Azure text (persistent) | **28** | 5 | 16 | **5** | 1 | 5 |
+    | New parser, local OCR text (uploads) | 17 | 1 | 27 | 5 | 0 | 5 |
+
+    - **No polarity is flipped** in either text.
+    - **The "wrong" ones are fact-sheet gaps:** B37 and B38 write "ER 8/8 PR 8/8 Herzneu 3+ … ki67-12-15%", and A36 has the 2004 stage. The sheets do not list them for those pages.
+    - **The misses are handwritten pages whose OCR is garbled** ("ER, PR the", "BRIT / PR fr / Hererante", "Herzneu-3"); those stay with the LLM. On local text A29, A30, A34 and B39 also lose markers to OCR.
+    - **Still to measure:** the old LLM-written receptor facts were not cached, so the before/after comparison of graph facts (the HER2-polarity bug class) is measured in the stage 6 rebuild.
 28. **5.3, second part:** lab-value and trend templates [both], now that dated rows exist.
 28a. **8.6** [runtime] Shadow upload, PageIndex half: upload the two PDFs as temp sessions and build them locally. Then run the answer eval against them (the upload number) and time the build (sets the upload latency budget). The graph half follows in stage 7.
 

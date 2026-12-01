@@ -287,6 +287,31 @@ class TestBuildGraphForPatient:
         [row] = written["p__c1"]
         assert row["properties"] == {"value": "11.5", "unit": "g/dl", "date": "2016-12-03", "ref_range": "12.0-15.0"}
 
+    @patch("graph_backend.build.extract_triples")
+    @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
+    def test_receptors_and_stage_come_from_code(self, mock_write, mock_extract, tmp_path):
+        """QUALITY_PLAN 2.3: the LLM's HER2 1+ written as positive is replaced by the coded fact."""
+        (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
+        text = "Estrogen receptor-positive(8/8)\nProgesterone receptor-negative(0)\nHer 2 neu-negative(1+)\nT2 N1 M0"
+        chunks = [{"evidence_record": {"report_id": "report_0001", "report_date": "2016-11-30", "raw_text": text,
+                                       "confidence": 0.9, "evidence_id": "p__c0"},
+                   "normalized_entities": [], "chunk_type": "page"}]
+        (tmp_path / "reports" / "patient_a_chunks.json").write_text(json.dumps(chunks), encoding="utf-8")
+        mock_extract.return_value = [
+            {"relation": "HAS_BIOMARKER", "object_name": "HER2/neu", "properties": {"marker": "HER2/neu", "value": "positive"}},
+            {"relation": "HAS_BIOMARKER", "object_name": "LVEF", "properties": {"marker": "LVEF", "value": "60%"}},
+            {"relation": "HAS_STAGING", "object_name": "T2", "properties": {"t": "T2"}},
+            {"relation": "STATES_DIAGNOSIS", "object_name": "Carcinoma breast"},
+        ]
+        build_graph_for_patient("patient_a", driver=MagicMock(), data_dir=tmp_path)
+
+        [triples] = [c.kwargs["triples"] for c in mock_write.call_args_list]
+        bio = {t["properties"]["marker"]: t["properties"]["value"] for t in triples if t["relation"] == "HAS_BIOMARKER"}
+        assert bio == {"ER": "positive (8/8)", "PR": "negative (0)", "HER2": "negative (1+)", "LVEF": "60%"}
+        [stage] = [t["properties"] for t in triples if t["relation"] == "HAS_STAGING"]
+        assert stage == {"t": "T2", "n": "N1", "m": "M0", "date": "2016-11-30"}
+        assert any(t["relation"] == "STATES_DIAGNOSIS" for t in triples)
+
     @staticmethod
     def _write_chunks(tmp_path, patient_id):
         (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
