@@ -18,6 +18,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 from pipeline.evidence_store import EvidenceRecord, save_evidence_list
+from pipeline.labs import lab_row_text, parse_lab_rows
 from pipeline.normalize import NormalizedEntity, normalize_chunk_text
 from core.patients import all_patient_ids, get_display_label
 from pipeline.split_reports import ReportSpan
@@ -30,7 +31,7 @@ class Chunk:
     """
     evidence_record: EvidenceRecord
     normalized_entities: List[NormalizedEntity]
-    chunk_type: str = "page"  # "page" | "row" | "table_summary"
+    chunk_type: str = "page"  # "page" | "row" | "table_summary" | "lab_row"
     metadata: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -239,13 +240,39 @@ def chunk_report(
                 confidence=confidence,
                 page_image_path=page_img_rel,
             )
+            # QUALITY_PLAN 2.1: each printed lab result is also its own dated evidence record, so a
+            # question about one value retrieves and cites that row, and the graph gets it without an LLM.
+            lab_rows = parse_lab_rows(raw_text)
             chunks.append(
                 Chunk(
                     evidence_record=record,
                     normalized_entities=entities,
                     chunk_type="page",
+                    metadata={"parsed_lab_tests": sorted({r["test"] for r in lab_rows})} if lab_rows else None,
                 )
             )
+            for i, row in enumerate(lab_rows, 1):
+                row_text = lab_row_text(row, span.report_date)
+                chunks.append(
+                    Chunk(
+                        evidence_record=EvidenceRecord(
+                            evidence_id=f"{patient_id}__{span.report_id}__page_{page_num}__chunk_{i}",
+                            patient_id=patient_id,
+                            report_id=span.report_id,
+                            report_type=span.report_type,
+                            report_date=span.report_date,
+                            result_date=span.report_date,
+                            page_number=page_num,
+                            raw_text=row_text,
+                            source_type=source_type,
+                            confidence=confidence,
+                            page_image_path=page_img_rel,
+                        ),
+                        normalized_entities=[],
+                        chunk_type="lab_row",
+                        metadata={"lab": row},
+                    )
+                )
 
     return chunks
 

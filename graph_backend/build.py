@@ -33,6 +33,7 @@ load_dotenv()
 from core.external import require_build_access
 from core.patients import all_patient_ids, get_display_label
 from core.llm_client import chat, parse_json_list
+from pipeline.labs import lab_row_triples, printed_range_flag
 from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
 
 
@@ -821,8 +822,9 @@ def write_triples_to_neo4j(
                 # Use result_date if available, fall back to date, then report_date
                 res_date = str(props.get("result_date") or props.get("date") or report_date or "").strip()
 
-                # Compute abnormal_flag deterministically against reference ranges
-                abnormal_flag = compute_abnormal_flag(test_name, val) or ""
+                # Abnormal flag: the range printed on the report first (2.5), the dictionary second
+                abnormal_flag = (printed_range_flag(val, props.get("ref_range", ""))
+                                 or compute_abnormal_flag(test_name, val) or "")
 
                 if test_name:
                     session.run(
@@ -1107,12 +1109,19 @@ def build_graph_for_patient(
                 "report_date": ev.get("report_date", ""),
             }
 
-            if from_cache:
+            parsed_tests = set((chunk.get("metadata") or {}).get("parsed_lab_tests") or [])
+            if chunk.get("chunk_type") == "lab_row":
+                # QUALITY_PLAN 2.2: a printed lab result is written by code, no LLM call.
+                triples = lab_row_triples(chunk["metadata"]["lab"], ev.get("result_date") or ev.get("report_date"))
+            elif from_cache:
                 triples = cached.get(evidence_id, [])
             else:
                 print(f"[{idx}/{len(chunks_data)}] Extracting triples for {evidence_id} ...", end=" ", flush=True)
                 triples = extract_triples(raw_text, norm_entities, report_meta)
                 extracted[evidence_id] = triples
+            if parsed_tests:  # the page's printed results already came from its lab_row chunks
+                triples = [t for t in triples if not (t.get("relation") == "HAS_RESULT" and resolve_lab_test_name(
+                    str(t.get("object_name") or (t.get("properties") or {}).get("test_name", ""))) in parsed_tests)]
             stats["triples_extracted"] += len(triples)
 
             written = write_triples_to_neo4j(

@@ -261,6 +261,32 @@ class TestBuildGraphForPatient:
         assert stats["triples_extracted"] == 1
         assert stats["triples_written"] == 1
 
+    @patch("graph_backend.build.extract_triples")
+    @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
+    def test_printed_lab_rows_skip_the_llm_and_are_not_doubled(self, mock_write, mock_extract, tmp_path):
+        """QUALITY_PLAN 2.2: a parsed lab row is written by code; the page's LLM copy of it is dropped."""
+        (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
+        ev = {"report_id": "report_0001", "report_date": "2016-12-03", "raw_text": "t", "confidence": 0.9}
+        chunks = [
+            {"evidence_record": {**ev, "evidence_id": "p__c0"}, "normalized_entities": [], "chunk_type": "page",
+             "metadata": {"parsed_lab_tests": ["Hemoglobin"]}},
+            {"evidence_record": {**ev, "evidence_id": "p__c1", "result_date": "2016-12-03"}, "normalized_entities": [],
+             "chunk_type": "lab_row", "metadata": {"lab": {"test": "Hemoglobin", "value": "11.5", "unit": "g/dl",
+                                                          "ref_range": "12.0-15.0"}}},
+        ]
+        (tmp_path / "reports" / "patient_a_chunks.json").write_text(json.dumps(chunks), encoding="utf-8")
+        mock_extract.return_value = [
+            {"relation": "HAS_RESULT", "object_name": "Hemoglobin", "properties": {"value": "11.5"}},
+            {"relation": "HAS_RESULT", "object_name": "Blood Urea", "properties": {"value": "26"}},
+        ]
+        build_graph_for_patient("patient_a", driver=MagicMock(), data_dir=tmp_path)
+
+        assert mock_extract.call_count == 1  # the page only
+        written = {c.kwargs["evidence_id"]: c.kwargs["triples"] for c in mock_write.call_args_list}
+        assert [t["object_name"] for t in written["p__c0"]] == ["Blood Urea"]  # unparsed rows still come from the LLM
+        [row] = written["p__c1"]
+        assert row["properties"] == {"value": "11.5", "unit": "g/dl", "date": "2016-12-03", "ref_range": "12.0-15.0"}
+
     @staticmethod
     def _write_chunks(tmp_path, patient_id):
         (tmp_path / "reports").mkdir(parents=True, exist_ok=True)

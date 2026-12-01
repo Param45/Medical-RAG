@@ -376,7 +376,25 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       - B13/B14: anaesthesia pages continuing a February record.
       - A9: the date is only in the procedure text.
     - **Changes downstream:** 49 reports instead of 35, so evidence ids changed. The old PageIndex trees were already stale and are rebuilt in stage 6.
-24. **2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges [both]: built on Azure's `a | b` rows first, because those are clean.
+24. ~~**2.1** Row-level lab chunks, **2.2** lab-row parser and **2.5** printed ranges [both]: built on Azure's `a | b` rows first, because those are clean.~~ (done 2026-12-01: `pipeline/labs.py`)
+    - **What it reads:**
+      - Printed table rows ("HEMOGLOBIN | 11.5 | gm/dl | 12.0-15.0").
+      - Stacked single-test reports (name, method, value, unit and range on separate lines).
+      - A row without a printed range counts only for a test the dictionary knows; this keeps echo and anaesthesia grid rows out.
+    - **2.1:** each result is also its own dated evidence record (`__chunk_1…n`, `chunk_type: lab_row`), for example "HEMOGLOBIN: 11.5 gm/dl (reference 12.0-15.0) [low] on 2016-12-03". The page record stays as well.
+    - **2.2:** the graph build writes a lab row's `HAS_RESULT` from code, with no LLM call, even on a cached rebuild. On the same page it drops the LLM's results for the tests the parser read, and keeps the rest; rows the parser cannot read still come from the LLM.
+    - **2.5:** the abnormal flag comes from the printed range first and the dictionary second. A21's platelets of 522 are "high" against the printed 150-450.
+
+    | Fact-sheet labs on non-flowsheet pages (44) | Parsed | Right value | Precision | Recall |
+    |---|---|---|---|---|
+    | Printed lab reports (A20, A21) | 22 | 22 | 1.00 | 22/22 |
+    | All non-flowsheet pages | 22 | 22 | 1.00 | 0.50 |
+
+    The misses are B14 (a handwritten pre-anaesthetic form with paired columns) and values written inside clinic notes; both stay with the LLM.
+    - **Not parsed on purpose: the handwritten flowsheets** (A2, A6, A7, B2). Azure shifts their cells between rows: A2's WBC values sit under "ESR" and B2's under "Blood Sugar". The dates are spread over the drug rows. A rule parser would write confident, wrong trends.
+    - **So multi-date series still come from the build-time extraction in stage 6.** 2.1's target ("today 0 multi-date series") is measured there.
+    - **Uploads:** printed lab reports, which are what most uploads are, get the full benefit. Item 25 (row rebuilding for local OCR) must produce the same `a | b` rows.
+    - **Gap in the dictionary:** some printed names are not in it ("NEUTROPHILS", the OCR typo "LAPHOCYTES", the RDW and absolute counts), so they keep their printed name and get no dictionary flag. Their printed ranges still flag them.
 25. **1.1** Detector resolution, then **1.2** row rebuilding [runtime]: local OCR produces the same `a | b` format, so the 2.2 parser serves uploads unchanged. Scored against 0.3.
 26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag [runtime].
 27. **2.3** Biomarkers and staging written without the LLM [both].
