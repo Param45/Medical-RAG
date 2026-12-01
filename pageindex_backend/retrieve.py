@@ -642,7 +642,7 @@ def traverse(
             raw_text = current_node.get("raw_text", "")
             evidence_id = current_node.get("evidence_id", "")
             source_type = current_node.get("source_type", "typed")
-            conf = 0.8 if source_type == "cursive_handwritten" else 1.0
+            conf = current_node.get("confidence") or (0.8 if source_type == "cursive_handwritten" else 1.0)
             collected_leaves.append({
                 "text": raw_text,
                 "patient_id": patient_id,
@@ -669,7 +669,7 @@ def traverse(
                 raw_text = child.get("raw_text", "")
                 evidence_id = child.get("evidence_id", "")
                 source_type = child.get("source_type", "typed")
-                conf = 0.8 if source_type == "cursive_handwritten" else 1.0
+                conf = child.get("confidence") or (0.8 if source_type == "cursive_handwritten" else 1.0)
                 collected_leaves.append({
                     "text": raw_text,
                     "patient_id": patient_id,

@@ -31,6 +31,7 @@ from core.llm_client import chat
 from core.patients import get_display_label
 from core.answer_check import strip_citations, unsupported_numbers
 from core.search import BM25, question_tokens, select_passage, tokenize
+from pipeline.evidence_store import LOW_CONFIDENCE
 import graph_backend.retrieve as graph_retriever
 import pageindex_backend.retrieve as pageindex_retriever
 
@@ -126,6 +127,13 @@ def resolve_labels(answer_text: str, label_to_id: Dict[str, str]) -> str:
     return re.sub(r"[ \t]+([.,;:])", r"\1", text)  # tidy "claim ." left by a dropped label
 
 
+def _low_confidence(fact: Dict[str, Any]) -> bool:
+    try:
+        return float(fact.get("confidence", 1.0)) < LOW_CONFIDENCE
+    except (TypeError, ValueError):
+        return False
+
+
 def render_facts(
     facts: List[Dict[str, Any]],
     budget: int = FACTS_BLOCK_BUDGET,
@@ -171,7 +179,8 @@ def render_facts(
             ev_id = f.get("evidence_id") or "N/A"
             label = labels.get(ev_id) or f"E{len(labels) + 1}"
             snippet = select_passage(f.get("text") or "", question, FACT_CHARS)
-            line = f"[{label}] Patient: {p_label} ({p_id})\n\"{snippet}\"\n"
+            caution = " (low legibility: values may be misread)" if _low_confidence(f) else ""
+            line = f"[{label}] Patient: {p_label} ({p_id}){caution}\n\"{snippet}\"\n"
             if used + len(line) > per_patient and used > 0:
                 continue
             labels[ev_id] = label
@@ -236,7 +245,8 @@ def generate_answer(
     # own records, group mode is hospital staff. Numbers are exact in both.
     numbers_instruction = (
         "6. NUMBERS: Copy every number, unit and date exactly as written in the evidence. "
-        "Do not round, convert or recompute them.\n"
+        "Do not round, convert or recompute them. If you use a fact marked 'low legibility', "
+        "say that its values may be misread.\n"
     )
     if mode.lower() == "group":
         style_instruction = numbers_instruction + (

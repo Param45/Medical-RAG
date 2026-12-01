@@ -412,7 +412,23 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     - **The one miss** is A21's RDW: the OCR reads "KCELL" where Azure reads "K CELL", so the names differ, not the value.
     - **Time:** the English pass on A20 takes 20 s at 1,600 px against 15.6 s at 960 (one process, 16 threads). The Hindi pass still runs on every page and doubles that; 1.4 (item 26) is the fix. Seconds per page in the eval files were measured with two runs sharing the CPU, so only compare them with each other.
     - **Still to measure:** row-level lab facts on the shadow upload (8.6, item 28a), through the whole upload path.
-26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag [runtime].
+26. ~~**1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag [runtime].~~ (done 2026-12-01, all in `MinerUProvider`, so uploads only; Azure pages are untouched)
+    - **1.3 Digital text first:**
+      - A page with visible text and no full-page image is read from the PDF itself (`engine: pdf-text`, confidence 1.0). Its words go through the same row rebuild as OCR boxes (1.2), so lab tables come out as `a | b` rows without `find_tables()`.
+      - Both dataset PDFs are scans with an invisible OCR layer (render mode 3) on every page, so they still go to OCR, as they should.
+      - On a digital 12-row lab report: PDF text in under 0.01 s against 3.1 s for OCR on that sparse page (about 20 s on a dense one). Both read all 9 results; the PDF text is exact by construction.
+      - Limit (a `ponytail:` note): Hindi set in legacy, non-Unicode fonts would extract as gibberish.
+    - **1.4 Hindi pass only when needed:** the English pass runs first. The Devanagari pass runs only when the English pass scores below 0.95, or when 8 or more of its boxes score under 0.6.
+      - The thresholds were measured with an English-only pass over the 76 pages. All four pages with Hindi trip it: A9 and A10 score 0.65–0.66, A22 0.86, and A4 (English with Hindi lines) 0.936 with 10 weak boxes.
+      - The 33 pages it skips are clean printed pages with at most 5 weak boxes. All of them kept the English text in item 25's run, so their output does not change.
+      - **Time:** the Hindi pass is skipped on 33 of 45 printed pages. A clean printed page drops from about 40 s to about 20 s; handwritten pages still run both passes.
+    - **1.5 Low-legibility flag:** a local page whose kept pass scores below 0.85 is marked `low_legibility`.
+      - That flags 24 of 31 handwritten pages and no printed page. Mean word recall vs Azure is 0.31 on the flagged pages and 0.82 on the rest. At 0.90 it would also flag A7, a printed flowsheet.
+      - The page's evidence confidence is capped under 0.5, so it shows the red "Low confidence" badge.
+      - In the answer prompt, any fact under 0.5 is marked "(low legibility: values may be misread)", and rule 6 tells the model to say so when it uses one.
+      - PageIndex leaves now carry the page's confidence instead of a fixed 1.0 / 0.8 from `source_type`. Trees built before this fall back to the old values.
+      - On the persistent data only B31 (Azure confidence 0.49, already red) gets the caution.
+      - This is not handwriting detection. Seven handwritten pages score above 0.85 and are not flagged.
 27. **2.3** Biomarkers and staging written without the LLM [both].
 28. **5.3, second part:** lab-value and trend templates [both], now that dated rows exist.
 28a. **8.6** [runtime] Shadow upload, PageIndex half: upload the two PDFs as temp sessions and build them locally. Then run the answer eval against them (the upload number) and time the build (sets the upload latency budget). The graph half follows in stage 7.

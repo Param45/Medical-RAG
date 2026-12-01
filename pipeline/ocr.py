@@ -51,12 +51,15 @@ class PageOCRResult:
     confidence: float
     script: str  # "latin" | "devanagari" | "mixed"
     duplicate_of: Optional[int] = None
-    engine: str = "mineru"  # which OCR produced it: "mineru" | "azure-layout"
+    engine: str = "mineru"  # which OCR produced it: "mineru" | "azure-layout" | "pdf-text"
+    low_legibility: bool = False  # 1.5: local OCR read this page poorly; evidence and answers say so
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
         if self.duplicate_of is None:
             data.pop("duplicate_of", None)
+        if not self.low_legibility:
+            data.pop("low_legibility", None)
         return data
 
     @classmethod
@@ -70,6 +73,7 @@ class PageOCRResult:
             script=str(d.get("script", "latin")),
             duplicate_of=d.get("duplicate_of"),
             engine=str(d.get("engine", "mineru")),
+            low_legibility=bool(d.get("low_legibility", False)),
         )
 
 
@@ -170,6 +174,62 @@ def rows_from_boxes(items) -> str:
     return "\n".join(out)
 
 
+PDF_TEXT_ENGINE = "pdf-text"
+
+# Thresholds set on the 76 dataset pages at 1,600 px (QUALITY_PLAN items 26, 1.4 and 1.5).
+# The English pass scores >= 0.95 with < 8 weak boxes on 33 clean printed pages; all four
+# pages with Hindi fall below (A4, mixed: 0.936 and 10 weak boxes).
+HINDI_PASS_BELOW_SCORE, HINDI_PASS_WEAK_BOXES = 0.95, 8
+# Below 0.85 kept-pass confidence: 24 of 31 handwritten pages, no printed one.
+LOW_LEGIBILITY_OCR = 0.85
+
+
+def needs_hindi_pass(score_en: float, lines_en: List[Tuple[str, float]]) -> bool:
+    """1.4: run the Devanagari pass only when the English pass is weak or patchy."""
+    weak = sum(1 for _, s in lines_en if s < 0.6)
+    return score_en < HINDI_PASS_BELOW_SCORE or weak >= HINDI_PASS_WEAK_BOXES
+
+
+def script_of(text: str) -> str:
+    """latin / mixed / devanagari, the labels splitting and normalization read."""
+    dev = sum(1 for c in text if is_devanagari(c))
+    return "devanagari" if dev / max(len(text), 1) > 0.60 else ("mixed" if dev > 5 else "latin")
+
+
+def _source_pdf(img_path: Path) -> Path:
+    """data/pages/{pid}/page_N.png -> data/raw/{pid}.pdf, where uploads and the dataset are kept."""
+    pdf = img_path.parent.parent.parent / "raw" / f"{img_path.parent.name}.pdf"
+    return pdf if pdf.exists() else Path("data/raw") / f"{img_path.parent.name}.pdf"
+
+
+def digital_page_text(pdf_path: Path, page_number: int) -> Optional[str]:
+    """
+    QUALITY_PLAN 1.3: a digital page's own text (visible text, no full-page scan image),
+    rebuilt into lines and rows like the OCR, so it is exact and skips OCR. None means OCR
+    it: a scan with an invisible OCR layer (render mode 3), like both dataset PDFs, is OCR'd.
+    ponytail: Hindi set in legacy (non-Unicode) fonts extracts as gibberish; detect it if such uploads appear.
+    """
+    if not pdf_path.exists():
+        return None
+    try:
+        import fitz
+        with fitz.open(str(pdf_path)) as doc:
+            if not 0 < page_number <= len(doc):
+                return None
+            page = doc[page_number - 1]
+            visible = sum(len(s["chars"]) for s in page.get_texttrace() if s["type"] != 3)
+            area = page.rect.width * page.rect.height
+            scanned = any(r.width * r.height >= 0.5 * area
+                          for img in page.get_images() for r in page.get_image_rects(img[0]))
+            if visible < 20 or scanned:
+                return None
+            words = page.get_text("words")
+    except Exception as e:
+        print(f"PyMuPDF text check failed for {pdf_path}: {e}")
+        return None
+    return rows_from_boxes([[[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], (w, 1.0)] for x0, y0, x1, y1, w, *_ in words])
+
+
 class MinerUProvider(OCRProvider):
     """
     Local MinerU OCR provider supporting bilingual English + Hindi (Devanagari) on CPU.
@@ -196,15 +256,16 @@ class MinerUProvider(OCRProvider):
             match = re.search(r"page_(\d+)", img_path.name)
             page_number = int(match.group(1)) if match else 1
 
+        raw_pdf = _source_pdf(img_path)
+        digital = digital_page_text(raw_pdf, page_number)
+        if digital is not None:
+            return PageOCRResult(page_number=page_number, raw_text=digital,
+                                 is_table=detect_table_heuristic([], digital), is_handwritten=False,
+                                 confidence=1.0, script=script_of(digital), engine=PDF_TEXT_ENGINE)
+
         # Fallback to PyMuPDF text extraction if PytorchPaddleOCR is not available
         if PytorchPaddleOCR is None:
             raw_text = ""
-            patient_id = img_path.parent.name
-            # img_path is data/pages/{patient_id}/page_N.png
-            raw_pdf = img_path.parent.parent.parent / "raw" / f"{patient_id}.pdf"
-            if not raw_pdf.exists():
-                raw_pdf = Path("data/raw") / f"{patient_id}.pdf"
-
             if raw_pdf.exists():
                 try:
                     import fitz
@@ -239,14 +300,15 @@ class MinerUProvider(OCRProvider):
         if img_bgr is None:
             raise FileNotFoundError(f"Cannot load image at {img_path}")
 
-        # Run dual-pass strategy: English + Hindi
+        # English first; the Hindi pass only when the English one is not confident (1.4)
         eng_engine = self._get_engine("en")
         res_en = eng_engine.ocr(img_bgr)
         score_en, chars_en, dev_en, lines_en = score_paddle_ocr_result(res_en)
 
-        hi_engine = self._get_engine("hi")
-        res_hi = hi_engine.ocr(img_bgr)
-        score_hi, chars_hi, dev_hi, lines_hi = score_paddle_ocr_result(res_hi)
+        score_hi, chars_hi, dev_hi, lines_hi, res_hi = 0.0, 0, 0, [], None
+        if needs_hindi_pass(score_en, lines_en):
+            res_hi = self._get_engine("hi").ocr(img_bgr)
+            score_hi, chars_hi, dev_hi, lines_hi = score_paddle_ocr_result(res_hi)
 
         # Decide which pass to keep
         is_hindi = (dev_hi >= 10 and dev_hi / max(chars_hi, 1) > 0.15) or (score_hi > score_en and dev_hi > 5)
@@ -274,6 +336,7 @@ class MinerUProvider(OCRProvider):
             is_handwritten=is_handwritten,
             confidence=round(confidence, 4),
             script=script,
+            low_legibility=bool(chosen_lines) and confidence < LOW_LEGIBILITY_OCR,
         )
 
 
@@ -370,10 +433,7 @@ class AzureLayoutProvider(OCRProvider):
         )
         is_handwritten = bool(content) and hand_chars / len(content) >= 0.30
 
-        # Same script rule as the MinerU path, so splitting and normalization see the same labels.
-        dev_chars = sum(1 for c in raw_text if is_devanagari(c))
-        total_chars = max(len(raw_text), 1)
-        script = "devanagari" if dev_chars / total_chars > 0.60 else ("mixed" if dev_chars > 5 else "latin")
+        script = script_of(raw_text)
 
         return PageOCRResult(
             page_number=page_number,

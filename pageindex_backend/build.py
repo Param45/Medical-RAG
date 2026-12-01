@@ -480,6 +480,7 @@ def build_tree_for_patient(
                 "node_type": "Page",
                 "chunk_type": chunk_type,
                 "source_type": source_type,
+                "confidence": ev.get("confidence"),
                 "result_date": result_date,
                 "page_number": page_num,
                 "raw_text": raw_text,

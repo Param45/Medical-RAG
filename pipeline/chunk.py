@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Union
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from pipeline.evidence_store import EvidenceRecord, save_evidence_list
+from pipeline.evidence_store import LOW_CONFIDENCE, EvidenceRecord, save_evidence_list
 from pipeline.labs import lab_row_text, parse_lab_rows
 from pipeline.normalize import NormalizedEntity, normalize_chunk_text
 from core.patients import all_patient_ids, get_display_label
@@ -154,6 +154,8 @@ def chunk_report(
 
         raw_text = str(page_data.get("raw_text", ""))
         confidence = float(page_data.get("confidence", 1.0))
+        if page_data.get("low_legibility"):  # 1.5: local OCR read it poorly; badge and answer say so
+            confidence = min(confidence, LOW_CONFIDENCE - 0.01)
         script = str(page_data.get("script", "latin"))
         source_type = source_type_for_page(page_data)
         page_img_rel = f"data/pages/{patient_id}/page_{page_num}.png"

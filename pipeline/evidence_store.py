@@ -18,6 +18,11 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 
+# Evidence below this confidence shows the red "Low confidence" badge, and the answer
+# prompt tells the model its values may be misread (QUALITY_PLAN 1.5).
+LOW_CONFIDENCE = 0.5
+
+
 @dataclass
 class EvidenceRecord:
     """
