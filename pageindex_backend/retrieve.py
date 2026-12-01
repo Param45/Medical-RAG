@@ -29,6 +29,7 @@ if hasattr(sys.stdout, "reconfigure"):
 load_dotenv()
 
 from core.llm_client import chat
+from pipeline.labs import lab_answer_facts
 from pipeline.normalize import resolve_lab_test_name
 from core.patients import get_display_label
 
@@ -332,65 +333,22 @@ def resolve_structured_query(
                 "node_id": "structured_facts_medications",
             })
 
-    # 5. Lab time series / trends / specific lab values
-    lab_series = structured_facts.get("lab_time_series", [])
-    if lab_series:
-        # Group by resolved test name. Extraction stores values and row ids in the test
-        # slot ('1.10 mg/dL', 'LabResult_001') and spells one test several ways, so an
-        # ungrouped match reported points from different tests as a single test's trend.
-        by_test: Dict[str, List[Dict[str, Any]]] = {}
-        for item in lab_series:
-            resolved = resolve_lab_test_name(item.get("test") or "")
-            if resolved:
-                by_test.setdefault(resolved, []).append(item)
-
-        # Resolve every 1-3 word phrase in the question through the same dictionary used
-        # to name the series, so 'creatinine' finds 'Serum Creatinine' and a question
-        # naming two tests gets a fact for each.
-        words = re.findall(r"[a-z0-9()./-]+", q_lower)
-        asked: List[str] = []
-        for size in (3, 2, 1):
-            for i in range(len(words) - size + 1):
-                canonical = resolve_lab_test_name(" ".join(words[i:i + size]))
-                if canonical in by_test and canonical not in asked:
-                    asked.append(canonical)
-
-        facts: List[Dict[str, Any]] = []
-        for name in asked:
-            # The same result is often extracted from several pages of one report.
-            points = list({
-                (str(p.get("date")), str(p.get("value"))): p for p in by_test[name]
-            }.values())
-            points.sort(key=lambda x: x.get("date") or "0000-00-00")
-            first, last = points[0], points[-1]
-            first_flag = first.get("abnormal_flag") or "normal"
-            last_flag = last.get("abnormal_flag") or "normal"
-
-            if len(points) < 2:
-                direction = "a single recorded value — not enough data points for a trend"
-            elif first_flag in ("low", "high") and last_flag == "normal":
-                direction = "improving"
-            elif first_flag == "normal" and last_flag in ("low", "high"):
-                direction = "worsening"
-            elif first_flag == last_flag and first_flag in ("low", "high"):
-                direction = "persistently abnormal"
-            else:
-                direction = "stable/normal"
-
-            series_str = "; ".join(
-                f"{p.get('value')} {p.get('unit') or ''} ({p.get('abnormal_flag') or 'normal'}) on {p.get('date') or 'undated'}"
-                for p in points
-            )
-
-            facts.append({
-                "text": f"{name}: {series_str}. Overall trend: {direction}.",
-                "patient_id": patient_id,
-                "evidence_id": last.get("evidence_id") or first.get("evidence_id") or "",
-                "confidence": 1.0,
-                "node_id": f"structured_facts_lab_{name.lower().replace(' ', '_')}",
-            })
-
-        collected.extend(facts)
+    # 5. Lab values and trends (QUALITY_PLAN 5.3): the tests the question names, stated by
+    # code with one citation per result. Extraction spells one test several ways and puts
+    # values in the test slot, so names are resolved before grouping.
+    points = []
+    for item in structured_facts.get("lab_time_series") or []:
+        test = resolve_lab_test_name(item.get("test") or "")
+        if test:
+            points.append({"test": test, "value": item.get("value"), "unit": item.get("unit"),
+                           "ref_range": item.get("ref_range"), "flag": item.get("abnormal_flag"),
+                           "date": item.get("date"), "evidence_id": item.get("evidence_id"),
+                           "confidence": 1.0})
+    trend = bool(re.search(r"\b(?:trends?|over time|chang\w*|improv\w*|wors\w*|better|progress\w*)\b", q_lower))
+    lab_facts = lab_answer_facts(patient_id, question, points, trend,
+                                 complete=structured_facts.get("lab_series_from") != "printed_rows")
+    if lab_facts:
+        collected.extend(lab_facts)
 
     return collected or None
 

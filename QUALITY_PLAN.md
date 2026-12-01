@@ -449,7 +449,26 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     - **The "wrong" ones are fact-sheet gaps:** B37 and B38 write "ER 8/8 PR 8/8 Herzneu 3+ … ki67-12-15%", and A36 has the 2004 stage. The sheets do not list them for those pages.
     - **The misses are handwritten pages whose OCR is garbled** ("ER, PR the", "BRIT / PR fr / Hererante", "Herzneu-3"); those stay with the LLM. On local text A29, A30, A34 and B39 also lose markers to OCR.
     - **Still to measure:** the old LLM-written receptor facts were not cached, so the before/after comparison of graph facts (the HER2-polarity bug class) is measured in the stage 6 rebuild.
-28. **5.3, second part:** lab-value and trend templates [both], now that dated rows exist.
+28. ~~**5.3, second part:** lab-value and trend templates [both], now that dated rows exist.~~ (done 2026-12-01: `lab_answer_facts` in `pipeline/labs.py`, used by both engines)
+    - **What a template states:** for a lab question naming a test, code states one line per recorded result, worded, flagged and cited to that result's own evidence. An example: "Platelet Count: 522 X 1000 / micL (reference 150-450) [high] on 2016-12-03 [its lab_row id]".
+      - A trend question also gets one direction line per test (improving, worsening, persistently low/high, or within range). That line contains no numbers, so number faithfulness cannot slip.
+      - The answer goes through the existing template path (item 13): the facts are listed by code, and the model adds at most a short explanation in the patient view.
+    - **Question parsing:** every test the question names is found through the lab dictionary, so "blood urea and creatinine" gets both. The graph used to take the first name from a fixed list.
+      - A date is read as a day or a month ("December 2016"). The graph used to match "december 2016" as a substring of ISO dates, so its date filter never applied.
+    - **When there is no template:** the question goes to normal retrieval if it names no test, or names a date with no result recorded that day. A question that names a date is never a trend: the graph classifies A08 as `lab_trend` and would otherwise have listed every platelet count.
+    - **PageIndex without a graph (its own image):**
+      - Its structured facts used to hold no lab series at all. They now read the parsed `lab_row` chunks.
+      - That series is printed results only, because the handwritten flowsheets stay page text. So only dated questions are templated; trend questions still read the pages, as before.
+    - **Graph:** `LabResult` nodes now keep the printed `ref_range`, so the template can show it. When both lab intents match, the template runs once.
+
+    | Lab questions, PageIndex on patient A's parsed rows (no model) | Template answer | Eval expect / forbid |
+    |---|---|---|
+    | A05 hemoglobin on 3 Dec 2016 | "11.5 gm/dl (reference 12.0-15.0) [low]", cited to its row | pass (no 8.4) |
+    | A07 urea and creatinine on 3 Dec 2016 | 26.22 and 1.10, each cited to its own row | pass |
+    | A08 platelets normal in Dec 2016? | "522 … (reference 150-450) [high]" | pass |
+    | A06 hemoglobin over time | not templated: the values are on the flowsheets, so page retrieval | stage 6 |
+
+    - **Still to measure:** the full answer eval, with the model's explanation and the graph engine on a rebuilt graph, runs in stage 6 and in 8.6. A06's trend template becomes possible once the stage 6 extraction puts the flowsheet values in the graph.
 28a. **8.6** [runtime] Shadow upload, PageIndex half: upload the two PDFs as temp sessions and build them locally. Then run the answer eval against them (the upload number) and time the build (sets the upload latency budget). The graph half follows in stage 7.
 
 ### Stage 6: persistent rebuild (paid, ~$0.40–0.70)

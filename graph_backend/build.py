@@ -832,7 +832,8 @@ def write_triples_to_neo4j(
                         """
                         MERGE (r:Report {report_id: $report_id})
                         CREATE (lr:LabResult {value: $value, unit: $unit, date: $date,
-                                             result_date: $result_date, abnormal_flag: $abnormal_flag})
+                                             result_date: $result_date, abnormal_flag: $abnormal_flag,
+                                             ref_range: $ref_range})
                         MERGE (lt:LabTest {canonical_name: $test_name})
                         MERGE (r)-[rel1:HAS_RESULT]->(lr)
                         SET rel1.evidence_id = $evidence_id, rel1.confidence = $confidence
@@ -845,6 +846,7 @@ def write_triples_to_neo4j(
                         date=res_date,
                         result_date=res_date,
                         abnormal_flag=abnormal_flag,
+                        ref_range=str(props.get("ref_range") or "").strip(),
                         test_name=test_name,
                         evidence_id=evidence_id,
                         confidence=confidence,

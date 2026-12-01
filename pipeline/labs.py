@@ -102,3 +102,93 @@ def lab_row_triples(row: Dict[str, str], date: Optional[str]) -> List[Dict]:
              "object_label": "LabResult", "object_name": row["test"],
              "properties": {"value": row["value"], "unit": row["unit"], "date": date or "",
                             "ref_range": row.get("ref_range", "")}}]
+
+
+# --- QUALITY_PLAN 5.3, second part: lab-value and trend answers stated by code ---------------
+
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
+           "october", "november", "december")
+_MONTH_YEAR = re.compile(r"\b(" + "|".join(_MONTHS) + r"|" + "|".join(m[:3] for m in _MONTHS) + r")\.?,?\s+((?:19|20)\d{2})\b")
+
+
+def question_date(question: str) -> Optional[str]:
+    """The date a question asks about: '2016-12-03', a month '2016-12', or None."""
+    from pipeline.normalize import normalize_date
+    day = normalize_date(question or "")
+    if day:
+        return day
+    m = _MONTH_YEAR.search((question or "").lower())
+    if m:
+        return f"{m.group(2)}-{[x[:3] for x in _MONTHS].index(m.group(1)[:3]) + 1:02d}"
+    return None
+
+
+def question_lab_tests(question: str, known: "set[str]") -> List[str]:
+    """Every lab test the question names, resolved through the lab dictionary (longest phrase first)."""
+    words = re.findall(r"[a-z0-9()./-]+", (question or "").lower())
+    asked: List[str] = []
+    for size in (3, 2, 1):
+        for i in range(len(words) - size + 1):
+            name = resolve_lab_test_name(" ".join(words[i:i + size]))
+            if name in known and name not in asked:
+                asked.append(name)
+    return asked
+
+
+def _direction(points: List[Dict]) -> str:
+    first, last = points[0].get("flag") or "normal", points[-1].get("flag") or "normal"
+    if first in ("low", "high") and last == "normal":
+        return "improving: the first value was outside the reference range, the latest is within it"
+    if first == "normal" and last in ("low", "high"):
+        return f"worsening: the first value was within the reference range, the latest is {last}"
+    if first == last and first in ("low", "high"):
+        return f"persistently {first}"
+    return "within the reference range at the first and latest values"
+
+
+def lab_template_facts(patient_id: str, points: List[Dict], trend: bool = False) -> List[Dict]:
+    """
+    Template facts for lab questions: one line per recorded result, worded and flagged by
+    code and cited to that result's own evidence; for a trend, one number-free line on the
+    direction per test. points: {test, value, unit, ref_range, flag, date, evidence_id, confidence}.
+    """
+    by_test: Dict[str, Dict[tuple, Dict]] = {}
+    for p in points:
+        by_test.setdefault(p["test"], {}).setdefault((str(p.get("date") or ""), str(p.get("value"))), p)
+    facts: List[Dict] = []
+    for test, uniq in by_test.items():
+        series = sorted(uniq.values(), key=lambda p: str(p.get("date") or ""))
+        for p in series:
+            ref = f" (reference {p['ref_range']})" if p.get("ref_range") else ""
+            flag = f" [{p['flag']}]" if p.get("flag") else ""
+            text = f"{test}: {p.get('value')} {p.get('unit') or ''}{ref}{flag} on {p.get('date') or 'an undated report'}"
+            facts.append({"text": " ".join(text.split()), "patient_id": patient_id,
+                          "evidence_id": p.get("evidence_id") or "", "confidence": p.get("confidence") or 1.0,
+                          "template": True})
+        if trend:
+            text = (f"{test}: only one recorded value, so no trend" if len(series) < 2
+                    else f"{test} over time: {_direction(series)}")
+            facts.append({"text": text, "patient_id": patient_id, "evidence_id": series[-1].get("evidence_id") or "",
+                          "confidence": 1.0, "template": True})
+    return facts
+
+
+def lab_answer_facts(patient_id: str, question: str, points: List[Dict], trend: bool,
+                     complete: bool = True) -> Optional[List[Dict]]:
+    """
+    Template facts for a lab question, or None to leave it to normal retrieval: when it names
+    no test, when it names a date with no result recorded that day, or when the series may be
+    incomplete (printed rows only, no graph: the handwritten flowsheets are page text) and the
+    question is not about one day. A question naming a date is never a trend.
+    """
+    tests = question_lab_tests(question, {p["test"] for p in points})
+    if not tests:
+        return None
+    chosen = [p for p in points if p["test"] in tests]
+    when = question_date(question)
+    if when:
+        chosen = [p for p in chosen if str(p.get("date") or "").startswith(when)]
+        return lab_template_facts(patient_id, chosen, False) if chosen else None
+    if not complete:
+        return None
+    return lab_template_facts(patient_id, chosen, trend)

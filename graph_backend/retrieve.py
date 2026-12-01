@@ -30,6 +30,7 @@ load_dotenv()
 from graph_backend.build import get_driver, get_driver_for_patient
 from core.llm_client import chat, parse_json_object
 from core.search import attach_source_text, search_evidence
+from pipeline.labs import lab_answer_facts
 from pipeline.normalize import resolve_lab_test_name
 
 
@@ -615,6 +616,36 @@ def get_improvement_trend(
     return results
 
 
+def get_lab_template_facts(
+    patient_id: str,
+    question: str,
+    trend: bool,
+    driver=None,
+) -> Optional[List[Dict[str, Any]]]:
+    """
+    QUALITY_PLAN 5.3: the tests the question names (on its date, unless a trend), as template
+    facts stated by code with one citation per result. None when the question names no test.
+    """
+    should_close_driver = driver is None
+    driver = driver or get_driver_for_patient(patient_id)
+    query = """
+    MATCH (p:Patient {patient_id: $patient_id})-[:HAS_REPORT]->(r:Report)-[rel1:HAS_RESULT]->(lr:LabResult)-[:OF_TEST]->(lt:LabTest)
+    RETURN lt.canonical_name AS test_name, lr.value AS value, lr.unit AS unit, lr.ref_range AS ref_range,
+           lr.abnormal_flag AS abnormal_flag, coalesce(lr.result_date, lr.date, r.report_date) AS date,
+           rel1.evidence_id AS evidence_id, rel1.confidence AS confidence
+    """
+    try:
+        with driver.session() as session:
+            rows = _resolve_lab_rows(session.run(query, patient_id=patient_id))
+    finally:
+        if should_close_driver:
+            driver.close()
+    points = [{"test": r["test_name"], "value": r.get("value"), "unit": r.get("unit"),
+               "ref_range": r.get("ref_range"), "flag": r.get("abnormal_flag"), "date": r.get("date"),
+               "evidence_id": r.get("evidence_id"), "confidence": r.get("confidence")} for r in rows]
+    return lab_answer_facts(patient_id, question, points, trend)
+
+
 def get_specific_lab_value(
     patient_id: str,
     test_name: str,
@@ -951,6 +982,7 @@ def retrieve(
     print(f"[*] Graph Retrieval Intents: {intents} for patients: {patient_ids}")
 
     all_facts: List[Dict[str, Any]] = []
+    lab_templated: Dict[str, Optional[List[Dict[str, Any]]]] = {}
 
     # Loop per patient_id (SRS FR-6.2.4)
     for p_id in patient_ids:
@@ -975,6 +1007,13 @@ def retrieve(
                             break
                     facts = get_improvement_trend(patient_id=p_id, test_name=test_match, driver=p_driver)
                     all_facts.extend(facts)
+
+                elif intent in ("specific_lab_value", "lab_trend") and lab_templated.get(p_id) is not None:
+                    continue  # both lab intents matched; the template already answered both
+
+                elif intent in ("specific_lab_value", "lab_trend") and (templated := lab_templated.setdefault(
+                        p_id, get_lab_template_facts(p_id, question, "lab_trend" in intents, p_driver))) is not None:
+                    all_facts.extend(templated)  # QUALITY_PLAN 5.3: stated by code, cited per result
 
                 elif intent == "specific_lab_value":
                     # Extract test name and date hints

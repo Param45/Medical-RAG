@@ -169,13 +169,19 @@ class TestStructuredFactsAreNotFabricated:
         facts = resolve_structured_query(
             "what are my hemoglobin and creatinine trends?", "patient_a", structured
         )
-        by_name = {f["text"].split(":")[0]: f["text"] for f in facts}
+        by_name: dict = {}
+        for f in facts:  # QUALITY_PLAN 5.3: one templated line per result, plus a trend line per test
+            by_name.setdefault(f["text"].split(":")[0].replace(" over time", ""), []).append(f)
 
         assert set(by_name) == {"Hemoglobin", "Serum Creatinine"}
+        assert all(f["template"] for f in facts)
+        hb = " ".join(f["text"] for f in by_name["Hemoglobin"])
         # Values from one test never appear under another's name.
-        assert "1.1" not in by_name["Hemoglobin"]
-        assert "8.2" not in by_name["Serum Creatinine"]
-        assert "improving" in by_name["Hemoglobin"]
+        assert "1.1" not in hb
+        assert "8.2" not in " ".join(f["text"] for f in by_name["Serum Creatinine"])
+        assert "improving" in hb
+        # Each result cites its own evidence.
+        assert [f["evidence_id"] for f in by_name["Hemoglobin"][:2]] == ["ev1", "ev2"]
 
     def test_a_single_point_is_not_called_a_trend(self):
         facts = resolve_structured_query(
@@ -189,7 +195,7 @@ class TestStructuredFactsAreNotFabricated:
                 ],
             },
         )
-        assert "not enough data points" in facts[0]["text"]
+        assert "only one recorded value, so no trend" in facts[-1]["text"]
 
 
 class TestCanonicalNamesAreNotCollapsed:

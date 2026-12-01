@@ -277,7 +277,8 @@ def build_structured_facts(
                 MATCH (p:Patient {patient_id: $pid})-[:HAS_REPORT]->(r:Report)-[rel:HAS_RESULT]->(lr:LabResult)-[:OF_TEST]->(lt:LabTest)
                 RETURN lt.canonical_name AS test, lr.value AS value, lr.unit AS unit,
                        coalesce(lr.result_date, lr.date, r.report_date) AS date,
-                       lr.abnormal_flag AS abnormal_flag, rel.evidence_id AS evidence_id
+                       lr.abnormal_flag AS abnormal_flag, lr.ref_range AS ref_range,
+                       rel.evidence_id AS evidence_id
                 ORDER BY date ASC, lt.canonical_name ASC
                 """,
                 pid=patient_id,
@@ -289,6 +290,7 @@ def build_structured_facts(
                     "unit": rec.get("unit"),
                     "date": rec.get("date"),
                     "abnormal_flag": rec.get("abnormal_flag"),
+                    "ref_range": rec.get("ref_range"),
                     "evidence_id": rec.get("evidence_id"),
                 })
 
@@ -390,6 +392,20 @@ def build_structured_facts(
                         "planned_cycles": p_cycles,
                         "evidence_id": ev_id,
                     }
+
+    # Without a graph (the PageIndex-only image), printed lab results come from their
+    # parsed lab_row chunks (QUALITY_PLAN 2.1), each with its own date and evidence id.
+    if not structured_facts["lab_time_series"]:
+        for item in chunks_data:
+            lab = (item.get("metadata") or {}).get("lab") if item.get("chunk_type") == "lab_row" else None
+            if lab:
+                ev = item.get("evidence_record", {})
+                structured_facts["lab_time_series"].append({
+                    "test": lab["test"], "value": lab["value"], "unit": lab.get("unit"),
+                    "date": ev.get("result_date") or ev.get("report_date"), "abnormal_flag": lab.get("flag"),
+                    "ref_range": lab.get("ref_range"), "evidence_id": ev.get("evidence_id"),
+                })
+                structured_facts["lab_series_from"] = "printed_rows"  # flowsheet values are page text only
 
     return structured_facts
 
