@@ -469,7 +469,46 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     | A06 hemoglobin over time | not templated: the values are on the flowsheets, so page retrieval | stage 6 |
 
     - **Still to measure:** the full answer eval, with the model's explanation and the graph engine on a rebuilt graph, runs in stage 6 and in 8.6. A06's trend template becomes possible once the stage 6 extraction puts the flowsheet values in the graph.
-28a. **8.6** [runtime] Shadow upload, PageIndex half: upload the two PDFs as temp sessions and build them locally. Then run the answer eval against them (the upload number) and time the build (sets the upload latency budget). The graph half follows in stage 7.
+28a. ~~**8.6** [runtime] Shadow upload, PageIndex half: upload the two PDFs as temp sessions and build them locally. Then run the answer eval against them (the upload number) and time the build (sets the upload latency budget). The graph half follows in stage 7.~~ (done 2026-12-01: `eval/run_shadow_upload.py`; `run_answer_eval.py` and `run_report_eval.py` take `--as patient_a=temp_…`)
+    - **How it ran:** each PDF went through `ingest_user_report`, the app's own upload function, as a temp session (`temp_00000000000a` / `…b`). External APIs were off and every model was local: MinerU OCR, Qwen2.5-7B Q4_K_M.
+      - The app purges temp sessions when its process exits (`atexit`). The eval scripts unregister that hook so the sessions outlive the run; the app keeps it.
+      - Any other process that imports `services.temp_session` still purges them on exit, the test suite included. Rebuild them with `run_shadow_upload.py` (about an hour) before scoring them again.
+      - Questions are asked of the temp sessions under the dataset labels ("Patient A"). Citations are mapped back to dataset ids for scoring.
+    - **Build time** (this machine, 16 threads; a 4 vCPU host is not measured yet):
+
+    | Upload | Pages | Total | Render | OCR | Split + chunk | PageIndex tree (local summaries) |
+    |---|---|---|---|---|---|---|
+    | Patient A | 36 | 34 min | 40 s | 20 min (33 s/page) | 9 s | 13.5 min (19 reports) |
+    | Patient B | 40 | 26 min | 44 s | 14 min (21 s/page) | 4 s | 11 min (22 reports) |
+
+    - **Answers, PageIndex on the uploads** (39 questions, local model only). Stage 2's run on the old local OCR text is shown for reference only; the code differs in many ways since then.
+
+    | | Fact recall | Forbidden hits | Correct refusals | False refusals | Right page | Number faithfulness | Mean s/question |
+    |---|---|---|---|---|---|---|---|
+    | **Upload (now)** | **0.62** | 6 (3 questions) | **5/5** | 3 | 0.82 | **1.00** | 136 |
+    | Stage 2, old local text | 0.57 | 3 (3 questions) | 4/5 | 6 | 0.79 | 0.78 | 122 |
+
+    - **By patient:** recall is 0.75 on patient A, 0.45 on patient B and 0.58 on the group questions.
+    - **The lab templates (item 28) answer on the upload:** A05, A07 and A08 were correct in 6–9 s, each cited to its own lab row.
+    - **Lab rows:** the upload has the same 22 as the Azure text.
+    - **Forbidden hits:**
+      - A04 and A03 say Herceptin was given or received. Page 5's protocol line reads "Taxol D1,D8,D15 + Herceptin wkly", and the model takes the protocol for administration. The fact sheet marks it "in protocol, not recorded as given".
+      - B07 opens with "the cancer has spread to the bones", then quotes the scan's "no definite evidence of skeletal metastasis".
+      - A04 and B07 were already wrong in stage 2, so these are answer-step errors, not upload errors.
+    - **Report types and dates on local OCR text: 0.54 and 0.57** (Azure text: 1.00 and 0.80). Local OCR never marks a page handwritten, so the item 23 rules for handwritten pages never fire. On patient A, page 24 (a handwritten note naming a PET-CT) takes the PET-CT anchor, and the twelve visit notes after it merge into one "PET-CT report" dated 2004.
+      - Measured offline by re-splitting the uploads' OCR with a handwriting signal:
+
+      | Handwritten signal for splitting | Types | Dates |
+      |---|---|---|
+      | none (shipped) | 0.54 | 0.57 |
+      | `low_legibility` (< 0.85) | 0.86 | 0.48 |
+      | OCR confidence < 0.90 | 0.89 | 0.55 |
+      | Azure's handwritten labels (ceiling) | 0.92 | 0.55 |
+
+      - The 0.90 cut nearly reaches the ceiling for types (it also marks A7, a printed flowsheet). Dates stay low whatever the signal, because local OCR misreads the handwritten dates themselves.
+    - **Proposed next** (not done here):
+      - (a) Use confidence < 0.90 as the upload's handwriting signal for splitting, then rebuild the shadow sessions and re-run.
+      - (b) The answer-step errors (protocol read as given, a lead sentence contradicting its own quote) belong to 5.4 and the stage 7 answer work.
 
 ### Stage 6: persistent rebuild (paid, ~$0.40–0.70)
 29. **3.1** verification and **3.2** summaries.
@@ -506,8 +545,8 @@ The answer targets apply twice: once to the persistent patients (data built with
 | Expected-fact recall | set after the baseline; must not fall when 5.4 starts removing claims |
 | Local OCR word recall vs Azure (uploads) | 0.75 all pages, 0.87 printed (after 1.1/1.2); must not fall. Lab results recovered: 21/22 |
 | Answer latency, 4 vCPU | measure first; 4.5 and 6.1 should cut it |
-| Upload build time (OCR to finished graph/tree), 4 vCPU | measure in 8.6 first; the latency budget is set from it |
-| Report dates from the rules alone (what uploads get) | measured 0.80 on Azure text (2.4); on local OCR text, measure in 8.6 |
+| Upload build time (OCR to finished graph/tree), 4 vCPU | PageIndex: 26–34 min for 36–40 pages on a 16-thread machine (8.6); 4 vCPU still to measure. OCR is ~60%, the tree's local summaries ~40% |
+| Report dates from the rules alone (what uploads get) | 0.80 on Azure text (2.4); **0.57 on local OCR text** (8.6), types 0.54; a handwriting signal brings types to 0.89 (proposed) |
 
 ## 7. Deliberately not planned
 

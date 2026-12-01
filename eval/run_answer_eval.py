@@ -133,6 +133,13 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _as_dataset_id(text: str, back: Dict[str, str]) -> str:
+    """Temp-session ids in an answer or citation, written back as the dataset patient's, for scoring."""
+    for tid, pid in back.items():
+        text = text.replace(tid, pid)
+    return text
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--label", required=True)
@@ -140,7 +147,18 @@ def main() -> None:
     ap.add_argument("--questions", default="eval/answer_questions.json")
     ap.add_argument("--ids", default="", help="comma-separated question ids to run (default: all)")
     ap.add_argument("--rescore", default="", help="re-score the saved answers of this label instead of asking")
+    ap.add_argument("--as", dest="as_temp", default="",
+                    help="ask temp sessions instead (8.6 shadow upload): patient_a=temp_...,patient_b=temp_...")
     args = ap.parse_args()
+    temp = dict(pair.split("=", 1) for pair in args.as_temp.split(",") if "=" in pair)
+    back = {v: k for k, v in temp.items()}
+    if temp:
+        import atexit
+        from core.patients import get_display_label, register_patient
+        from services import temp_session
+        atexit.unregister(temp_session.purge_all_temporary_data)  # keep the shadow sessions
+        for pid, tid in temp.items():
+            register_patient(tid, get_display_label(pid), is_temp=True)  # "Patient A", as the questions name it
 
     spec = json.loads(Path(args.questions).read_text(encoding="utf-8"))
     questions = spec["questions"]
@@ -148,7 +166,8 @@ def main() -> None:
         wanted = {i.strip() for i in args.ids.split(",") if i.strip()}
         questions = [q for q in questions if q["id"] in wanted]
 
-    evidence_text = load_evidence_text(sorted({p for q in questions for p in q["patients"]}))
+    evidence_text = load_evidence_text(sorted({temp.get(p, p) for q in questions for p in q["patients"]}))
+    evidence_text = {_as_dataset_id(k, back): v for k, v in evidence_text.items()}
     rows: List[Dict[str, Any]] = []
     if args.rescore:
         saved = json.loads((ROOT / "data" / "eval_runs" / f"answers_{args.rescore}.json").read_text(encoding="utf-8"))
@@ -167,9 +186,9 @@ def main() -> None:
         row: Dict[str, Any] = {"id": q["id"], "uc": q["uc"], "mode": q["mode"], "patients": q["patients"],
                                "question": q["question"], "not_documented": bool(q.get("not_documented"))}
         try:
-            result = answer_question(q["question"], q["mode"], q["patients"], args.backend)
-            row["answer"] = result.get("answer", "")
-            row["citations"] = result.get("citations", [])
+            result = answer_question(q["question"], q["mode"], [temp.get(p, p) for p in q["patients"]], args.backend)
+            row["answer"] = _as_dataset_id(result.get("answer", ""), back)
+            row["citations"] = [_as_dataset_id(c, back) for c in result.get("citations", [])]
             row["score"] = score_question(q, row["answer"], row["citations"], evidence_text)
         except Exception as exc:  # one failing question must not lose the run
             row["error"] = f"{type(exc).__name__}: {exc}"
@@ -182,7 +201,7 @@ def main() -> None:
               + (f" ERROR {row['error']}" if row.get("error") else ""), flush=True)
 
     summary = summarize(rows)
-    meta = {"label": args.label, "backend": args.backend, "questions_file": args.questions,
+    meta = {"label": args.label, "backend": args.backend, "questions_file": args.questions, "as_temp": temp,
             "model": os.getenv("LLM_MODEL"), "ran": time.strftime("%Y-%m-%d %H:%M")}
     if args.rescore:
         meta["rescored_from"] = args.rescore

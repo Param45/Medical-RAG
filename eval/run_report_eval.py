@@ -61,15 +61,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--resplit", action="store_true")
     ap.add_argument("--show", action="store_true", help="list the wrong pages")
+    ap.add_argument("--as", dest="as_temp", default="",
+                    help="score temp sessions' spans (8.6 shadow upload): patient_a=temp_...,patient_b=temp_...")
     args = ap.parse_args()
+    temp = dict(pair.split("=", 1) for pair in args.as_temp.split(",") if "=" in pair)
     total = {"pages": 0, "type_ok": 0, "dated_pages": 0, "date_ok": 0, "date_missing": 0}
     for pid in PATIENTS:
         sheet = json.loads((ROOT / "eval" / "facts" / f"{pid}.json").read_text(encoding="utf-8"))["pages"]
         if args.resplit:
             from pipeline.split_reports import split_patient_reports
-            spans = [r.to_dict() for r in split_patient_reports(pid)]
+            spans = [r.to_dict() for r in split_patient_reports(temp.get(pid, pid))]
         else:
-            spans = json.loads((ROOT / "data" / "reports" / f"{pid}.json").read_text(encoding="utf-8"))
+            spans = json.loads((ROOT / "data" / "reports" / f"{temp.get(pid, pid)}.json").read_text(encoding="utf-8"))
         s = score(sheet, spans)
         for k in total:
             total[k] += s[k]
