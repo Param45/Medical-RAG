@@ -12,7 +12,6 @@ from graph_backend.retrieve import (
     get_diagnoses,
     get_medication_history,
     get_staging_and_biomarkers,
-    open_ended_query,
     retrieve,
 )
 
@@ -179,15 +178,12 @@ class TestRetrieveOrchestration:
         assert mock_get_st_bm.call_count == 2
 
 
-@patch("graph_backend.retrieve.open_ended_query")
 @patch("graph_backend.retrieve.classify_intents", return_value=["open_ended"])
-def test_uncovered_question_is_answered_from_text_not_llm_cypher(_intents, mock_cypher, monkeypatch):
-    monkeypatch.delenv("GRAPH_LLM_CYPHER", raising=False)
+def test_uncovered_question_is_answered_from_text(_intents):
     passage = {"text": "Echo: EF 60%", "patient_id": "patient_b", "evidence_id": "ev_echo", "confidence": 1.0}
     with patch("graph_backend.retrieve.search_evidence", return_value=[passage]) as search:
         facts = retrieve("Is my heart OK?", ["patient_b"], driver=MagicMock())
     assert facts == [passage]
-    mock_cypher.assert_not_called()
     assert search.call_args.kwargs["k"] == 5
 
 

@@ -9,7 +9,6 @@ Maps to BUILD_GUIDE Task 2.4 and SRS FR-6.2.1–FR-6.2.4.
 """
 
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -27,7 +26,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-from graph_backend.build import get_driver, get_driver_for_patient
+from graph_backend.build import get_driver_for_patient
 from core.llm_client import chat, parse_json_object
 from core.search import attach_source_text, search_evidence
 from pipeline.labs import lab_answer_facts
@@ -368,7 +367,8 @@ def get_chemo_cycle_status(
                 """,
                 patient_id=patient_id,
             )
-            cycles = [dict(rec) for rec in admin_records]
+            # An administration with no cycle number cannot be counted (seen in uploads).
+            cycles = [c for c in map(dict, admin_records) if isinstance(c.get("cycle_number"), int) and c["cycle_number"] > 0]
 
             # Get treatment plan
             plan_records = session.run(
@@ -386,9 +386,9 @@ def get_chemo_cycle_status(
 
             if cycles:
                 # Deterministic computation: completed = MAX(cycle_number)
-                max_cycle = max(c["cycle_number"] for c in cycles if c.get("cycle_number") and c["cycle_number"] > 0)
+                max_cycle = max(c["cycle_number"] for c in cycles)
                 regimen = cycles[0].get("regimen", "chemotherapy")
-                cycle_dates = [f"Cycle {c['cycle_number']} on {c.get('date', 'undated')}" for c in cycles if c.get("cycle_number", 0) > 0]
+                cycle_dates = [f"Cycle {c['cycle_number']} on {c.get('date', 'undated')}" for c in cycles]
 
                 if plans:
                     planned = plans[0].get("planned_cycles", -1)
@@ -425,7 +425,7 @@ def get_chemo_cycle_status(
                 })
             else:
                 results.append({
-                    "text": "[PRE-COMPUTED] No chemotherapy cycle administration records found in the graph.",
+                    "text": "[PRE-COMPUTED] No numbered chemotherapy cycle records found in the graph.",
                     "patient_id": patient_id,
                     "evidence_id": "",
                     "confidence": 1.0,
@@ -839,126 +839,6 @@ def classify_intents(question: str) -> List[str]:
     return ["open_ended"]
 
 
-# Clauses that mutate or leak: the open-ended path runs model-authored Cypher, so a
-# hallucinated write would destroy records and a dropped WHERE would cross patients.
-_CYPHER_WRITE_CLAUSES = re.compile(
-    r"\b(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV|CALL\s*\{|apoc\.)",
-    re.IGNORECASE,
-)
-
-
-def assert_read_only_patient_scoped(cypher_query: str) -> str:
-    """
-    Validate model-generated Cypher before execution.
-
-    Raises ValueError unless the statement is a single read-only query that is
-    still scoped by the $patient_ids parameter.
-    """
-    q = (cypher_query or "").strip().rstrip(";")
-    if not q:
-        raise ValueError("empty Cypher query")
-    if ";" in q:
-        raise ValueError("multiple statements are not allowed")
-
-    match = _CYPHER_WRITE_CLAUSES.search(q)
-    if match:
-        raise ValueError(f"write/procedure clause '{match.group(0).strip()}' is not allowed")
-    if "$patient_ids" not in q:
-        raise ValueError("query is not scoped by $patient_ids")
-
-    return q
-
-
-def _llm_cypher_enabled() -> bool:
-    """Model-written Cypher is off by default: a 7B writes it unreliably and it is a
-    query-injection surface. BM25 passages answer uncovered questions instead."""
-    return os.getenv("GRAPH_LLM_CYPHER", "false").strip().lower() in ("1", "true", "yes")
-
-
-def open_ended_query(
-    patient_ids: List[str],
-    question: str,
-    driver=None,
-) -> List[Dict[str, Any]]:
-    """
-    Fallback LLM-generated Cypher query for open-ended questions (SRS FR-6.2.2).
-    Always parameterized by $patient_ids for strict scoping defense-in-depth.
-    """
-    should_close_driver = False
-    if driver is None:
-        driver = get_driver_for_patient(patient_ids[0]) if patient_ids else get_driver()
-        should_close_driver = True
-
-    schema_description = """
-    Nodes:
-    - Patient {patient_id, display_label}
-    - Report {report_id, patient_id, report_type, report_date, comparison_text, compared_to_ref}
-    - Diagnosis {canonical_name}
-    - Procedure {canonical_name}
-    - Medication {canonical_name}
-    - Regimen {canonical_name}
-    - LabTest {canonical_name}
-    - LabResult {value, unit, date, result_date, abnormal_flag}
-    - Staging {t, n, m, date}
-    - Biomarker {marker, value, date}
-    - ChemoAdministration {admin_id, cycle_number, date, regimen, medications}
-    - TreatmentPlan {plan_id, regimen, planned_cycles, confidence_note}
-    Relationships:
-    - (p:Patient)-[:HAS_REPORT]->(r:Report)
-    - (r:Report)-[rel:STATES_DIAGNOSIS]->(d:Diagnosis)
-    - (p:Patient)-[rel:UNDERWENT {date}]->(pr:Procedure)
-    - (r:Report)-[rel:ADMINISTERED {dose, cycle}]->(m:Medication)
-    - (r:Report)-[rel:ADMINISTERED]->(reg:Regimen)
-    - (reg:Regimen)-[rel:CONTAINS]->(m:Medication)
-    - (r:Report)-[rel1:HAS_RESULT]->(lr:LabResult)-[rel2:OF_TEST]->(lt:LabTest)
-    - (r:Report)-[rel:HAS_STAGING]->(st:Staging)
-    - (r:Report)-[rel:HAS_BIOMARKER]->(b:Biomarker)
-    - (r:Report)-[rel:SUGGESTS_TEST {date}]->(lt:LabTest or pr:Procedure)
-    - (r:Report)-[rel:HAS_CHEMO_ADMIN]->(ca:ChemoAdministration)
-    - (r:Report)-[rel:HAS_TREATMENT_PLAN]->(tp:TreatmentPlan)
-    Every relationship carries 'evidence_id' and 'confidence'.
-    """
-
-    prompt = (
-        f"You are a Neo4j Cypher expert. Generate a single Cypher query to answer this clinical question:\n"
-        f"Question: \"{question}\"\n\n"
-        f"SCHEMA:\n{schema_description}\n\n"
-        f"REQUIREMENTS:\n"
-        f"1. You MUST filter on: WHERE p.patient_id IN $patient_ids\n"
-        f"2. Return at least: p.patient_id AS patient_id, rel.evidence_id AS evidence_id, rel.confidence AS confidence, and relevant entity properties.\n"
-        f"3. Return ONLY the raw Cypher query text without markdown quotes."
-    )
-
-    results: List[Dict[str, Any]] = []
-    try:
-        resp = chat([{"role": "user", "content": prompt}], task="inference").strip()
-        cypher_query = re.sub(r"^```(?:cypher)?\s*", "", resp)
-        cypher_query = assert_read_only_patient_scoped(re.sub(r"\s*```$", "", cypher_query))
-
-        with driver.session() as session:
-            records = session.run(cypher_query, patient_ids=patient_ids)
-            for rec in records:
-                d = dict(rec)
-                p_id = d.get("patient_id", patient_ids[0] if patient_ids else "unknown")
-                ev_id = d.get("evidence_id") or ""
-                conf = float(d.get("confidence") or 0.9)
-                fact_str = ", ".join(f"{k}: {v}" for k, v in d.items() if k not in ("evidence_id", "confidence"))
-                results.append({
-                    "text": fact_str,
-                    "patient_id": p_id,
-                    "evidence_id": ev_id,
-                    "confidence": conf,
-                    "raw_data": d,
-                })
-    except Exception as exc:
-        print(f"  [WARN] Open-ended Cypher execution failed: {exc}")
-    finally:
-        if should_close_driver and driver is not None:
-            driver.close()
-
-    return results
-
-
 def retrieve(
     question: str,
     patient_ids: List[str],
@@ -1060,9 +940,6 @@ def retrieve(
                     facts = get_staging_and_biomarkers(patient_id=p_id, driver=p_driver)
                     all_facts.extend(facts)
 
-                elif _llm_cypher_enabled():
-                    facts = open_ended_query(patient_ids=[p_id], question=question, driver=p_driver)
-                    all_facts.extend(facts)
 
         finally:
             if p_should_close and p_driver is not None:
@@ -1073,9 +950,10 @@ def retrieve(
         # failure it answered "Not documented" while the text held the answer),
         # and context the bare graph facts lack otherwise.
         all_facts.extend(summary_facts(p_id, question))  # QUALITY_PLAN 3.2
-        have = {f.get("evidence_id") for f in all_facts}
+        # A matching page is kept even when graph facts came from it: their 300-character
+        # excerpts are often the page header, and the page text holds the findings asked about.
         k = 3 if "open_ended" not in intents else 5
-        all_facts.extend(f for f in search_evidence(question, p_id, k=k) if f["evidence_id"] not in have)
+        all_facts.extend(search_evidence(question, p_id, k=k))
 
     # Several intents can retrieve the same row; keep the first occurrence of each fact.
     seen: Set[Tuple[str, str]] = set()

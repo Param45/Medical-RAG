@@ -1,6 +1,6 @@
 """
 Tests for the retrieval-quality fixes:
-lab test name resolution, multi-intent routing, read-only Cypher guard,
+lab test name resolution, multi-intent routing,
 per-patient prompt budgeting, and unfabricated structured facts.
 """
 
@@ -9,7 +9,6 @@ import pytest
 
 from pipeline.normalize import resolve_lab_test_name
 from graph_backend.retrieve import (
-    assert_read_only_patient_scoped,
     classify_intent,
     classify_intents,
     get_improvement_trend,
@@ -92,25 +91,6 @@ class TestMultiIntent:
             lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")),
         )
         assert classify_intents("Tell me about the weather") == ["open_ended"]
-
-
-class TestReadOnlyCypherGuard:
-    def test_allows_a_scoped_read(self):
-        q = "MATCH (p:Patient) WHERE p.patient_id IN $patient_ids RETURN p.patient_id"
-        assert assert_read_only_patient_scoped(q) == q
-
-    @pytest.mark.parametrize("query", [
-        "MATCH (n) WHERE n.patient_id IN $patient_ids DETACH DELETE n",
-        "MATCH (p) WHERE p.patient_id IN $patient_ids SET p.x = 1 RETURN p",
-        "MERGE (p:Patient {patient_id: 'x'}) RETURN p",
-        "MATCH (p:Patient) RETURN p",                                   # unscoped
-        "MATCH (p) WHERE p.patient_id IN $patient_ids RETURN p; DROP INDEX i",
-        "MATCH (p) WHERE p.patient_id IN $patient_ids RETURN apoc.version()",
-        "",
-    ])
-    def test_rejects_writes_and_unscoped_reads(self, query):
-        with pytest.raises(ValueError):
-            assert_read_only_patient_scoped(query)
 
 
 class TestFactsBlockBudget:

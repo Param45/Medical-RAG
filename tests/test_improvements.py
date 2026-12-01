@@ -92,6 +92,14 @@ class TestDeterministicGraphRetrieval:
         assert "Completed 4 of 8 planned cycles" in fact_text
         assert "4 cycle(s) remaining" in fact_text
 
+    def test_unnumbered_cycles_do_not_crash(self):
+        """An upload's graph held administrations with no cycle number: max() of nothing."""
+        mock_driver = MagicMock()
+        session = mock_driver.session.return_value.__enter__.return_value
+        session.run.side_effect = [[{"cycle_number": None, "regimen": "EC", "evidence_id": "ev"}], []]
+        facts = get_chemo_cycle_status("patient_b", driver=mock_driver)
+        assert "No numbered chemotherapy cycle" in facts[0]["text"]
+
     def test_get_suggested_vs_performed_calculation(self):
         mock_driver = MagicMock()
         mock_session = MagicMock()

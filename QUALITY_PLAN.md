@@ -592,9 +592,43 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       - Evidence ids are unchanged.
 
 ### Stage 7: full measurement, then Phase 2
-32. Answer eval on both engines over the persistent data. The answers come from the local model [runtime]; the data was built with the external models [build]. This is the first graph result.
-33. **4.6** Retire local Cypher writing: measurable only now; 4.2 replaces it.
-34. **0.4** [runtime] Shadow upload, graph half (8.6): needs Docker Desktop for the sandbox Neo4j. It gives the graph engine's upload number and build time.
+32. ~~Answer eval on both engines over the persistent data. The answers come from the local model [runtime]; the data was built with the external models [build]. This is the first graph result.~~ (done 2026-12-02: `stage7_pageindex`, `stage7_graph`; 39 questions, Qwen2.5-7B Q4_K_M, no errors)
+
+    | Run | Recall | Forbidden hits | False refusals | Right page | Number faithfulness | Mean seconds |
+    |---|---|---|---|---|---|---|
+    | Stage 3 PageIndex (`stage3_qwen25_q5km`) | 0.564 | 3 | 4 | 0.824 | 0.781 | 136 |
+    | Stage 7 PageIndex | **0.686** | 6 | 5 | 0.853 | 0.929 | 221 |
+    | Stage 7 graph | 0.599 | 1 | 9 | **0.882** | **0.989** | **71** |
+
+    - **PageIndex gains** come from the summaries (3.2): A03/A04 Herceptin, A12 first diagnosis and treatment, A17 CT findings, B01, A10. It is ~60% slower, because the summary lines lengthen the prompt.
+    - **The forbidden hits read by hand:**
+      - PageIndex has 2 real errors.
+        - A04: the local model turns the summary's "protocol listed … Herceptin wkly" into "Herceptin was given". The one claim matches two patterns.
+        - A19: a haemoglobin value from a lab table is read as HbA1c 9.7.
+      - B06 is ambiguous: the answer cites real 2018 chemotherapy after the recurrence, while the gold reads the question as asking about adjuvant treatment.
+      - B07 and G05 (and the graph's single hit, B07) are pattern false positives: "no definite scan evidence of skeletal metastasis", and "Patient B does not have bone metastases". The forbid patterns need a negation guard.
+    - **Graph refusals, A11–A17 (fixed in part):**
+      - `retrieve` dropped a keyword-search page whenever graph facts came from it. The model then saw only the facts' 300-character excerpts, often the page header. The filter is removed.
+      - Re-run (`stage7_graph_fix`): A11 0 → 1, A16 0 → 1, A17 0 → 0.5. That puts graph recall near 0.67 and false refusals near 6; this is an estimate, not a full re-run.
+      - Still missed: A14 (pleural fluid; "test" routes it to the lab template, which floods the budget with blood counts), A12/A13 (the 2004 history is on one handwritten note), G06 (mastectomy).
+    - **Two engines, two strengths:** PageIndex answers more. The graph is faster, almost never states a number its page lacks, and refuses rather than invents.
+33. ~~**4.6** Retire local Cypher writing: measurable only now; 4.2 replaces it.~~ (done 2026-12-02)
+    - Only G04 reaches the open-ended path. With `GRAPH_LLM_CYPHER=true` (`stage7_graph_cypher`), the model's Cypher failed with a syntax error, and the answer came from the text passages anyway: recall 0.6 both ways, 203 s against 86 s.
+    - `open_ended_query`, its flag and its read-only guard are deleted. Questions no template covers are answered from record text (4.2) and the summaries (3.2).
+34. ~~**0.4** [runtime] Shadow upload, graph half (8.6): needs Docker Desktop for the sandbox Neo4j. It gives the graph engine's upload number and build time.~~ (done 2026-12-02: `upload_graph`, local only)
+
+    | Upload run | Recall | Forbidden hits | False refusals | Right page | Number faithfulness | Mean seconds | Upload time A / B |
+    |---|---|---|---|---|---|---|---|
+    | PageIndex (`upload_pageindex_fixa`) | 0.594 | 5 | 4 | 0.848 | 1.00 | 156 | 28 / 18 min |
+    | Graph (`upload_graph`) | 0.621 (0.60 with B04) | 3 | 6 | 0.848 | 0.983 | 73 | 57 / 43 min |
+
+    - **Report eval:** the same as PageIndex's upload: types 0.91, dates 0.55 (the same pipeline up to step 6).
+    - **Upload time:** the graph's step 6 (local triple extraction, 129 and 108 triples) takes ~36 and ~29 min on top of OCR. The upload screen must say so.
+    - **Forbidden hits:**
+      - A04 (×2) is one real error: "Herceptin was given", read from the protocol line, the same as on the persistent data.
+      - B07 is a pattern false positive ("not documented that the cancer has spread to the bones").
+    - **Crash found:** B04 failed with `max()` of nothing. The upload's graph held chemotherapy administrations with no cycle number. `get_chemo_cycle_status` now counts numbered cycles only, with a test. Re-run (`upload_graph_B04`): B04 now refuses (recall 0) instead of crashing.
+    - **The upload gap is small on both engines:** graph persistent ~0.67 against upload 0.60; PageIndex 0.686 against 0.594.
 35. Phase 2: build and test both Docker images, including the WS8 checks:
     - the pre-build check that `data/graph/`, the trees and the evidence exist for both persistent patients;
     - inside the image, `ALLOW_EXTERNAL_APIS` is off and `openai` is not installed;
