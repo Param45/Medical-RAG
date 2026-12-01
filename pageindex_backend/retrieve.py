@@ -31,6 +31,7 @@ load_dotenv()
 from core.llm_client import chat
 from pipeline.labs import lab_answer_facts
 from pipeline.normalize import resolve_lab_test_name
+from pipeline.summaries import summary_facts
 from core.patients import get_display_label
 
 
@@ -716,6 +717,7 @@ def retrieve(
             pageindex_dir=pageindex_dir,
         )
         all_facts.extend(patient_facts)
+        all_facts.extend(summary_facts(p_id, question))  # QUALITY_PLAN 3.2
 
     return all_facts
 

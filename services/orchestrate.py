@@ -216,7 +216,7 @@ def generate_answer(
         f.get("evidence_id") for f in facts if f.get("evidence_id")
     }
 
-    core_facts = [f for f in facts if f.get("retrieval") != "bm25"]
+    core_facts = [f for f in facts if f.get("retrieval") not in ("bm25", "summary")]
     if core_facts and all(f.get("template") for f in core_facts):
         return _template_answer(question, core_facts, mode, valid_evidence_ids)
 

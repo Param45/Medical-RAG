@@ -32,6 +32,7 @@ load_dotenv()
 from core.engine import neo4j_enabled
 from core.llm_client import chat
 from pipeline.normalize import resolve_lab_test_name
+from pipeline.summaries import checked_summary
 from core.patients import all_patient_ids, get_display_label
 
 
@@ -106,6 +107,8 @@ def generate_report_summary(
             retry_delay_seconds=4.0,
         ).strip()
         summary = re.sub(r"<thought>.*?</thought>", "", summary, flags=re.DOTALL).strip()
+        # 5.4's check: a sentence stating a number or date the report lacks is removed.
+        summary = checked_summary(summary, f"{report_date or ''}\n{truncated_text}")
         return summary if summary else f"{report_type} ({report_date or 'undated'})."
     except Exception as exc:
         print(f"Warning: Failed to generate summary for {report_id}: {exc}")
@@ -162,6 +165,7 @@ def generate_root_summary(
             retry_delay_seconds=4.0,
         ).strip()
         summary = re.sub(r"<thought>.*?</thought>", "", summary, flags=re.DOTALL).strip()
+        summary = checked_summary(summary, summaries_block)
         return summary if summary else f"Clinical record overview for {display_label}."
     except Exception as exc:
         print(f"Warning: Failed to generate root summary for {patient_id}: {exc}")

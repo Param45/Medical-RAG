@@ -32,6 +32,7 @@ from core.llm_client import chat, parse_json_object
 from core.search import attach_source_text, search_evidence
 from pipeline.labs import lab_answer_facts
 from pipeline.normalize import resolve_lab_test_name
+from pipeline.summaries import summary_facts
 
 
 def _resolve_lab_rows(
@@ -1071,6 +1072,7 @@ def retrieve(
         # covered the question (model-written Cypher was the old fallback, and on
         # failure it answered "Not documented" while the text held the answer),
         # and context the bare graph facts lack otherwise.
+        all_facts.extend(summary_facts(p_id, question))  # QUALITY_PLAN 3.2
         have = {f.get("evidence_id") for f in all_facts}
         k = 3 if "open_ended" not in intents else 5
         all_facts.extend(f for f in search_evidence(question, p_id, k=k) if f["evidence_id"] not in have)

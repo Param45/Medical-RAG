@@ -146,6 +146,12 @@ class TestCypherTemplates:
 class TestRetrieveOrchestration:
     """Tests for retrieve public entry point."""
 
+    @pytest.fixture(autouse=True)
+    def _no_record_summary(self):
+        """The real build-time summaries (3.2) would add lines; tested in test_summaries."""
+        with patch("graph_backend.retrieve.summary_facts", return_value=[]):
+            yield
+
     @patch("graph_backend.retrieve.get_diagnoses")
     @patch("graph_backend.retrieve.search_evidence", return_value=[])
     def test_retrieve_individual_patient(self, _search, mock_get_diag):

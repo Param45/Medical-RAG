@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 
 # Ensure project root is in sys.path
@@ -32,7 +32,7 @@ load_dotenv()
 
 from core.external import require_build_access
 from core.patients import all_patient_ids, get_display_label
-from core.llm_client import chat, parse_json_list
+from core.llm_client import chat, parse_json_list, parse_json_object
 from pipeline.labs import lab_row_triples, printed_range_flag
 from pipeline.markers import canonical_marker, marker_triples
 from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
@@ -653,6 +653,83 @@ def extract_triples(
         return []
 
 
+VERIFY_SYSTEM_PROMPT = """You check facts extracted from one page of a medical record against that page's text.
+For each numbered fact give a verdict:
+- "keep": the page states this fact about the patient, with this value and date.
+- "drop": the page does not state it; or negates it ("no ascites", "negative for metastasis"); or it is only
+  suspected, equivocal or a differential; or it is a drug, test or procedure the page only plans, advises or lists
+  in a protocol, recorded as given or done (a plan is right only as HAS_TREATMENT_PLAN or SUGGESTS_TEST).
+- "fix": the page states the fact but its value or date is wrong; give "value" and/or "date" exactly as the page writes them.
+Reply with JSON only."""
+
+VERIFY_JSON_SCHEMA = {
+    "type": "object", "required": ["checks"],
+    "properties": {"checks": {"type": "array", "items": {
+        "type": "object", "required": ["fact", "verdict"],
+        "properties": {"fact": {"type": "integer"}, "verdict": {"type": "string", "enum": ["keep", "drop", "fix"]},
+                       "value": {"type": "string"}, "date": {"type": "string"}, "reason": {"type": "string"}}}}},
+}
+
+
+def verify_triples(
+    chunk_text: str,
+    triples: List[Dict[str, Any]],
+    report_meta: Dict[str, Any],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    QUALITY_PLAN 3.1 [build]: a second external-model call checks each extracted fact
+    against its page; dropped facts go, wrong values and dates are corrected. A value the
+    page does not contain is dropped by code first, and a correction must also be on the
+    page. Returns (kept, audit). A failed call keeps the facts as extracted.
+    """
+    from core.answer_check import evidence_number_tokens, number_tokens
+
+    page_numbers = evidence_number_tokens(f"{report_meta.get('report_date') or ''}\n{chunk_text}")
+    on_page = lambda s: number_tokens(str(s or "")) <= page_numbers  # noqa: E731
+    audit: List[Dict[str, Any]] = []
+    candidates = []
+    for t in triples:
+        if on_page((t.get("properties") or {}).get("value")):
+            candidates.append(t)
+        else:
+            audit.append({"triple": t, "verdict": "drop", "reason": "value not on the page (code)"})
+    if not candidates:
+        return [], audit
+
+    listing = "\n".join(
+        f"{i}. {t.get('relation')} {t.get('object_label')} '{t.get('object_name')}' "
+        f"{json.dumps(t.get('properties') or {}, ensure_ascii=False)}" for i, t in enumerate(candidates, 1))
+    try:
+        reply = chat(
+            messages=[{"role": "user", "content": (
+                f"Record date: {report_meta.get('report_date') or 'unknown'}\n\nPAGE TEXT:\n\"\"\"\n"
+                f"{chunk_text[:3500]}\n\"\"\"\n\nFACTS:\n{listing}")}],
+            system=VERIFY_SYSTEM_PROMPT, task="build", use_external=True, json_schema=VERIFY_JSON_SCHEMA,
+            max_retries=2, retry_delay_seconds=4.0)
+        checks = {c.get("fact"): c for c in (parse_json_object(reply) or {}).get("checks") or [] if isinstance(c, dict)}
+    except Exception as exc:
+        print(f"  [WARN] Verification failed for {report_meta.get('report_id')}: {exc}; keeping the facts as extracted")
+        return candidates, audit
+
+    kept = []
+    for i, t in enumerate(candidates, 1):
+        check = checks.get(i) or {"verdict": "keep"}  # unanswered: the extraction stands
+        verdict, reason = check.get("verdict"), check.get("reason", "")
+        if verdict == "fix":
+            fixes = {k: str(check[k]).strip() for k in ("value", "date") if str(check.get(k) or "").strip()}
+            if not fixes or not all(on_page(v) for v in fixes.values()):
+                verdict, reason = "drop", f"correction not on the page: {reason}"
+            else:
+                t = {**t, "properties": {**(t.get("properties") or {}), **fixes}}
+        if verdict == "drop":
+            audit.append({"triple": t, "verdict": "drop", "reason": reason})
+            continue
+        if verdict == "fix":
+            audit.append({"triple": t, "verdict": "fix", "reason": reason})
+        kept.append(t)
+    return kept, audit
+
+
 def write_triples_to_neo4j(
     driver,
     patient_id: str,
@@ -1083,6 +1160,8 @@ def build_graph_for_patient(
             )
         cached = json.loads(cache_file.read_text(encoding="utf-8"))
     extracted: Dict[str, List[Dict[str, Any]]] = {}
+    verification: Dict[str, List[Dict[str, Any]]] = {}  # dropped and corrected facts, for audit
+    from core.patients import is_temp_patient
 
     should_close_driver = False
     if driver is None:
@@ -1121,6 +1200,9 @@ def build_graph_for_patient(
             else:
                 print(f"[{idx}/{len(chunks_data)}] Extracting triples for {evidence_id} ...", end=" ", flush=True)
                 triples = extract_triples(raw_text, norm_entities, report_meta)
+                if triples and not is_temp_patient(patient_id):  # QUALITY_PLAN 3.1, build only
+                    triples, checked = verify_triples(raw_text, triples, report_meta)
+                    verification[evidence_id] = checked
                 extracted[evidence_id] = triples
             if parsed_tests:  # the page's printed results already came from its lab_row chunks
                 triples = [t for t in triples if not (t.get("relation") == "HAS_RESULT" and resolve_lab_test_name(
@@ -1152,10 +1234,13 @@ def build_graph_for_patient(
 
         # Only after every chunk succeeded, so a build that dies midway keeps the old cache.
         # Upload-sandbox patients are never cached: their data must not outlive the session.
-        from core.patients import is_temp_patient
         if not from_cache and not is_temp_patient(patient_id):
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(json.dumps(extracted, ensure_ascii=False, indent=1), encoding="utf-8")
+            cache_file.with_name(f"{patient_id}_verification.json").write_text(
+                json.dumps({k: v for k, v in verification.items() if v}, ensure_ascii=False, indent=1), encoding="utf-8")
+            stats["facts_dropped"] = sum(a["verdict"] == "drop" for v in verification.values() for a in v)
+            stats["facts_fixed"] = sum(a["verdict"] == "fix" for v in verification.values() for a in v)
 
     finally:
         if should_close_driver and driver is not None:

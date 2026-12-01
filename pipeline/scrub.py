@@ -34,7 +34,8 @@ _NAME_LABEL = (r"(?:patient'?s?|\bpt\.?|client'?s?|f/h|husband'?s?|father'?s?|gu
 # Hindi पता = address, दूरभाष = phone; "Vill.", "Teh.", "Distt." open an address ("P.O." is left: per oral).
 _ID_LABEL = (r"\buhid(?:\s*no)?|\birch\s*no|\bhosp\.?\s*reg\.?\s*no|\breg\.?\s*no|\bcr\.?\s*no|\bmrd\s*no"
              r"|\b[io]pd\s*no|\bphone(?:\s*no)?|\bmobile(?:\s*no)?|\bmob\.?\s*no|\bcontact\s*no|\baddress"
-             r"|पता(?=[\s:|])|दूरभाष|\bvill(?:age)?\b\.?|\bteh(?:sil)?\.|\bdistt\.|\bdistrict\b")  # not "Dist.": RED CELL DIST. WIDTH
+             r"|पता(?=[\s:|])|दूरभाष|\bvill(?:age)?\b\.?|\bteh(?:sil)?\.|\bdistt\.|\bdistrict\b"
+             r"|\bd\.?o\.?b\b\.?|\bdate\s+of\s+birth")  # not "Dist.": RED CELL DIST. WIDTH
 _LABEL = re.compile(rf"(?P<name>{_NAME_LABEL})|(?P<id>{_ID_LABEL})", re.I)
 _SEP = re.compile(r"[\s:|.\-]*")
 # A value cell ends at a cell border, a gap, or the next field's label.
@@ -45,7 +46,9 @@ _AGE_SEX = re.compile(r"\s*(\d{1,3}\s*(?:y(?:rs?|ears?)?\.?)?\s*/?\s*[MF]?\b)\s*
 _TITLED = re.compile(r"\b(?:mrs|smt|shri|sri|kumari)\b\.?\s*((?:[A-Z][A-Za-z]+\.?\s?){1,3})", re.I)
 _MOBILE = re.compile(r"(?<!\d)(?:\+?91[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}(?!\d)")
 # An id code keeps its prefix ("HPR-[REDACTED]"): the prefix says what kind of record it was.
-_ID = re.compile(r"(?P<prefix>\b[A-Z]{1,4}(?:\s?-\s?[A-Z]{1,4})*\s?-\s?)\d{5,}\b|(?<![\d.])\d{8,}(?![\d.])")
+# "100-28-1097": the record number a printout footer carries (not a date or a range).
+_ID = re.compile(r"(?P<prefix>\b[A-Z]{1,4}(?:\s?-\s?[A-Z]{1,4})*\s?-\s?)\d{5,}\b|(?<![\d.])\d{8,}(?![\d.])"
+                 r"|(?<![\d\-/])\d{3}-\d{2}-\d{4}(?![\d\-/])")
 _HEAD_NAME = re.compile(r"^[A-Za-z]{3,}(?:\s+[A-Za-z]{2,}){0,2}$")
 _ID_LINE = re.compile(rf"{_ID.pattern}|/\s?\d{{2}}\s?/\s?[MF1]\b")
 _HEAD_NUMBER = re.compile(r"(?<![\d./])\d{5,}(?![\d./])")

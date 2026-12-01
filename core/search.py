@@ -160,7 +160,8 @@ def attach_source_text(facts: List[Dict[str, Any]], limit: int = 300) -> List[Di
     against the record. Facts that already are record text are left alone."""
     for f in facts:
         pid, ev = f.get("patient_id"), f.get("evidence_id")
-        if not pid or not ev or f.get("retrieval") == "bm25" or "source_text" in f:
+        # Summary lines (3.2) were checked against their page at build time.
+        if not pid or not ev or f.get("retrieval") in ("bm25", "summary") or "source_text" in f:
             continue
         try:
             records, _ = _patient_index(pid, None)

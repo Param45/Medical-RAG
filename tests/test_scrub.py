@@ -27,6 +27,12 @@ def test_labelled_fields_titles_and_cross_page_names():
     assert scrub_pages(out) == out  # idempotent: a redaction is not a name
 
 
+def test_printout_footer_record_number_and_birth_date():
+    out = scrub_pages({1: "Kumar, Asha | AIIMS\n123-45-6789 DOB:01/02/1960 | Pt Loc: OPD\nPlatelets 150-450, 12-03-2018"})[1]
+    assert "6789" not in out and "1960" not in out
+    assert "150-450, 12-03-2018" in out  # ranges and dates stay
+
+
 def test_unlabelled_note_header_and_id_codes():
     pages = {
         1: "Kamini Rawat\nRT-DI-104455\n204455678 /61/F\n172209\nPerimenopausal woman, lump 2014",

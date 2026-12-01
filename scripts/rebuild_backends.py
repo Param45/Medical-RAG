@@ -85,7 +85,27 @@ def rebuild_pageindex():
     return results
 
 
+def rebuild_summaries():
+    """QUALITY_PLAN 3.2: one checked, cited summary per persistent patient (data/graph/)."""
+    import json
+    from core.patients import all_patient_ids, is_temp_patient
+    from pipeline.summaries import build_patient_summary, save_patient_summary
+
+    print("\n[5/5] Writing patient summaries...")
+    for pid in all_patient_ids():
+        if is_temp_patient(pid):
+            continue
+        chunks = json.loads((_ROOT / "data" / "reports" / f"{pid}_chunks.json").read_text(encoding="utf-8"))
+        summary = build_patient_summary(pid, chunks)
+        path = save_patient_summary(summary)
+        kept = {s: len(v) for s, v in summary["sections"].items()}
+        print(f"      [OK] {pid}: {kept}, {len(summary['rejected'])} line(s) rejected -> {path}")
+
+
 def main():
+    if "--summaries-only" in sys.argv[1:]:
+        rebuild_summaries()
+        return
     if "--graph-from-cache" in sys.argv[1:]:
         # Refill Neo4j from data/graph/*_triples.json: no LLM calls, PageIndex untouched.
         from graph_backend.build import load_persistent_graph_if_empty
@@ -109,6 +129,9 @@ def main():
 
     # Step 4: Rebuild PageIndex Trees
     pageindex_results = rebuild_pageindex()
+
+    # Step 5: Patient summaries
+    rebuild_summaries()
 
     total_elapsed = round(time.time() - total_start, 2)
     print("\n" + "=" * 70)

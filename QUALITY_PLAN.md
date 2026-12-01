@@ -522,11 +522,74 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     - **Left for later:** the answer-step errors (the protocol read as given, a lead sentence contradicting its own quote) belong to 5.4 and the stage 7 answer work. Handwritten dates stay low on uploads (0.55): local OCR misreads the dates themselves.
 
 ### Stage 6: persistent rebuild (paid, ~$0.40–0.70)
-29. **3.1** verification and **3.2** summaries.
+29. ~~**3.1** verification and **3.2** summaries.~~ (done 2026-12-01)
     - [build] for the persistent patients, with `gpt-5.4-mini` checked by 5.4's checker.
     - Uploads keep their local Qwen summaries [runtime], checked by the same 5.4 checker in code; no external model is involved.
-30. [build] Re-estimate the cost (2.1 changed the chunk count), then rebuild graph and PageIndex once, with `ALLOW_EXTERNAL_APIS=true`. The output (`data/graph/`, trees, evidence) is what the image ships.
-31. **7.3** [build] Image redaction (7.4 is already done).
+    - **3.1 fact check** (`verify_triples` in `graph_backend/build.py`):
+      - A second call per page sees the page and the numbered facts extracted from it, and answers keep, drop or fix for each.
+      - It drops what the page doesn't state, negates, only suspects, or only plans: a drug in a protocol recorded as given is dropped.
+      - It fixes a wrong value or date. The fix is applied only if the corrected value is on the page; otherwise the fact is dropped.
+      - Before the call, code drops any fact whose value is not on the page.
+      - If the call fails, the facts stay as extracted.
+      - Persistent patients only. Every drop and fix is saved with its reason to `data/graph/{patient}_verification.json`.
+    - **3.2 summaries** (`pipeline/summaries.py`):
+      - One call per patient reads every page, labelled P1..Pn, and writes three sections: diagnosis (with stage and receptors), treatments given, and a timeline.
+      - Each line names the one page it came from. Code keeps a line only if that page exists and holds every number and date in the line (5.4's check, with the record's date counted as on the page).
+      - The prompt says that a drug in a protocol or plan is "planned", never "given". This targets the A03/A04 error.
+      - Saved to `data/graph/{patient}_summary.json`, which both images ship.
+      - At question time, `summary_facts` adds the sections a question asks about (diagnosis, treatment, or course words) to the evidence of both engines.
+      - Lab questions get no summary lines: the lab templates answer them. Summary lines don't stop a template answer, and get no source text attached.
+      - Lab series tables are not written by the model: the graph and the PageIndex structured facts already hold them, and the templates state them.
+    - **Local summaries:** every PageIndex report and root summary, upload or persistent, now loses any sentence stating a number or date its source lacks.
+30. ~~[build] Re-estimate the cost (2.1 changed the chunk count), then rebuild graph and PageIndex once, with `ALLOW_EXTERNAL_APIS=true`. The output (`data/graph/`, trees, evidence) is what the image ships.~~ (done 2026-12-01)
+    - **Estimate:** at $0.75/$4.50 per million tokens:
+
+      | Step | Calls | Cost |
+      |---|---|---|
+      | Extraction | 76 | ~$0.28 |
+      | 3.1 fact checks | 76 | ~$0.12 |
+      | Report and root summaries | 51 | ~$0.06 |
+      | 3.2 summaries | 2 | ~$0.05 |
+      | **Total** | | **~$0.51** |
+
+      Lab rows (22) need no call. Actual tokens are not logged, so this is the estimate, not a bill.
+    - **Run:**
+      - `scripts/rebuild_backends.py` against the local Neo4j (`docker/neo4j-dev.yml`) took 26 min: graph 11 min, trees 4 min.
+      - A second summary run (`--summaries-only`, ~$0.05) fixed patient A's lines, which copied form fields and unreadable fragments.
+    - **Graph:**
+
+      | Patient | Facts written | Fact check: dropped | Fact check: fixed |
+      |---|---|---|---|
+      | A | 174 | 35 | 18 |
+      | B | 166 | 39 | 15 |
+
+      - Four pages gave no facts: a consent form and three file covers.
+    - **Fact-check verdicts:**
+      - **Right drops:** negated findings ("No pericardial effusion", "no evidence of metastasis", "No H/o HTN, TB", "NO RUMA"), a pulse rate read as PR 78, an ejection fraction the page doesn't have, a planned EC course recorded as given, and facts named after report ids.
+      - **Doubtful:**
+        - Some "fix" verdicts replace a value with garbled OCR text (a urea value "Pay", PR "the (8/6"). Others keep a planned drug as given and only reword it (anastrozole, zoledronate).
+        - Some drops on handwritten pages are too strict ("Herzneu 3+" is not "HER2"; "EC 3# given").
+        - Coded receptor and staging facts (2.3) are not checked, so the receptor errors don't reach those answers.
+        - Stage 7 measures the net effect.
+      - **Possible tightening:** accept a fix only for a numeric value or date, and turn "plan recorded as given" into a drop. This needs a re-extraction (~$0.40), because the facts before the check are not kept.
+    - **Budget cap:** seven dense pages had more than the 12-fact cap and kept the first 12. The cap was set against the local model's inventions; with the external model and the check it may be too low. It goes to Stage 7 too.
+    - **Summaries:**
+      - Patient A: diagnosis 11 lines, treatments 21, timeline 18, none rejected.
+      - Patient B: 11, 8 and 14, none rejected. (The first run rejected 4 lines for numbers not on the page.)
+      - Patient A's timeline now runs from the 2004 diagnosis and treatment, through the 2016 relapse, to the 2018 brain lesions.
+      - The trastuzumab protocol is written as "the protocol listed", not as given.
+      - A few unreadable handwritten fragments remain in A's treatment list.
+31. ~~**7.3** [build] Image redaction (7.4 is already done).~~ (done 2026-12-01: `scripts/redact_images.py`)
+    - **How:**
+      - Azure layout (7 pages, ~$0.07) gives word positions on the listed pages. 7.2's scrub rules, run line by line, pick the identifier words, which are filled black.
+      - Boxes the rules miss were added by eye (`MANUAL`): misread handwritten names, a relative's name, a town, a barcode, a printout footer, and edges of names showing past the source's own marks.
+      - All 7 pages were checked by eye after the run. Doctors' names are left.
+    - **Originals:** kept in `data/eval_runs/pages_original/` (gitignored, not in the image). Each run starts from them.
+    - **Caught on the way:**
+      - 7.2's scrub missed patient B's footer record number and date of birth, so it gained two rules: a date-of-birth label, and `ddd-dd-dddd` record numbers. Page B1's text was re-scrubbed. The header numbers of B35/B37 went too.
+      - A redacted image is newer than its OCR cache, so the pipeline read those pages again from the blacked-out images. That cost ~$0.07, and the names came back into the text, because the scrub finds a name through its now-hidden label.
+      - The text was restored from the cached Azure results of the original images. The script now refreshes each page's OCR cache, so a redacted image is never read again.
+      - Evidence ids are unchanged.
 
 ### Stage 7: full measurement, then Phase 2
 32. Answer eval on both engines over the persistent data. The answers come from the local model [runtime]; the data was built with the external models [build]. This is the first graph result.
