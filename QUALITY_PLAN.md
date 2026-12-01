@@ -395,7 +395,23 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
     - **So multi-date series still come from the build-time extraction in stage 6.** 2.1's target ("today 0 multi-date series") is measured there.
     - **Uploads:** printed lab reports, which are what most uploads are, get the full benefit. Item 25 (row rebuilding for local OCR) must produce the same `a | b` rows.
     - **Gap in the dictionary:** some printed names are not in it ("NEUTROPHILS", the OCR typo "LAPHOCYTES", the RDW and absolute counts), so they keep their printed name and get no dictionary flag. Their printed ranges still flag them.
-25. **1.1** Detector resolution, then **1.2** row rebuilding [runtime]: local OCR produces the same `a | b` format, so the 2.2 parser serves uploads unchanged. Scored against 0.3.
+25. ~~**1.1** Detector resolution, then **1.2** row rebuilding [runtime]: local OCR produces the same `a | b` format, so the 2.2 parser serves uploads unchanged. Scored against 0.3.~~ (done 2026-12-01: `rows_from_boxes` and `MinerUProvider.DET_LIMIT_SIDE_LEN` in `pipeline/ocr.py`; `eval/run_ocr_eval.py --run --det N` now also scores lab rows and seconds per page)
+    - **1.1:** the detector now works at 1,600 px instead of 960.
+    - **1.2:** word boxes whose heights overlap by half form one line, read left to right. A gap wider than 1.5 line heights becomes ` | `. A20's rows come out exactly as Azure's: `SERUM CREATININE | 1.10 | mg/dl | 0.6-1.20`.
+    - **The parser** now also splits a range off the end of a unit cell ("X 1000 micL 150-450"), a gap local OCR leaves too narrow. Azure's rows are unaffected (still 22).
+
+    | Local MinerU vs Azure, 76 pages | Word recall | Word precision | Number recall | Printed number recall | Lab results recovered |
+    |---|---|---|---|---|---|
+    | Before: 960 px, one box per line | 0.73 | 0.82 | 0.65 | 0.76 | 5/22 |
+    | 960 px + rows (A20, A21 only) | | | | | 7/22 |
+    | **1,600 px + rows (shipped)** | **0.75** | **0.82** | **0.67** | **0.78** | **21/22** |
+    | 2,048 px + rows | 0.75 | 0.82 | 0.66 | 0.76 | 19/22 |
+
+    - **Resolution alone gains little on words (+0.02).** O1's guess that small print vanishes was true on A1 but is not the main loss. The handwritten pages stay at 0.38–0.39 whatever the size.
+    - **For lab rows, both changes are needed.** Rows alone at 960 px give 7/22. At 960 px the detector merges or drops the short value cells ("23", "06"), and at 2,048 it drops some of them again; 1,600 keeps them.
+    - **The one miss** is A21's RDW: the OCR reads "KCELL" where Azure reads "K CELL", so the names differ, not the value.
+    - **Time:** the English pass on A20 takes 20 s at 1,600 px against 15.6 s at 960 (one process, 16 threads). The Hindi pass still runs on every page and doubles that; 1.4 (item 26) is the fix. Seconds per page in the eval files were measured with two runs sharing the CPU, so only compare them with each other.
+    - **Still to measure:** row-level lab facts on the shadow upload (8.6, item 28a), through the whole upload path.
 26. **1.3** Digital text first, **1.4** Hindi pass only when needed, **1.5** low-quality flag [runtime].
 27. **2.3** Biomarkers and staging written without the LLM [both].
 28. **5.3, second part:** lab-value and trend templates [both], now that dated rows exist.
@@ -434,7 +450,7 @@ The answer targets apply twice: once to the persistent patients (data built with
 | Forbidden-fact hits | 0 |
 | Correct "not documented" on unanswerable questions | ≥ 90% |
 | Expected-fact recall | set after the baseline; must not fall when 5.4 starts removing claims |
-| Local OCR word recall vs Azure (uploads) | set after 0.3; 1.1 and 1.2 should raise it |
+| Local OCR word recall vs Azure (uploads) | 0.75 all pages, 0.87 printed (after 1.1/1.2); must not fall. Lab results recovered: 21/22 |
 | Answer latency, 4 vCPU | measure first; 4.5 and 6.1 should cut it |
 | Upload build time (OCR to finished graph/tree), 4 vCPU | measure in 8.6 first; the latency budget is set from it |
 | Report dates from the rules alone (what uploads get) | measured 0.80 on Azure text (2.4); on local OCR text, measure in 8.6 |

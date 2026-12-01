@@ -135,20 +135,59 @@ def detect_table_heuristic(lines: List[Tuple[str, float]], raw_text: str) -> boo
     return False
 
 
+def rows_from_boxes(items) -> str:
+    """
+    QUALITY_PLAN 1.2: rebuild lines and table rows from the detector's word boxes, which
+    arrive as one fragment per box. Boxes whose vertical ranges overlap by half the smaller
+    height form one line, read left to right. A gap wider than 1.5 line heights is a column
+    break and joins with " | ", so a lab row reads "SERUM CREATININE | 1.10 | mg/dl | 0.6-1.20",
+    the shape of Azure's table rows. Plain geometry; a skewed photo will mix lines (see 1.6).
+    """
+    boxes = []
+    for box, (text, _score) in items or []:
+        ys, xs = [p[1] for p in box], [p[0] for p in box]
+        boxes.append((min(ys), max(ys), min(xs), max(xs), text))
+    boxes.sort(key=lambda b: (b[0] + b[1]) / 2)
+
+    lines: List[List[tuple]] = []
+    for b in boxes:
+        if lines:
+            top, bottom = min(x[0] for x in lines[-1]), max(x[1] for x in lines[-1])
+            overlap = min(bottom, b[1]) - max(top, b[0])
+            if overlap >= 0.5 * min(bottom - top, b[1] - b[0]):
+                lines[-1].append(b)
+                continue
+        lines.append([b])
+
+    out = []
+    for line in lines:
+        line.sort(key=lambda b: b[2])
+        height = sorted(b[1] - b[0] for b in line)[len(line) // 2]
+        text = line[0][4]
+        for prev, b in zip(line, line[1:]):
+            text += (" | " if b[2] - prev[3] > 1.5 * height else " ") + b[4]
+        out.append(text)
+    return "\n".join(out)
+
+
 class MinerUProvider(OCRProvider):
     """
     Local MinerU OCR provider supporting bilingual English + Hindi (Devanagari) on CPU.
     """
 
-    def __init__(self):
+    # 1.1: the default 960 px shrinks a 250-dpi page to a third; 1,600 beat 960 and 2,048 (eval 0.3).
+    DET_LIMIT_SIDE_LEN = 1600
+
+    def __init__(self, det_limit_side_len: int = DET_LIMIT_SIDE_LEN):
         self._engines: Dict[str, Any] = {}
+        self.det_limit_side_len = det_limit_side_len
 
     def _get_engine(self, lang: str = "en"):
         if PytorchPaddleOCR is None:
             return None
         lang_key = "hi" if lang in ("hi", "devanagari", "hindi") else "en"
         if lang_key not in self._engines:
-            self._engines[lang_key] = PytorchPaddleOCR(lang=lang_key)
+            self._engines[lang_key] = PytorchPaddleOCR(lang=lang_key, det_limit_side_len=self.det_limit_side_len)
         return self._engines[lang_key]
 
     def ocr_page(self, image_path: Path | str, page_number: Optional[int] = None) -> PageOCRResult:
@@ -213,15 +252,15 @@ class MinerUProvider(OCRProvider):
         is_hindi = (dev_hi >= 10 and dev_hi / max(chars_hi, 1) > 0.15) or (score_hi > score_en and dev_hi > 5)
 
         if is_hindi:
-            chosen_lines = lines_hi
+            chosen_lines, chosen = lines_hi, res_hi
             confidence = score_hi
             script = "devanagari" if (dev_hi / max(chars_hi, 1) > 0.60) else "mixed"
         else:
-            chosen_lines = lines_en
+            chosen_lines, chosen = lines_en, res_en
             confidence = score_en
             script = "mixed" if dev_en > 5 else "latin"
 
-        raw_text = "\n".join(text for text, _ in chosen_lines)
+        raw_text = rows_from_boxes(chosen[0] if chosen else None)
         is_table = detect_table_heuristic(chosen_lines, raw_text)
         
         # is_handwritten defaults to False per SRS FR-5.2.2 / FR-5.5.4

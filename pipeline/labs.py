@@ -24,6 +24,7 @@ _VALUE = re.compile(rf"^[^\w.]*\s*(?P<v>{_NUM})\s*(?P<f>[HL]|\*)?\s*$", re.I)
 _RANGE = re.compile(rf"^(?:(?P<lo>{_NUM})\s*-\s*(?P<hi>{_NUM})|(?P<op><|>|<=|>=|up\s*to)\s*(?P<lim>{_NUM}))$", re.I)
 _UNIT = re.compile(r"^(?=.*[a-zµ%])[\w%/µ.\s^×*]{1,20}$", re.I)
 _METHOD = re.compile(r"^(?:serum|plasma|blood|urine|edta|whole blood)\b.*\bby\b|^method", re.I)
+_TAIL_RANGE = re.compile(rf"^(.*?)\s*({_NUM}\s*-\s*{_NUM})?$")
 _HEADER = re.compile(r"test\s*name|observed\s*value|result|parameter|investigation", re.I)
 
 
@@ -68,7 +69,8 @@ def parse_lab_rows(text: str) -> List[Dict[str, str]]:
         cells = [c.strip() for c in line.split("|")]
         if len(cells) < 3 or not re.search(r"[A-Za-z]{2}", cells[0]):
             continue
-        rest = [c for c in cells[2:] if c]
+        # Local OCR can leave a narrow unit/range gap unsplit: "X 1000 micL 150-450".
+        rest = [p for c in cells[2:] for p in _TAIL_RANGE.match(c).groups() if p]
         unit = next((c for c in rest if _UNIT.match(c) and not _range(c)), "")
         ref = next((c for c in rest if _range(c)), "")
         if unit or ref:

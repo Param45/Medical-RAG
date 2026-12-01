@@ -175,22 +175,23 @@ class TestMinerUProviderPage(unittest.TestCase):
         seen = []
 
         class FakeEngine:
-            def __init__(self, lang):
-                self.lang = lang
+            def __init__(self, lang, det_limit_side_len):
+                self.lang, self.det = lang, det_limit_side_len
 
             def ocr(self, img):
-                seen.append((self.lang, img.shape))
-                return "raw"
+                seen.append((self.lang, self.det, img.shape))
+                return [[[[[0, 0], [90, 0], [90, 9], [0, 9]], ("Hemoglobin", 0.9)],
+                         [[[96, 1], [120, 1], [120, 9], [96, 9]], ("11.2", 0.9)]]]
 
         with tempfile.TemporaryDirectory() as tmp:
             img_path = Path(tmp) / "page_3.png"
             Image.new("RGB", (40, 20), "white").save(img_path)
-            with patch("pipeline.ocr.PytorchPaddleOCR", FakeEngine),                  patch("pipeline.ocr.score_paddle_ocr_result", return_value=(0.9, 12, 0, [("Hemoglobin 11.2", 0.9)])):
+            with patch("pipeline.ocr.PytorchPaddleOCR", FakeEngine):
                 res = MinerUProvider().ocr_page(img_path)
 
         self.assertEqual(res.page_number, 3)
         self.assertEqual(res.raw_text, "Hemoglobin 11.2")
-        self.assertEqual(seen, [("en", (20, 40, 3)), ("hi", (20, 40, 3))])
+        self.assertEqual(seen, [("en", 1600, (20, 40, 3)), ("hi", 1600, (20, 40, 3))])
 
     def test_ocr_page_missing_image_raises(self):
         with patch("pipeline.ocr.PytorchPaddleOCR", object):
