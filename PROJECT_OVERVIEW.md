@@ -313,7 +313,7 @@ python scripts/rebuild_backends.py --graph-from-cache   # refill Neo4j from data
 streamlit run frontend/app_graph.py              # or frontend/app_pageindex.py (not both at once)
 
 docker build --build-arg RAG_ENGINE=graph -t medrag-graph .
-docker run -p 8000:8000 -e NEO4J_PASSWORD=... -e TEMP_NEO4J_PASSWORD=... medrag-graph
+docker run -p 8000:8000 medrag-graph
 
 pytest -q                                        # 360 tests, ~30 s
 python eval/run_extraction_eval.py --label mylabel --n 8

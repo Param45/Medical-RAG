@@ -126,7 +126,7 @@ Settings live in `.env` (template: [.env.example](.env.example)). Only these are
 
 | Setting | Where | Purpose |
 |---|---|---|
-| `NEO4J_PASSWORD`, `TEMP_NEO4J_PASSWORD` | dev machine, GraphRAG container | passwords of the persistent (7687) and sandbox (7688) Neo4j instances |
+| `NEO4J_PASSWORD`, `TEMP_NEO4J_PASSWORD` | dev machine only | passwords of the local dev Neo4j instances (7687, 7688). The GraphRAG container makes its own on first start |
 | `BACKEND_API_KEY` | deployed backends and their frontends (optional) | shared key the API requires in `X-API-Key` |
 | `ALLOW_EXTERNAL_APIS=true` | build machine only | allows the paid calls below; off everywhere else, and in the images |
 | `LLM_API_KEY`, `EXTERNAL_LLM_BASE_URL` | build machine only | `gpt-5.4-mini` for the persistent rebuild; the URL is the Azure Responses URL with `?api-version=` (unset for api.openai.com) |
@@ -146,7 +146,7 @@ One image per engine, from the same Dockerfile:
 docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
 docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
 
-docker run -p 8000:8000 -e NEO4J_PASSWORD=... -e TEMP_NEO4J_PASSWORD=... medrag-graph
+docker run -p 8000:8000 medrag-graph
 docker run -p 8000:8000 medrag-pageindex
 ```
 

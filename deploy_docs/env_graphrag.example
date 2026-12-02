@@ -1,9 +1,5 @@
 # GraphRAG container settings. Pass them to `docker run -e ...` or your host's settings.
-# Everything else has a default in the code.
-
-# Passwords of the two Neo4j instances inside the container (at least 8 characters).
-NEO4J_PASSWORD=change_me_persistent
-TEMP_NEO4J_PASSWORD=change_me_sandbox
+# Nothing is required: the Neo4j passwords are generated inside the container on first start.
 
 # Optional: key the API requires in the X-API-Key header; give the frontend the same value.
 # BACKEND_API_KEY=

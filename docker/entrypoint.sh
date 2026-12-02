@@ -8,7 +8,7 @@ set -e
 start_neo4j() {  # $1 instance name, $2 password, $3 bolt port, $4 http port
     home="/opt/neo4j-$1"
     if [ -z "$2" ]; then
-        echo "Neo4j '$1' needs a password (NEO4J_PASSWORD / TEMP_NEO4J_PASSWORD, at least 8 characters)." >&2
+        echo "Neo4j '$1' has no password: /opt/neo4j-passwords is empty or unreadable." >&2
         exit 1
     fi
     if [ ! -d "$home/conf" ]; then
@@ -47,6 +47,17 @@ EOF
 }
 
 if [ "$RAG_ENGINE" = "graph" ]; then
+    # Both instances listen on 127.0.0.1 inside this container only, so their passwords need no
+    # configuration: random ones are made on first start and kept in a file, because a restarted
+    # container keeps its databases, which still expect the first passwords. NEO4J_PASSWORD /
+    # TEMP_NEO4J_PASSWORD, when set, override them on a fresh container.
+    pw_file=/opt/neo4j-passwords
+    if [ ! -f "$pw_file" ]; then
+        (umask 077 && python -c "import secrets; print(secrets.token_hex(16)); print(secrets.token_hex(16))" > "$pw_file")
+    fi
+    NEO4J_PASSWORD=${NEO4J_PASSWORD:-$(sed -n 1p "$pw_file")}
+    TEMP_NEO4J_PASSWORD=${TEMP_NEO4J_PASSWORD:-$(sed -n 2p "$pw_file")}
+    export NEO4J_PASSWORD TEMP_NEO4J_PASSWORD  # the API reads them to connect
     start_neo4j persistent "$NEO4J_PASSWORD" 7687 7474
     start_neo4j temp "$TEMP_NEO4J_PASSWORD" 7688 7475
 fi

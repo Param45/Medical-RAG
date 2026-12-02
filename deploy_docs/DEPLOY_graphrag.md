@@ -20,7 +20,7 @@ The build's last step (`scripts/check_image.py`) fails the build if the patient 
 ## Run locally
 
 ```bash
-docker run -p 8000:8000 -e NEO4J_PASSWORD=<8+ chars> -e TEMP_NEO4J_PASSWORD=<8+ chars> medrag-graph
+docker run -p 8000:8000 medrag-graph
 curl http://localhost:8000/health
 ```
 
@@ -28,7 +28,7 @@ curl http://localhost:8000/health
 
 - **No separate database.** The image contains Neo4j Community. On start it runs two instances inside the container: persistent (7687), reloaded from `data/graph/` on every start, and the upload sandbox (7688), wiped on every start. Neither is reachable from outside.
 - **Environment variables:**
-  - `NEO4J_PASSWORD` and `TEMP_NEO4J_PASSWORD`: required, at least 8 characters.
+  - none are required. The Neo4j passwords are generated inside the container on first start and kept for restarts, because both instances are reachable only from inside it. Setting `NEO4J_PASSWORD` / `TEMP_NEO4J_PASSWORD` overrides them on a fresh container.
   - `BACKEND_API_KEY`: optional but recommended on a public URL. The frontend sends the same value.
   - Give the container no `LLM_API_KEY` or `AZURE_OCR_*`. The image refuses external calls anyway.
 - **Port:** 8000. **Health check:** `GET /health`. Ready in about 1 minute.
