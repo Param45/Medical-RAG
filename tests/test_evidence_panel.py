@@ -125,8 +125,8 @@ def test_render_citations_list(mock_md, mock_render_exp):
     render_citations_list(citations)
 
     assert mock_render_exp.call_count == 2
-    mock_render_exp.assert_any_call("patient_a__chunk_0")
-    mock_render_exp.assert_any_call("patient_a__chunk_1")
+    mock_render_exp.assert_any_call("patient_a__chunk_0", 1)
+    mock_render_exp.assert_any_call("patient_a__chunk_1", 2)
 
 
 @patch("frontend.app.render_evidence_expander")
@@ -153,3 +153,14 @@ def test_extract_and_strip_evidence_brackets():
 
 
 
+
+
+def test_citations_render_as_numbered_chips():
+    from frontend.app import answer_with_citation_chips
+    a, b = "patient_a__report_0014__page_14__chunk_0", "patient_a__report_0001__page_1__chunk_0"
+    body, order = answer_with_citation_chips(
+        f"- Metastasis [{a}]\n- Effusion <2 cm [{b}, {a}].", [a, b])
+    assert order == [a, b]  # chip numbers follow the evidence trail
+    assert "patient_a__" not in body.replace(f'title="{a}"', "").replace(f'title="{b}"', "")
+    assert body.startswith('- Metastasis<span class="cite-chip"') and ">1</span>" in body
+    assert "&lt;2 cm" in body and body.count("cite-chip") == 3  # text escaped; two ids, two chips

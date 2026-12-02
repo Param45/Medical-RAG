@@ -13,6 +13,7 @@ Maps to BUILD_GUIDE Tasks 5.1, 5.2 & 5.3 (Evidence Panel).
 
 import os
 from pathlib import Path
+import html
 import re
 import sys
 import time
@@ -514,6 +515,25 @@ div[data-testid="stExpander"] {
     color: #e2e8f0;
     margin-top: 0.2rem;
 }
+
+/* Citation chips in answers: numbered like the evidence trail below the answer */
+.cite-chip {
+    display: inline-block;
+    min-width: 1.3em;
+    margin-left: 0.2em;
+    padding: 0 0.35em;
+    border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    background: rgba(56, 189, 248, 0.14);
+    color: #38bdf8;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.68em;
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: center;
+    vertical-align: super;
+    cursor: help;
+}
 </style>
 """
 
@@ -785,15 +805,37 @@ def strip_evidence_brackets(line: str) -> str:
     return EVIDENCE_BRACKET_REGEX.sub("", line).rstrip()
 
 
-def render_evidence_expander(evidence_id: str) -> None:
+def answer_with_citation_chips(answer: str, citations: List[str]) -> Tuple[str, List[str]]:
+    """
+    The answer with each [evidence_id, ...] bracket replaced by numbered chips, and the
+    evidence ids in chip order, so the evidence trail below can carry the same numbers.
+    The answer text is HTML-escaped: it quotes record text and is rendered with HTML on.
+    """
+    order = list(citations)
+    parts: List[str] = []
+    last = 0
+    for m in EVIDENCE_BRACKET_REGEX.finditer(answer):
+        parts.append(html.escape(answer[last:m.start()], quote=False).rstrip(" "))
+        for ev in extract_evidence_ids_from_line(m.group(0)):
+            if ev not in order:
+                order.append(ev)
+            parts.append(f'<span class="cite-chip" title="{html.escape(ev)}">{order.index(ev) + 1}</span>')
+        last = m.end()
+    parts.append(html.escape(answer[last:], quote=False))
+    return "".join(parts), order
+
+
+def render_evidence_expander(evidence_id: str, number: Optional[int] = None) -> None:
     """
     Renders an interactive evidence expander displaying the source page image,
     raw OCR text, report metadata, and confidence badge (SRS FR-9.1.3).
+    `number` matches the citation chip in the answer text.
     """
     patient_id = parse_patient_id_from_evidence_id(evidence_id)
     record = execute_get_evidence_by_id(evidence_id=evidence_id, patient_id=patient_id)
 
-    with st.expander(f"Source Evidence: {evidence_id}", expanded=False):
+    prefix = f"[{number}] " if number else ""
+    with st.expander(f"{prefix}Source Evidence: {evidence_id}", expanded=False):
         if record is None:
             st.warning(f"Evidence record {evidence_id} could not be found.")
             return
@@ -850,8 +892,8 @@ def render_citations_list(citations: List[str]) -> None:
         return
 
     st.markdown(f"##### Verified Evidence Trail ({len(citations)} source document{'s' if len(citations) > 1 else ''})")
-    for ev_id in citations:
-        render_evidence_expander(ev_id)
+    for n, ev_id in enumerate(citations, 1):
+        render_evidence_expander(ev_id, n)
 
 
 # -----------------------------------------------------------------------------
@@ -872,9 +914,9 @@ def render_message_content(msg: Dict[str, Any]) -> None:
         # Assistant message rendering
         backend_used = msg.get("backend_used", "engine")
         st.caption(f"Generated via **{ENGINE_LABELS.get(backend_used, backend_used)}**")
-        st.markdown(msg.get("content", ""))
-
-        citations = msg.get("citations", [])
+        # Citations show as numbered chips, matching the numbered evidence trail below
+        body, citations = answer_with_citation_chips(msg.get("content", ""), msg.get("citations", []))
+        st.markdown(body, unsafe_allow_html=True)
         if citations:
             render_citations_list(citations)
 
