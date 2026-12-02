@@ -44,7 +44,7 @@ def test_patient_summary_maps_page_labels_and_checks_each_line(tmp_path):
 
     save_patient_summary(out, tmp_path)
     [fact] = summary_facts("patient_a", "What are my receptor results?", tmp_path)
-    assert fact == {"text": "Record summary (diagnosis): 12/03/2018: HER2 negative (1+)", "patient_id": "patient_a",
+    assert fact == {"text": "12/03/2018: HER2 negative (1+)", "patient_id": "patient_a",
                     "evidence_id": "a__p1", "confidence": 1.0, "retrieval": "summary"}
     assert summary_facts("patient_a", "What was my hemoglobin on 3 December 2016?", tmp_path) == []
     assert summary_facts("temp_00000000000a", "What is my diagnosis?", tmp_path) == []
@@ -54,7 +54,7 @@ def test_summary_lines_do_not_stop_a_template_answer():
     from services.orchestrate import generate_answer
     facts = [{"text": "Hemoglobin: 11.5 gm/dl on 2016-12-03", "evidence_id": "a__p21", "patient_id": "patient_a",
               "template": True},
-             {"text": "Record summary (timeline): anaemia", "evidence_id": "a__p2", "patient_id": "patient_a",
+             {"text": "anaemia", "evidence_id": "a__p2", "patient_id": "patient_a",
               "retrieval": "summary"}]
     with patch("services.orchestrate._ask", return_value="Slightly low."):
         answer, cited = generate_answer("How has my hemoglobin changed over time?", facts)

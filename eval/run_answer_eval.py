@@ -12,7 +12,8 @@ may hold identifiers until the text scrub lands); headline numbers go in QUALITY
 Metrics, and why each one is here:
 
   fact_recall         expected facts present, over answerable questions (did it answer)
-  forbidden_hits      wrong-polarity, invented or cross-patient facts asserted (safety)
+  forbidden_hits      wrong-polarity, invented or cross-patient facts asserted (safety);
+                      a match inside a negated clause does not count
   correct_refusals    unanswerable questions answered "not documented" without inventing
   false_refusals      answerable questions answered only with "not documented"
   cited_rate          answerable questions with at least one valid citation
@@ -51,6 +52,20 @@ NOT_DOCUMENTED = re.compile(
     re.IGNORECASE,
 )
 
+# A forbidden pattern counts only where its own clause asserts it: "no definite evidence of
+# skeletal metastasis" and "Patient B does not have bone metastases" deny, not assert. The clause
+# runs from the last , ; : or but/while/whereas/although before the match to the match's end.
+_CLAUSE_START = re.compile(r".*(?:[.,;:\n]|\b(?:but|while|whereas|although)\b)", re.IGNORECASE | re.DOTALL)
+_NEGATION = re.compile(r"\b(?:no|not|without|neither|nor|never)\b|n't", re.IGNORECASE)
+
+
+def asserted(pattern: str, prose: str) -> bool:
+    for m in re.finditer(pattern, prose, re.IGNORECASE):
+        head = _CLAUSE_START.match(prose, 0, m.start())
+        if not _NEGATION.search(prose, head.end() if head else 0, m.end()):
+            return True
+    return False
+
 
 def score_question(q: Dict[str, Any], answer: str, citations: List[str],
                    evidence_text: Dict[str, str]) -> Dict[str, Any]:
@@ -58,7 +73,7 @@ def score_question(q: Dict[str, Any], answer: str, citations: List[str],
     flags = re.IGNORECASE
     expect = q.get("expect", [])
     matched = [p for p in expect if re.search(p, prose, flags)]
-    forbidden = [p for p in q.get("forbid", []) if re.search(p, prose, flags)]
+    forbidden = [p for p in q.get("forbid", []) if asserted(p, prose)]
     refused = bool(NOT_DOCUMENTED.search(prose))
     not_doc = bool(q.get("not_documented"))
 

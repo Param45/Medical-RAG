@@ -660,6 +660,25 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       - Both engines answered the upload's chemotherapy question "not documented". The answer is on the handwritten progress note (EC, C2), which the local OCR reads poorly.
       - The graph's answer quotes summary facts with their "Record summary (diagnosis):" prefix.
 
+36. ~~Known wrong answers after Stage 7~~ (done 2026-12-02: `item1_graph`, `item1_pageindex`)
+    - **Scorer:** a forbidden pattern no longer counts inside a negated clause ("no definite evidence of…", "Patient B does not have…"). A clause starts at the last `. , ; :` or but/while/whereas/although. Re-scoring the Stage 7 answers: PageIndex 6 → 4 hits, graph 1 → 0, graph upload 3 → 2, PageIndex upload 5 → 3.
+    - **Answer prompt:** a drug named only in a protocol, plan or recommendation is "planned", and "given" only where the record says so.
+    - **Summary facts:** they lose the "Record summary (section):" prefix, which answers copied.
+
+    | Run | Recall | Forbidden hits | False refusals | Right page | Number faithfulness | Mean seconds |
+    |---|---|---|---|---|---|---|
+    | PageIndex, Stage 7 (re-scored) | 0.686 | 4 | 5 | 0.853 | 0.929 | 221 |
+    | **PageIndex, item 36** | **0.697** | **2** | 5 | 0.794 | 0.916 | 230 |
+    | Graph, Stage 7 (re-scored) | 0.599 | 0 | 9 | 0.882 | 0.989 | 71 |
+    | **Graph, item 36** (with the 32 page fix) | **0.717** | **0** | **5** | 0.794 | **1.00** | 75 |
+
+    - **A04 Herceptin is now right on both engines.** PageIndex's 2 remaining hits are A19 (a haemoglobin value read as HbA1c) and B06 (ambiguous, see 32).
+    - **Graph recall now leads:**
+      - Gains: A11, A16, B03, B06, and B11 no longer refused.
+      - Losses: B05, B10 (treatment details), A03 (now refuses).
+    - **Right-page rate fell on both engines** (0.85/0.88 → 0.79), on different questions. This was not checked; a likely cause is the model citing summary lines, whose real pages may be outside the question's `source_pages`.
+    - Answers now often add "not documented whether …" for the part a record leaves open. This is counted as a refusal flag but not a false refusal, because recall is kept.
+
 **Later:** 5.7 (answer as checked claims), 6.2 (prompt caching), 1.6 (photo clean-up).
 
 Total paid spend is about $1.30–1.60 (Azure OCR ~$0.76, extraction checks ~$0.04, cross-check ~$0.05, report metadata ~$0.05, rebuild ~$0.40–0.70), versus about $1.06 before. The difference buys verification, build-time summaries, correct report dates and an independent check of the ground truth.

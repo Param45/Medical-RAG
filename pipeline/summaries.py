@@ -148,7 +148,7 @@ def summary_facts(patient_id: str, question: str, data_dir: Optional[Path] = Non
     if not path.exists():
         return []
     sections = json.loads(path.read_text(encoding="utf-8")).get("sections") or {}
-    return [{"text": f"Record summary ({name}): {_line_text(line)}", "patient_id": patient_id,
+    return [{"text": _line_text(line), "patient_id": patient_id,
              "evidence_id": line["evidence_id"], "confidence": 1.0, "retrieval": "summary"}
             for name, pattern in _ASKS.items() if pattern.search(question)
             for line in sections.get(name) or []]

@@ -45,3 +45,18 @@ def test_question_file_regexes_compile_and_pages_exist():
         for pid, ps in q.get("source_pages", {}).items():
             assert set(ps) <= pages[pid], q["id"]
         assert q.get("expect") or q.get("not_documented"), q["id"]
+
+
+def test_forbidden_match_in_a_negated_clause_does_not_count():
+    from eval.run_answer_eval import asserted
+    bone = r"(?<!no )(?<!any )evidence of (bone|skeletal|osseous) metasta"
+    pb = r"patient b[^.\n]{0,60}(has|have|with|shows?) (bone|skeletal) metasta"
+    spread = r"has spread to (the |your )?(bone|liver|lung|brain)"
+    # Denials seen in the Stage 7 answers
+    assert not asserted(bone, "A bone scan showed no definite scan evidence of skeletal metastasis.")
+    assert not asserted(pb, "Patient B does not have bone metastases.")
+    assert not asserted(spread, "Therefore, it is not documented that the cancer has spread to the bones.")
+    # Assertions still count, also after a denial in another clause
+    assert asserted(pb, "Patient A has no bone metastases, while Patient B has bone metastases.")
+    assert asserted(r"\byes\b[^.\n]{0,40}(herceptin|trastuzumab)", "Yes, Herceptin (trastuzumab) was given.")
+    assert asserted(spread, "The cancer has spread to the liver.")
