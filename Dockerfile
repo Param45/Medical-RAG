@@ -76,6 +76,9 @@ COPY --exclude=models . .
 # Ensure data directories exist with proper write permissions for ephemeral processing
 RUN mkdir -p /app/data/raw /app/data/pages /app/data/ocr /app/data/reports /app/data/evidence /app/data/pageindex /app/data/graph /app/models
 
+# Fail the build if the persistent data is missing or a WS8 rule is broken (QUALITY_PLAN item 35)
+RUN python scripts/check_image.py
+
 # Expose backend service port
 EXPOSE 8000
 

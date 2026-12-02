@@ -629,11 +629,36 @@ That is within run-to-run noise, so there is no eval win. Q5 and Q6 are also ~10
       - B07 is a pattern false positive ("not documented that the cancer has spread to the bones").
     - **Crash found:** B04 failed with `max()` of nothing. The upload's graph held chemotherapy administrations with no cycle number. `get_chemo_cycle_status` now counts numbered cycles only, with a test. Re-run (`upload_graph_B04`): B04 now refuses (recall 0) instead of crashing.
     - **The upload gap is small on both engines:** graph persistent ~0.67 against upload 0.60; PageIndex 0.686 against 0.594.
-35. Phase 2: build and test both Docker images, including the WS8 checks:
-    - the pre-build check that `data/graph/`, the trees and the evidence exist for both persistent patients;
-    - inside the image, `ALLOW_EXTERNAL_APIS` is off and `openai` is not installed;
-    - the image size shows the `.dockerignore` rules took effect (one GGUF, no `eval/`);
-    - one upload runs end to end in the container with no keys set.
+35. ~~Phase 2: build and test both Docker images, including the WS8 checks:~~ (done 2026-12-02)
+    - ~~the pre-build check that `data/graph/`, the trees and the evidence exist for both persistent patients;~~
+    - ~~inside the image, `ALLOW_EXTERNAL_APIS` is off and `openai` is not installed;~~
+    - ~~the image size shows the `.dockerignore` rules took effect (one GGUF, no `eval/`);~~
+    - ~~one upload runs end to end in the container with no keys set.~~
+    - **Build check:** `scripts/check_image.py` is the Dockerfile's last step, so a build fails if any of these is wrong:
+      - the evidence, the record summaries and the engine's index (triples or tree) are missing or empty for either persistent patient;
+      - `ALLOW_EXTERNAL_APIS` is on, or `openai` is importable;
+      - the number of GGUFs is not exactly one;
+      - `eval/`, a source PDF, the persistent raw OCR or `.env` is inside.
+      Both builds printed "image OK". It has a test (`tests/test_check_image.py`).
+    - **Image size:**
+
+      | Image | Compressed (pushed) | On disk |
+      |---|---|---|
+      | PageIndex | 5.7 GB | 13.3 GB |
+      | Graph | 6.0 GB | 14.1 GB |
+
+      - The layers: the GGUF 4.4 GB, OCR and layout models 0.2 GB, Python packages 2.0 GB (CPU torch 0.8 GB), apt packages 0.45 GB, app and data 0.15 GB.
+      - Only `Qwen2.5-7B-Instruct-Q4_K_M.gguf` is in `models/`, against 21 GB on the build machine.
+    - **End to end, no keys set:** health, the patient list, a 3-page upload cut from patient B (pages 33, 34, 36), one question on it, one on patient A, then cleanup. The container log has no Azure, openai or external trace.
+
+      | Image | Ready | Upload (3 pages) | Upload question | Patient A question | Cleanup |
+      |---|---|---|---|---|---|
+      | PageIndex | 6 s | 104 s | 44 s | 308 s (first, cold model) | 7 files |
+      | Graph | 51 s (two Neo4j instances and the graph load) | 123 s, 1 triple | 18 s | 110 s | 6 files, 5 nodes |
+
+    - **Seen on the way, not fixed:**
+      - Both engines answered the upload's chemotherapy question "not documented". The answer is on the handwritten progress note (EC, C2), which the local OCR reads poorly.
+      - The graph's answer quotes summary facts with their "Record summary (diagnosis):" prefix.
 
 **Later:** 5.7 (answer as checked claims), 6.2 (prompt caching), 1.6 (photo clean-up).
 
