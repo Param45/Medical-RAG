@@ -302,7 +302,7 @@ Measured offline on 2026-11-29. The real prompt builders ran over the real chunk
 ```bash
 pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 python scripts/install_ocr_resources.py          # once, after installing magic-pdf
-cp .env.example .env                             # Neo4j passwords, EXTERNAL_LLM_*, LLM_API_KEY
+cp .env.example .env                             # Neo4j passwords (+ build-only keys to rebuild)
 
 docker compose -f docker/neo4j-dev.yml --env-file .env up -d   # local Neo4j (7687 + 7688)
 
@@ -313,7 +313,7 @@ python scripts/rebuild_backends.py --graph-from-cache   # refill Neo4j from data
 streamlit run frontend/app_graph.py              # or frontend/app_pageindex.py (not both at once)
 
 docker build --build-arg RAG_ENGINE=graph -t medrag-graph .
-docker run --env-file .env -p 8000:8000 medrag-graph
+docker run -p 8000:8000 -e NEO4J_PASSWORD=... -e TEMP_NEO4J_PASSWORD=... medrag-graph
 
 pytest -q                                        # 360 tests, ~30 s
 python eval/run_extraction_eval.py --label mylabel --n 8

@@ -40,10 +40,11 @@ from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, res
 
 _REPORT_ID_RE = re.compile(r"^(?:[\w-]+__)?report_\d+$", re.IGNORECASE)
 
-# Temporary session Neo4j instance configuration, from the environment only.
+# Temporary session Neo4j instance. Address and user default to the bundled instance;
+# the password comes from the environment only.
 TEMP_NEO4J_CONFIG = {
-    "uri": os.getenv("TEMP_NEO4J_URI"),
-    "username": os.getenv("TEMP_NEO4J_USERNAME"),
+    "uri": os.getenv("TEMP_NEO4J_URI") or "bolt://localhost:7688",
+    "username": os.getenv("TEMP_NEO4J_USERNAME") or "neo4j",
     "password": os.getenv("TEMP_NEO4J_PASSWORD"),
     "database": os.getenv("TEMP_NEO4J_DATABASE") or None,
 }
@@ -67,14 +68,12 @@ def get_driver(
             "neo4j package is required. Run `pip install neo4j`."
         ) from e
 
-    uri = uri or os.getenv("NEO4J_URI")
-    username = username or os.getenv("NEO4J_USERNAME", "neo4j")
+    uri = uri or os.getenv("NEO4J_URI") or "bolt://localhost:7687"
+    username = username or os.getenv("NEO4J_USERNAME") or "neo4j"
     password = password or os.getenv("NEO4J_PASSWORD")
 
-    if not uri or not password:
-        raise ValueError(
-            "NEO4J_URI or NEO4J_PASSWORD is not set in environment / .env file."
-        )
+    if not password:
+        raise ValueError("NEO4J_PASSWORD is not set in environment / .env file.")
 
     driver = GraphDatabase.driver(uri, auth=(username, password))
     try:

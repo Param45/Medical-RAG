@@ -9,15 +9,11 @@ ARG RAG_ENGINE
 FROM python:3.11-slim AS base
 
 # Prevent Python from writing .pyc files and enable unbuffered output.
-# The local GGUF model answers every query and the upload sandbox.
+# The local model (models/Qwen2.5-7B-Instruct-Q4_K_M.gguf, the code default) answers every
+# query and builds every upload; external APIs stay off in the image (WS8).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000 \
-    LOCAL_LLM_N_CTX=8192 \
-    LLM_PROVIDER=local \
-    ALLOW_EXTERNAL_APIS=false \
-    LLM_MODEL=Qwen2.5-7B-Instruct-Q4_K_M.gguf \
-    LOCAL_MODEL_PATH=models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
+    ALLOW_EXTERNAL_APIS=false
 
 # Install Linux system dependencies (Poppler for PDF rendering, build tools for local LLM,
 # glib for OpenCV in the OCR engine)
@@ -54,13 +50,10 @@ COPY models/ ./models/
 FROM base AS engine-graph
 COPY --from=neo4j:5.26.0-community /opt/java/openjdk /opt/java/openjdk
 COPY --from=neo4j:5.26.0-community /var/lib/neo4j /opt/neo4j
+# The app's Neo4j addresses default to these two instances; only the passwords are set at run time.
 ENV JAVA_HOME=/opt/java/openjdk \
     NEO4J_HOME=/opt/neo4j \
-    PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}" \
-    NEO4J_URI=bolt://localhost:7687 \
-    NEO4J_USERNAME=neo4j \
-    TEMP_NEO4J_URI=bolt://localhost:7688 \
-    TEMP_NEO4J_USERNAME=neo4j
+    PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}"
 
 FROM base AS engine-pageindex
 

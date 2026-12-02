@@ -675,7 +675,7 @@ def chat(
                 or DEFAULT_LOCAL_MODEL
             ).strip()
         elif use_external or (not USE_LOCAL_LLM_EVERYWHERE and task_norm in ("build", "ingestion", "rebuild")):
-            model = os.getenv("EXTERNAL_LLM_MODEL", "").strip()
+            model = (os.getenv("EXTERNAL_LLM_MODEL") or "gpt-5.4-mini").strip()
         elif task_norm in ("inference", "query", "retrieve"):
             model = (
                 os.getenv("LLM_INFERENCE_MODEL")

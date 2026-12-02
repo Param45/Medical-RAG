@@ -83,7 +83,7 @@ class TestGetDriver:
         monkeypatch.setenv("NEO4J_URI", "")
         monkeypatch.setenv("NEO4J_PASSWORD", "")
 
-        with pytest.raises(ValueError, match="NEO4J_URI or NEO4J_PASSWORD is not set"):
+        with pytest.raises(ValueError, match="NEO4J_PASSWORD is not set"):
             get_driver()
 
     @patch("neo4j.GraphDatabase.driver")

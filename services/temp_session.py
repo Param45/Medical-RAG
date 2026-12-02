@@ -28,16 +28,27 @@ if str(_ROOT_DIR) not in sys.path:
 from pipeline.chunk import chunk_patient
 from core.engine import get_engine, neo4j_enabled
 from pipeline.evidence_store import load_evidence
-from graph_backend.build import (
-    TEMP_NEO4J_CONFIG,
-    build_graph_for_patient,
-    get_temp_driver,
-    run_schema_init,
-)
 from pipeline.ingest import render_pdf_to_pages
 from pipeline.ocr import ocr_all_pages
 from core.external import local_only
-from pageindex_backend.build import build_pageindex_for_patient
+
+# An engine's deploy folder (scripts/split_engines.py) ships only its own backend;
+# the other engine's names are used only behind get_engine()/neo4j_enabled() checks.
+try:
+    from graph_backend.build import (
+        TEMP_NEO4J_CONFIG,
+        build_graph_for_patient,
+        get_temp_driver,
+        run_schema_init,
+    )
+except ModuleNotFoundError as e:
+    if e.name != "graph_backend":
+        raise
+try:
+    from pageindex_backend.build import build_pageindex_for_patient
+except ModuleNotFoundError as e:
+    if e.name != "pageindex_backend":
+        raise
 from core.patients import get_display_label, register_patient, unregister_patient
 from pipeline.split_reports import split_patient_reports
 

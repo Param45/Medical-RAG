@@ -42,3 +42,6 @@ models/*.gguf
 # runtime reads neither (patients come from data/evidence/; data/ocr/ serves uploads).
 eval/
 data/ocr/patient_*
+
+# Generated per-engine deploy folders (scripts/split_engines.py): never part of an image
+deploy/

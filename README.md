@@ -97,7 +97,7 @@ pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llam
 python scripts/install_ocr_resources.py
 python scripts/download_models.py --all
 
-cp .env.example .env              # fill in passwords, EXTERNAL_LLM_*, LLM_API_KEY; ALLOW_EXTERNAL_APIS=true to rebuild the persistent data
+cp .env.example .env              # Neo4j passwords; the build-only keys only to rebuild the persistent data
 
 # Local Neo4j (GraphRAG only): persistent on 7687, upload sandbox on 7688
 docker compose -f docker/neo4j-dev.yml --env-file .env up -d
@@ -122,21 +122,17 @@ python scripts/rebuild_backends.py --graph-from-cache
 
 ## Configuration
 
-All settings live in `.env` (template: [.env.example](.env.example)).
+Settings live in `.env` (template: [.env.example](.env.example)). Only these are needed; everything else has a default in the code.
 
-| Setting | Purpose |
-|---|---|
-| `LLM_PROVIDER`, `LLM_MODEL`, `LOCAL_MODEL_PATH` | local GGUF model for answers and the upload sandbox |
-| `ALLOW_EXTERNAL_APIS` | `true` only on the build machine. Off (the default, and the image), every external model or OCR call is refused, and persistent rebuilds stop before starting. Uploads are local either way. |
-| `EXTERNAL_LLM_PROVIDER`, `EXTERNAL_LLM_MODEL` | external model for persistent rebuilds (`openai`, `gpt-5.4-mini`) |
-| `EXTERNAL_LLM_BASE_URL` | Azure: the full Responses URL with `?api-version=`; blank for api.openai.com |
-| `LLM_API_KEY` | key for the external model |
-| `LLM_CLOUD_RPM` / `TPM` / `RPD` | quotas the build throttles itself to |
-| `NEO4J_URI` / `USERNAME` / `PASSWORD` | persistent Neo4j, `bolt://localhost:7687` |
-| `TEMP_NEO4J_URI` / `USERNAME` / `PASSWORD` | sandbox Neo4j, `bolt://localhost:7688` |
-| `AZURE_OCR_BASE_URL`, `AZURE_OCR_API_KEY` | Azure Document Intelligence for the persistent PDFs only (blank = local OCR) |
-| `OCR_ENGINE` | local OCR (`mineru`), always used for uploads |
-| `RAG_ENGINE` | set by the entry points and the Docker build arg |
+| Setting | Where | Purpose |
+|---|---|---|
+| `NEO4J_PASSWORD`, `TEMP_NEO4J_PASSWORD` | dev machine, GraphRAG container | passwords of the persistent (7687) and sandbox (7688) Neo4j instances |
+| `BACKEND_API_KEY` | deployed backends and their frontends (optional) | shared key the API requires in `X-API-Key` |
+| `ALLOW_EXTERNAL_APIS=true` | build machine only | allows the paid calls below; off everywhere else, and in the images |
+| `LLM_API_KEY`, `EXTERNAL_LLM_BASE_URL` | build machine only | `gpt-5.4-mini` for the persistent rebuild; the URL is the Azure Responses URL with `?api-version=` (unset for api.openai.com) |
+| `AZURE_OCR_BASE_URL`, `AZURE_OCR_API_KEY` | build machine only | Azure Document Intelligence for the persistent PDFs |
+
+Defaults that can still be overridden when needed: `LOCAL_LLM_N_THREADS` (physical cores), `LOCAL_LLM_N_CTX` (8192), `EXTERNAL_LLM_MODEL` (`gpt-5.4-mini`; on Azure, the deployment name), `LLM_CLOUD_RPM`/`TPM`/`RPD` (15 / 250000 / 500), `NEO4J_URI` / `TEMP_NEO4J_URI` (`bolt://localhost:7687` / `7688`), `POPPLER_PATH` (Windows, if poppler is not on PATH). `RAG_ENGINE` is set by the entry points and the image.
 
 Neo4j passwords must be at least 8 characters; they are applied the first time each instance starts.
 
@@ -150,7 +146,8 @@ One image per engine, from the same Dockerfile:
 docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
 docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
 
-docker run --env-file .env -p 8000:8000 medrag-graph   # or medrag-pageindex
+docker run -p 8000:8000 -e NEO4J_PASSWORD=... -e TEMP_NEO4J_PASSWORD=... medrag-graph
+docker run -p 8000:8000 medrag-pageindex
 ```
 
 - **GraphRAG image**: contains Neo4j Community 5.26. On start, `docker/entrypoint.sh` launches two instances inside the container, bound to `127.0.0.1` (persistent on 7687, sandbox on 7688). The API then loads the persistent graph from `data/graph/` with no LLM calls. **Run `rebuild_backends.py` before building the image**, so `data/graph/` exists.
@@ -159,6 +156,22 @@ docker run --env-file .env -p 8000:8000 medrag-graph   # or medrag-pageindex
 - A backend answers only for its own engine: `/health` reports it, and a `/query` for the other engine returns 400.
 
 On Streamlit Community Cloud, deploy two apps with main file `frontend/app_graph.py` or `frontend/app_pageindex.py`, and `BACKEND_API_URL` pointing at the matching backend. Streamlit Cloud picks up `frontend/requirements.txt`.
+
+### Per-engine deploy folders
+
+To ship each engine on its own, generate a self-contained folder per engine:
+
+```bash
+python scripts/split_engines.py          # writes deploy/graphrag/ and deploy/pageindex/
+docker build -t medrag-graph     deploy/graphrag
+docker build -t medrag-pageindex deploy/pageindex
+```
+
+- **Contents:** each folder holds only its own engine's code and index, plus the local model, the OCR weights, the persistent patient data and the frontend. Each also has three files:
+  - `DEPLOY.md`: how to build and deploy that image;
+  - `FRONTEND_CHANGES.md`: how to make the frontend serve that engine only;
+  - `.env.example`: that container's settings.
+- **The folders are generated (gitignored); don't edit them.** Change the project, then re-run the script; it copies only what changed and removes what is gone. Their docs come from [deploy_docs/](deploy_docs/).
 
 ---
 

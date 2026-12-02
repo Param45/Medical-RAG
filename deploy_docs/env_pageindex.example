@@ -1,0 +1,5 @@
+# PageIndex container settings. Pass them to `docker run -e ...` or your host's settings.
+# Nothing is required; everything has a default in the code.
+
+# Optional: key the API requires in the X-API-Key header; give the frontend the same value.
+# BACKEND_API_KEY=

@@ -27,14 +27,18 @@ def _non_empty_json(path: Path) -> bool:
         return False
 
 
-def problems(root: Path, engine: str) -> List[str]:
-    out = []
+def missing_data(root: Path, engine: str) -> List[str]:
+    """The persistent patients' files the engine needs that are missing or empty."""
     needed = []
     for p in PATIENTS:
         needed += [root / "data" / "evidence" / f"{p}.json", root / "data" / "graph" / f"{p}_summary.json"]
         needed.append(root / "data" / "graph" / f"{p}_triples.json" if engine == "graph"
                       else root / "data" / "pageindex" / f"{p}.json")
-    out += [f"missing or empty: {f.relative_to(root)}" for f in needed if not _non_empty_json(f)]
+    return [f"missing or empty: {f.relative_to(root)}" for f in needed if not _non_empty_json(f)]
+
+
+def problems(root: Path, engine: str) -> List[str]:
+    out = missing_data(root, engine)
 
     if os.getenv("ALLOW_EXTERNAL_APIS", "").strip().lower() not in ("", "0", "false", "no"):
         out.append("ALLOW_EXTERNAL_APIS is on")

@@ -84,8 +84,8 @@ def test_unconfigured_temp_db_never_falls_back_to_persistent(mock_get_driver):
 
 def test_no_neo4j_secret_defaults_in_source():
     source = open(graph_build.__file__, encoding="utf-8").read()
-    # A default value in getenv("TEMP_NEO4J_*", "...") is how the credentials were hard-coded before
-    assert not re.search(r"""getenv\(\s*["']TEMP_NEO4J_\w+["']\s*,""", source)
+    # Address and user may default to the bundled instance; a password never may
+    assert not re.search(r"""NEO4J_PASSWORD["']\s*(,|\)\s*or\b)""", source)
 
 
 @pytest.mark.parametrize("engine", ["graph", "pageindex"])

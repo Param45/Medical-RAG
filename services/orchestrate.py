@@ -32,8 +32,17 @@ from core.patients import get_display_label
 from core.answer_check import strip_citations, unsupported_numbers
 from core.search import BM25, question_tokens, select_passage, tokenize
 from pipeline.evidence_store import LOW_CONFIDENCE
-import graph_backend.retrieve as graph_retriever
-import pageindex_backend.retrieve as pageindex_retriever
+# An engine's deploy folder (scripts/split_engines.py) ships only its own backend.
+try:
+    import graph_backend.retrieve as graph_retriever
+except ModuleNotFoundError as e:
+    if e.name != "graph_backend":
+        raise
+try:
+    import pageindex_backend.retrieve as pageindex_retriever
+except ModuleNotFoundError as e:
+    if e.name != "pageindex_backend":
+        raise
 
 MEDICAL_DISCLAIMER = (
     "Disclaimer: This information is retrieved directly from documented medical records "
