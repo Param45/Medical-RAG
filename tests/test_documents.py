@@ -10,7 +10,7 @@ from core.storage import atomic_write_text, load_manifest, validate_document_id,
 from pipeline.evidence_store import load_evidence
 from pipeline.ocr import OCRProvider, PageOCRResult, ocr_all_pages
 from services import documents
-from services.documents import get_job, process_document, queue_length, submit_document
+from services.documents import get_job, patient_summary, process_document, queue_length, submit_document
 
 PID = "7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"
 
@@ -36,11 +36,25 @@ def make_pdf(texts):
     return data
 
 
+SUMMARISED = []
+
+
+def _fake_report_summary(chunks):
+    """One line per report, citing its first page: the model call is tested in test_summaries."""
+    ev = chunks[0]["evidence_record"]
+    SUMMARISED.append(ev["report_id"])
+    line = {"date": ev.get("report_date") or "", "text": f"{ev['report_type']} seen", "evidence_id": ev["evidence_id"]}
+    return {"report_date": ev.get("report_date"), "sections": {"diagnosis": [], "treatments": [], "timeline": [line]},
+            "rejected": []}
+
+
 @pytest.fixture
 def data(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     # The graph/tree step is tested on its own (test_graph_build, test_pageindex_build).
     monkeypatch.setattr("services.documents._update_index", lambda pid: {})
+    monkeypatch.setattr("pipeline.summaries.summarise_report", _fake_report_summary)
+    SUMMARISED.clear()
     return tmp_path
 
 
@@ -183,3 +197,30 @@ def test_a_resent_document_with_other_pages_is_refused(data):
     assert submit(PID, "doc-1", make_pdf(DOC1), "a.pdf") is None
     with pytest.raises(ValueError, match="3-page"):
         submit(PID, "doc-1", make_pdf(DOC2), "a.pdf")
+
+
+def test_the_summary_covers_every_document_and_a_new_one_costs_only_its_reports(data, monkeypatch):
+    monkeypatch.setenv("RAG_ENGINE", "pageindex")
+    assert patient_summary(PID) is None  # no documents held: the API answers 404
+    first = process_document(PID, "doc-1", make_pdf(DOC1))
+    assert SUMMARISED == first["reports"]
+    second = process_document(PID, "doc-2", make_pdf(DOC2))
+    assert SUMMARISED == first["reports"] + second["reports"]  # doc-1's reports were not summarised again
+
+    submit_reserved = documents._accept(PID, "doc-3", make_pdf(DOC2), "c.pdf")  # queued, not run
+    assert submit_reserved is None
+    manifest = load_manifest(PID)
+    manifest["documents"]["doc-0"] = {**manifest["documents"]["doc-3"], "status": "failed", "page_start": 99, "page_end": 99}
+    from core.storage import save_manifest
+    save_manifest(manifest)
+
+    out = patient_summary(PID)
+    assert out["patient_id"] == PID and out["status"] == "processing"
+    assert out["documents_included"] == ["doc-1", "doc-2"] and out["documents_pending"] == ["doc-3"]
+    timeline = out["sections"]["timeline"]
+    assert len(timeline) == len(first["reports"]) + len(second["reports"])
+    assert [l["date"] for l in timeline if l["date"]] == sorted(l["date"] for l in timeline if l["date"])
+    assert set(timeline[0]) == {"text", "date"}  # no citations out (D16)
+    assert "1 document could not be processed and is not included: doc-0." in out["gaps"]
+    assert "No diagnosis information was found in the processed documents." in out["gaps"]
+    assert out["engine"] == "pageindex" and out["generated_at"]

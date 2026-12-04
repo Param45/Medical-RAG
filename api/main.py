@@ -41,7 +41,7 @@ from core.engine import ENGINE_LABELS, get_engine
 from pipeline.evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
 from services.orchestrate import answer_question
 from core.patients import all_patient_ids, get_display_label
-from services.documents import get_job, queue_length, submit_document
+from services.documents import get_job, patient_summary, queue_length, submit_document
 
 # -----------------------------------------------------------------------------
 # Security
@@ -221,6 +221,20 @@ def job_status(job_id: str, api_key: Optional[str] = Security(verify_api_key)):
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown job '{job_id}'.")
     return job
+
+
+@app.get("/patients/{patient_id}/summary", tags=["Summary"])
+def get_summary(patient_id: str, api_key: Optional[str] = Security(verify_api_key)):
+    """The patient's history summary over every document processed so far: diagnosis, treatments
+    and timeline, written per report by the local model and merged by code, with the gaps stated
+    by code. status "processing" while a document is still queued or running. 404: no documents."""
+    try:
+        summary = patient_summary(patient_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if summary is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No documents held for '{patient_id}'.")
+    return summary
 
 
 if __name__ == "__main__":

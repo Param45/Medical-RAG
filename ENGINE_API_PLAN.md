@@ -271,7 +271,7 @@ Both engines expose the same contract. Each deployment reports its engine in `/h
 - **New:**
   1. Run the same prompt, schema and line checker **once per report**. The checker keeps a line only if its page exists and contains every number and date in it.
   2. Cache each report's lines.
-  3. Merge by code: remove duplicates, sort the timeline by date, cap each section (`MAX_LINES`).
+  3. Merge by code: remove duplicates, sort the timeline by date, cap each section (`MAX_LINES`). *Changed in phase 3: the API returns every merged line and chat reads the latest `MAX_LINES` (§7.3).*
   4. Compute the gaps by code.
 - A new document only adds calls for its own reports.
 - **Cost:** about one model call per report, 20–27 reports per 40-page record. That is roughly 10–25 min more per upload on CPU (estimate; measure it).
@@ -332,7 +332,7 @@ Each phase ends with the test suite green.
 | 0 | Branch; record the baseline (§2.2) | — |
 | 1 | `DATA_DIR`, ID validation, manifest, page offset, per-document split, atomic writes | Two PDFs for one patient give one continuous patient with stable report IDs. **Done 2026-12-04** (§7.1) |
 | 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages. **Done 2026-12-04** (§7.2) |
-| 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B |
+| 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B. **Done 2026-12-04** (§7.3) |
 | 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence |
 | 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out" |
 | 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) |
@@ -347,7 +347,7 @@ Each phase ends with the test suite green.
 - **Not changed yet:** the old upload path (`services/temp_session.py`, `/upload_report`) still runs as before; it is replaced in phase 2. Evidence records still carry `page_image_path` relative to the project; §6.1 item 3 empties it in phase 2. The dev scripts and `eval/` still read the project's `data/`.
 
 ### 7.2 Phase 2 record (2026-12-04)
-- **Jobs (`services/documents.py`):** `submit_document` checks the ids and the PDF, saves it, reserves its pages in the manifest (status `queued`) and queues a job; one worker thread runs jobs in order. A document already held returns `already_processed` with no job; one already queued or running returns its job. `get_job` gives `status`, `step` (`"2/6 OCR"`), `pages_done`/`pages_total`, times and the error. `process_document` is the same work, synchronous, for scripts and tests. Steps: render, OCR, split, evidence, index, clean-up. The summary step joins in phase 3.
+- **Jobs (`services/documents.py`):** `submit_document` checks the ids and the PDF, saves it, reserves its pages in the manifest (status `queued`) and queues a job; one worker thread runs jobs in order. A document already held returns `already_processed` with no job; one already queued or running returns its job. `get_job` gives `status`, `step` (`"2/6 OCR"`), `pages_done`/`pages_total`, times and the error. `process_document` is the same work, synchronous, for scripts and tests. Steps: render, OCR, split, evidence, index, clean-up. The summary step joined in phase 3.
 - **Incremental index:** `build_graph_for_patient(incremental=True)` skips every chunk whose evidence id is in the patient's triples file: not extracted, and not written again, because LabResult and Staging nodes are CREATEd and would duplicate. Lab-row triples are now saved in that file too. `build_pageindex_for_patient(incremental=True)` keeps the summary of every report already in the saved tree; only new reports and the root cost a model call.
 - **Local only:** the job runs in `local_only()`. The cloud is used where `external_apis_allowed()` is true, which is the dev machine's A/B build only (extraction, the 3.1 fact check, PageIndex summaries, Azure OCR). `require_build_access` became `require_external_apis`, called by `scripts/rebuild_backends.py` (before it wipes anything) and the A/B summary builder.
 - **Removed:** `services/temp_session.py`, the janitor and the purges, `/upload_report` and `/cleanup_session`, `is_temp_patient`, the sandbox Neo4j (`TEMP_NEO4J_*`, `get_temp_driver`, `get_driver_for_patient`, the 7688 instance in `docker/entrypoint.sh` and `docker/neo4j-dev.yml`) and `load_persistent_graph_if_empty` (the rebuild script's `--graph-from-cache` does that job on the dev machine).
@@ -356,6 +356,27 @@ Each phase ends with the test suite green.
 - **Deleted after each job (D17):** the PDF and the page images, whether the job succeeded or failed (a failed document is re-sent). Evidence records carry an empty `page_image_path`.
 - **Checked:** suite 417 passed (the deleted frontend and sandbox tests are gone; 9 new). End to end on the PageIndex engine through the HTTP API, local models: Patient B pages 33–34, then 36, as two documents of one patient. Each job reported its steps and pages, took about 60 s, and left no PDF or page image. The manifest held pages 1–2 and 3, reports `report_0001`–`0002` and `report_0003`, and re-sending the first document answered 200 `already_processed`. The graph engine was not run end to end (Docker Desktop was not running); its incremental build is covered by `test_a_new_document_extracts_only_its_own_chunks`.
 - **Not changed yet:** README, PROJECT_OVERVIEW and `deploy_docs/` still describe the sandbox (phase 6). `scripts/split_engines.py` still ships the A/B data, and `scripts/check_image.py` still requires it (phase 6).
+
+### 7.3 Phase 3 record (2026-12-04)
+- **Builder (`pipeline/summaries.py`):** `summarise_report` makes one call per report with the existing prompt, schema and line checker (a report's pages up to ~12k characters). The call goes to the cloud only where `external_apis_allowed()`; a document job's `local_only()` keeps it local. `build_patient_summary(previous=…)` keeps every report already in the summary file, keyed by report id, so a new document costs calls for its own reports only. A report whose call fails is left out, named in `failed_reports`, and retried at the next build. `merge_reports` drops exact repeats and sorts each section by date. A line's date is its own if `normalize_date` reads it, otherwise its report's; that ISO date (`when`) is what the API shows. `summary_gaps` states the gaps by code: low-legibility pages, undated reports, failed documents, reports not summarised, and empty sections. Both engines use this builder.
+- **Job:** a new step `6/7 Writing the summary` comes after the index update.
+- **API:** `GET /patients/{patient_id}/summary` returns §5.5 (`services.documents.patient_summary`). It is 404 with no documents and 400 for a bad id. Status is `processing` while a document is queued or running. Gaps are counted over the included documents only.
+- **Cap moved:** the first real output showed that keeping the latest `MAX_LINES` cut all of B's 2014 history (the first diagnosis, grade and receptors) and A's 2004 course. The cap existed for the chat prompt, so the API summary now returns every merged line, and `summary_facts` gives chat the latest `MAX_LINES` of each section, as before.
+- **Checked:** suite 424 passed (7 new tests). The local model (Qwen2.5-7B Q4_K_M, CPU) ran over A and B's existing chunks:
+
+  | Patient | Reports | Time | Lines kept (diagnosis / treatments / timeline) | Rejected by the number check |
+  |---|---|---|---|---|
+  | A | 22 | 1377 s (23 min) | 33 / 25 / 40 | 14 |
+  | B | 27 | 1402 s (23 min) | 35 / 22 / 52 | 10 |
+
+  Per report: 7–159 s, median 51 s. Both views have the §5.5 shape, cover 2004–2018 (A) and 2014–2018 (B) in date order, and list the undated reports as gaps (2 for A, 4 for B).
+- **Quality seen (for the §8.4 summary eval):**
+  - A's diagnosis section holds a full blood count (the prompt does not keep lab values out).
+  - B's treatments hold receptor results marked "planned".
+  - OCR fragments pass the checker because they hold no numbers ("magn free", "VI", "C2").
+  - The same fact worded differently stays twice (only exact repeats are dropped).
+  - Prompt changes wait for that eval.
+- **Not changed yet:** the job's `pages_done` does not count reports during the summary step. `scripts/rebuild_backends.py` still writes A/B summaries with the cloud, now one call per report.
 
 ---
 

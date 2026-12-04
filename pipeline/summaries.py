@@ -1,12 +1,13 @@
 """
-QUALITY_PLAN 3.2: build-time patient summaries, every line cited and checked by code.
+Patient summaries, every line cited and checked by code (QUALITY_PLAN 3.2, ENGINE_API_PLAN §6.3).
 
-Once per persistent patient, `gpt-5.4-mini` reads every page and writes a dated
-timeline, a treatment history and a diagnosis/staging/receptor snapshot. Each line
-cites the one page it came from; code (5.4's number check) rejects a line whose page
-does not exist or does not hold its numbers and dates. The result is saved to
-data/graph/{patient_id}_summary.json, which both images ship, and at question time
-the matching sections go to the local model beside the retrieved evidence.
+One model call per report writes that report's diagnosis, treatment and timeline lines. Each
+line cites the one page it came from; code (5.4's number check) rejects a line whose page does
+not exist or does not hold its numbers and dates. Code then merges the reports' lines (repeats
+dropped, date order) and states the gaps. Each report's lines are kept in the summary
+file, so a new document only costs calls for its own reports. Local model at runtime; the dev
+machine's A/B build may use the cloud. Saved to {DATA_DIR}/graph/{patient_id}_summary.json; at
+question time the matching sections go to the local model beside the retrieved evidence.
 
 Lab series are not summarised here: the graph and the PageIndex structured facts
 already hold them, and the lab templates (5.3) state them by code.
@@ -32,6 +33,7 @@ SECTIONS = {
     "timeline": "The clinical course in date order: diagnosis, tests, scans, treatments and changes, one event per line.",
 }
 MAX_LINES = {"diagnosis": 12, "treatments": 15, "timeline": 25}
+_NOUN = {"diagnosis": "diagnosis", "treatments": "treatment", "timeline": "timeline"}
 
 # Which sections a question reads. Lab-value questions read none: the templates answer them.
 _ASKS = {
@@ -106,33 +108,124 @@ def _evidence(chunks: List[Dict[str, Any]]) -> Dict[str, str]:
     return out
 
 
-def build_patient_summary(patient_id: str, chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """One external-model call per patient [build]; the dev machine's A/B data only."""
-    from core.external import require_external_apis
+_REPORT_CHARS = 12000  # ~4k tokens: a report's pages fit the local model's 8k context beside the prompt and reply
+
+
+def summarise_report(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """One model call for one report's pages: {report_date, sections, rejected}. Local unless the
+    dev machine's A/B build allows the cloud; a document job's local_only() keeps it local."""
+    from core.external import external_apis_allowed
     from core.llm_client import chat, parse_json_object
 
-    require_external_apis(f"The record summary for {patient_id!r}")
     evidence = _evidence(chunks)
-    label_to_id = {f"P{i}": ev for i, ev in enumerate(evidence, 1)}
     meta = {c["evidence_record"]["evidence_id"]: c["evidence_record"] for c in chunks if c.get("evidence_record")}
-    pages = "\n\n".join(
-        f"[{lab}] {meta[ev].get('report_type') or 'REPORT'}, record date {meta[ev].get('report_date') or 'unknown'}\n"
-        f"{meta[ev].get('raw_text') or ''}" for lab, ev in label_to_id.items())
-    task = "\n".join(f"- {s}: {d}" for s, d in SECTIONS.items())
-    reply = chat(messages=[{"role": "user", "content": f"PAGES:\n{pages}\n\nWrite these sections:\n{task}"}],
-                 system=SUMMARY_SYSTEM_PROMPT, task="build", use_external=True, json_schema=_schema(),
-                 max_retries=2, retry_delay_seconds=4.0)
-    parsed = parse_json_object(reply) or {}
+    label_to_id, pages, size = {}, [], 0
+    for i, ev in enumerate(evidence, 1):
+        page = (f"[P{i}] {meta[ev].get('report_type') or 'REPORT'}, record date {meta[ev].get('report_date') or 'unknown'}\n"
+                f"{meta[ev].get('raw_text') or ''}")
+        if pages and size + len(page) > _REPORT_CHARS:
+            break  # ponytail: a report past ~12k characters loses its last pages; none of A/B's comes near (6.6k at most)
+        label_to_id[f"P{i}"], size = ev, size + len(page)
+        pages.append(page)
+    report_date = next((m.get("report_date") for m in meta.values() if m.get("report_date")), None)
+    out: Dict[str, Any] = {"report_date": report_date, "sections": {s: [] for s in SECTIONS}, "rejected": []}
+    if not any((meta[ev].get("raw_text") or "").strip() for ev in label_to_id.values()):
+        return out
 
-    out: Dict[str, Any] = {"patient_id": patient_id, "sections": {}, "rejected": []}
+    task = "\n".join(f"- {s}: {d}" for s, d in SECTIONS.items())
+    pages_text = "\n\n".join(pages)
+    reply = chat(messages=[{"role": "user", "content": f"PAGES:\n{pages_text}\n\nWrite these sections:\n{task}"}],
+                 system=SUMMARY_SYSTEM_PROMPT, task="build", use_external=external_apis_allowed(),
+                 json_schema=_schema(), max_retries=2, retry_delay_seconds=4.0)
+    parsed = parse_json_object(reply) or {}
     for section in SECTIONS:
         lines = [{"date": str(l.get("date") or ""), "text": str(l.get("text") or ""),
                   "evidence_id": label_to_id.get(str(l.get("source") or "").strip("[] "))}
                  for l in parsed.get(section) or [] if isinstance(l, dict) and l.get("text")]
-        kept, rejected = checked_lines(lines, evidence)
+        kept, rejected = checked_lines(lines, {ev: evidence[ev] for ev in label_to_id.values()})
         out["sections"][section] = kept
         out["rejected"] += [{**r, "section": section} for r in rejected]
     return out
+
+
+def _sort_date(line: Dict[str, Any], report_date: Optional[str]) -> str:
+    from pipeline.normalize import normalize_date
+    return normalize_date(line.get("date") or "") or report_date or "9999"
+
+
+def merge_reports(reports: Dict[str, Dict[str, Any]]) -> Dict[str, List[Dict]]:
+    """The patient's sections from its reports' lines, by code: repeated lines dropped, each section
+    in date order. "when" is the ISO date a line is sorted by: its own if readable, else its report's.
+    Not capped: the API returns the whole history; chat reads the latest MAX_LINES (summary_facts)."""
+    sections = {}
+    for section in SECTIONS:
+        seen, lines = set(), []
+        for report in reports.values():
+            for line in report.get("sections", {}).get(section) or []:
+                key = re.sub(r"[^a-z0-9]+", " ", f"{line.get('date', '')} {line['text']}".lower()).strip()
+                if key not in seen:  # ponytail: exact repeats only; the same fact worded twice stays twice
+                    seen.add(key)
+                    when = _sort_date(line, report.get("report_date"))
+                    lines.append({**line, "when": "" if when == "9999" else when})
+        lines.sort(key=lambda l: l["when"] or "9999")  # stable: same-day lines keep their page order
+        sections[section] = lines
+    return sections
+
+
+def build_patient_summary(patient_id: str, chunks: List[Dict[str, Any]],
+                          previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """ENGINE_API_PLAN §6.3: one model call per report, merged by code. A report already in
+    `previous` keeps its lines (report ids never change), so a new document costs only its own
+    reports. A report whose call fails is left out and retried at the next build."""
+    from core.storage import utc_now
+
+    by_report: Dict[str, List[Dict[str, Any]]] = {}
+    for c in chunks:
+        if c.get("evidence_record"):
+            by_report.setdefault(c["evidence_record"].get("report_id") or "", []).append(c)
+    cached = (previous or {}).get("reports") or {}
+    reports, failed = {}, []
+    for report_id, report_chunks in by_report.items():
+        if report_id in cached:
+            reports[report_id] = cached[report_id]
+            continue
+        try:
+            reports[report_id] = summarise_report(report_chunks)
+        except Exception as e:  # one unreadable reply must not lose the whole summary
+            print(f"[summary] {patient_id} {report_id}: {type(e).__name__}: {e}")
+            failed.append(report_id)
+    return {"patient_id": patient_id, "generated_at": utc_now(), "sections": merge_reports(reports),
+            "failed_reports": failed, "reports": reports,
+            "rejected": [{**r, "report_id": rid} for rid, rep in reports.items() for r in rep.get("rejected") or []]}
+
+
+def load_patient_summary(patient_id: str, data_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    path = summary_path(patient_id, data_dir)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def summary_gaps(summary: Dict[str, Any], low_legibility_pages: int, undated_reports: int,
+                 failed_documents: List[str]) -> List[str]:
+    """What the summary may be missing, stated by code (§5.5), never by the model."""
+    gaps = []
+    if low_legibility_pages:
+        gaps.append(f"{_n(low_legibility_pages, 'page')} {'was' if low_legibility_pages == 1 else 'were'} "
+                    "hard to read; values on them may be misread.")
+    if undated_reports:
+        gaps.append(f"{_n(undated_reports, 'report')} {'has' if undated_reports == 1 else 'have'} no date.")
+    if failed_documents:
+        gaps.append(f"{_n(len(failed_documents), 'document')} could not be processed and "
+                    f"{'is' if len(failed_documents) == 1 else 'are'} not included: {', '.join(failed_documents)}.")
+    if summary.get("failed_reports"):
+        gaps.append(f"{_n(len(summary['failed_reports']), 'report')} could not be summarised.")
+    for section in SECTIONS:
+        if not (summary.get("sections") or {}).get(section):
+            gaps.append(f"No {_NOUN[section]} information was found in the processed documents.")
+    return gaps
+
+
+def _n(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
 def save_patient_summary(summary: Dict[str, Any], data_dir: Optional[Path] = None) -> Path:
@@ -148,4 +241,4 @@ def summary_facts(patient_id: str, question: str, data_dir: Optional[Path] = Non
     return [{"text": _line_text(line), "patient_id": patient_id,
              "evidence_id": line["evidence_id"], "confidence": 1.0, "retrieval": "summary"}
             for name, pattern in _ASKS.items() if pattern.search(question)
-            for line in sections.get(name) or []]
+            for line in (sections.get(name) or [])[-MAX_LINES[name]:]]  # the prompt's budget: the latest lines

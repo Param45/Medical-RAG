@@ -9,7 +9,8 @@ come from their first page, so an earlier document's report ids never change.
 Jobs: one worker thread takes queued documents one at a time, in order, so two jobs never
 write the same patient's files. Chat runs alongside; the model lock is held per model call
 (core.llm_client), so a question waits for at most one in-flight call, not a whole job.
-Every job runs in local_only(): an uploaded record never leaves the host (WS8).
+Every job runs in local_only(): an uploaded record never leaves the host (WS8). Its last
+model step writes the patient's summary (§6.3), one local call per new report.
 
 The job registry is in memory and the files are on the container's disk (D19): after a
 restart, old job ids are unknown and the backend re-sends its PDFs.
@@ -36,8 +37,10 @@ from pipeline.chunk import chunk_patient
 from pipeline.ingest import render_pdf_to_pages
 from pipeline.ocr import ocr_all_pages
 from pipeline.split_reports import ReportSpan, save_patient_reports, split_patient_reports
+from pipeline.summaries import SECTIONS, build_patient_summary, load_patient_summary, save_patient_summary, summary_gaps
 
-STEPS = ("Rendering pages", "OCR", "Splitting reports", "Building evidence", "Updating the index", "Cleaning up")
+STEPS = ("Rendering pages", "OCR", "Splitting reports", "Building evidence", "Updating the index",
+         "Writing the summary", "Cleaning up")
 
 Progress = Callable[..., None]  # progress(step, pages_done=None, pages_total=None)
 
@@ -125,10 +128,13 @@ def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any
                       if not first <= r["page_start"] <= last] if reports_file.exists() else []
             save_patient_reports(patient_id, sorted(others + reports, key=lambda r: r.page_start))
             progress(_step(4))
-            evidence = sum(1 for c in chunk_patient(patient_id) if first <= c.evidence_record.page_number <= last)
+            chunks = [c.to_dict() for c in chunk_patient(patient_id)]
+            evidence = sum(1 for c in chunks if first <= c["evidence_record"]["page_number"] <= last)
             progress(_step(5))
             index = _update_index(patient_id)
             progress(_step(6))
+            save_patient_summary(build_patient_summary(patient_id, chunks, previous=load_patient_summary(patient_id)))
+            progress(_step(7))
         except Exception as e:
             doc.update(status="failed", error=f"{type(e).__name__}: {e}")
             save_manifest(manifest)
@@ -152,6 +158,39 @@ def process_document(patient_id: str, document_id: str, pdf_bytes: bytes, filena
     if held is not None:
         return held
     return _run(patient_id, document_id, progress or (lambda *a, **k: None))
+
+
+def patient_summary(patient_id: str) -> Optional[Dict[str, Any]]:
+    """The summary as the API returns it (§5.5), over the documents processed so far; None if the
+    engine holds no document for this patient. Gaps are counted over the included documents only."""
+    documents = load_manifest(validate_patient_id(patient_id))["documents"]
+    if not documents:
+        return None
+    summary = load_patient_summary(patient_id) or {}
+    done = {d: doc for d, doc in documents.items() if doc["status"] == "done"}
+    pending = [d for d, doc in documents.items() if doc["status"] in ("queued", "processing")]
+    in_done = lambda page: any(doc["page_start"] <= page <= doc["page_end"] for doc in done.values())
+
+    ocr_dir = data_dir() / "ocr" / patient_id
+    pages = [json.loads(p.read_text(encoding="utf-8")) for p in ocr_dir.glob("page_*.json")] if ocr_dir.exists() else []
+    low = sum(1 for p in pages if p.get("low_legibility") and "duplicate_of" not in p and in_done(p["page_number"]))
+    reports_file = data_dir() / "reports" / f"{patient_id}.json"
+    reports = json.loads(reports_file.read_text(encoding="utf-8")) if reports_file.exists() else []
+    held = {r for doc in done.values() for r in doc.get("reports") or []}
+    undated = sum(1 for r in reports if r["report_id"] in held and not r.get("report_date"))
+    failed = [d for d, doc in documents.items() if doc["status"] == "failed"]
+
+    return {
+        "patient_id": patient_id,
+        "engine": get_engine(),
+        "generated_at": summary.get("generated_at"),
+        "status": "processing" if pending else "ready",
+        "documents_included": list(done),
+        "documents_pending": pending,
+        "sections": {s: [{"text": line["text"], "date": line.get("when", "")}
+                         for line in (summary.get("sections") or {}).get(s) or []] for s in SECTIONS},
+        "gaps": summary_gaps(summary, low, undated, failed),
+    }
 
 
 # --- the job runner -----------------------------------------------------------------------

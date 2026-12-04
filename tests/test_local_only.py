@@ -51,11 +51,13 @@ def test_document_jobs_run_in_the_local_scope(keys, monkeypatch, tmp_path):
     monkeypatch.setenv("ALLOW_EXTERNAL_APIS", "true")
     monkeypatch.setenv("RAG_ENGINE", "pageindex")
     seen = []
-    for step in ("render_pdf_to_pages", "ocr_all_pages", "split_patient_reports", "chunk_patient", "_update_index"):
+    for step in ("render_pdf_to_pages", "ocr_all_pages", "split_patient_reports", "chunk_patient", "_update_index",
+                 "build_patient_summary"):
         monkeypatch.setattr(documents, step, lambda *a, _s=step, **k: seen.append((_s, external_apis_allowed())) or [])
     import fitz
     pdf = fitz.open(); pdf.new_page(); data = pdf.tobytes()
+    monkeypatch.setattr(documents, "save_patient_summary", lambda summary: None)
     documents.process_document("7f3c9a2e-1b4d-4c8e-9a0f-123456789abc", "doc-1", data)
     assert [s for s, _ in seen] == ["render_pdf_to_pages", "ocr_all_pages", "split_patient_reports",
-                                    "chunk_patient", "_update_index"]
+                                    "chunk_patient", "_update_index", "build_patient_summary"]
     assert not any(allowed for _, allowed in seen)

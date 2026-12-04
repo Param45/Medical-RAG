@@ -87,6 +87,19 @@ def test_unknown_job_is_404():
     assert client.get("/jobs/nope").status_code == 404
 
 
+def test_summary_needs_a_held_document(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    assert client.get(f"/patients/{PID}/summary").status_code == 404
+    assert client.get("/patients/patient_a/summary").status_code == 400
+
+
+@patch("api.main.patient_summary")
+def test_summary_is_returned(mock_summary):
+    mock_summary.return_value = {"patient_id": PID, "status": "ready", "sections": {}, "gaps": []}
+    response = client.get(f"/patients/{PID}/summary")
+    assert response.status_code == 200 and response.json()["status"] == "ready"
+
+
 @patch("api.main.answer_question")
 def test_query_runs_on_the_deployment_engine(mock_answer, engine):
     mock_answer.return_value = {"answer": "ok", "citations": [], "backend_used": engine}

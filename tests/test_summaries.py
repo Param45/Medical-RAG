@@ -35,11 +35,11 @@ def test_patient_summary_maps_page_labels_and_checks_each_line(tmp_path):
     reply = json.dumps({"diagnosis": [{"date": "12/03/2018", "text": "HER2 negative (1+)", "source": "P1"},
                                       {"date": "", "text": "Ascites", "source": "P2"}],
                         "treatments": [], "timeline": []})
-    with patch("core.external.external_apis_allowed", return_value=True), \
-         patch("core.llm_client.chat", return_value=reply) as chat:
+    with patch("core.llm_client.chat", return_value=reply) as chat:
         out = build_patient_summary("patient_a", chunks)
     assert "[P1] PATHOLOGY, record date 2018-03-12" in chat.call_args.kwargs["messages"][0]["content"]
-    assert out["sections"]["diagnosis"] == [{"date": "12/03/2018", "text": "HER2 negative (1+)", "evidence_id": "a__p1"}]
+    assert out["sections"]["diagnosis"] == [{"date": "12/03/2018", "text": "HER2 negative (1+)", "evidence_id": "a__p1",
+                                             "when": "2018-03-12"}]
     assert out["rejected"][0]["why"] == "unknown source"
 
     save_patient_summary(out, tmp_path)
@@ -48,6 +48,77 @@ def test_patient_summary_maps_page_labels_and_checks_each_line(tmp_path):
                     "evidence_id": "a__p1", "confidence": 1.0, "retrieval": "summary"}
     assert summary_facts("patient_a", "What was my hemoglobin on 3 December 2016?", tmp_path) == []
     assert summary_facts("temp_00000000000a", "What is my diagnosis?", tmp_path) == []
+
+
+def _report_chunk(report, page, text, date):
+    ev = {"evidence_id": f"p__{report}__page_{page}__chunk_0", "report_id": report, "raw_text": text,
+          "report_date": date, "report_type": "NOTE", "page_number": page}
+    return {"chunk_type": "page", "evidence_record": ev}
+
+
+def test_one_call_per_report_and_known_reports_are_reused():
+    chunks = [_report_chunk("report_0001", 1, "Seen on 05/01/2018. Ca breast.", "2018-01-05"),
+              _report_chunk("report_0002", 2, "Paclitaxel 80 mg given on 20/03/2018.", "2018-03-20")]
+    replies = [json.dumps({"diagnosis": [{"date": "05/01/2018", "text": "Ca breast", "source": "P1"}],
+                           "treatments": [], "timeline": []}),
+               json.dumps({"diagnosis": [], "timeline": [],
+                           "treatments": [{"date": "20/03/2018", "text": "Paclitaxel 80 mg given", "source": "P1"}]})]
+    with patch("core.llm_client.chat", side_effect=replies) as chat:
+        first = build_patient_summary("p", chunks[:1])
+        second = build_patient_summary("p", chunks, previous=first)
+    assert chat.call_count == 2  # report_0001 was not asked again
+    assert "Paclitaxel" in chat.call_args.kwargs["messages"][0]["content"]
+    assert "Ca breast" not in chat.call_args.kwargs["messages"][0]["content"]
+    assert [l["text"] for l in second["sections"]["diagnosis"]] == ["Ca breast"]
+    assert [l["text"] for l in second["sections"]["treatments"]] == ["Paclitaxel 80 mg given"]
+    assert list(second["reports"]) == ["report_0001", "report_0002"]
+
+
+def test_a_failed_report_is_left_out_and_retried_next_time():
+    chunks = [_report_chunk("report_0001", 1, "Ca breast.", "2018-01-05")]
+    with patch("core.llm_client.chat", side_effect=RuntimeError("model down")):
+        out = build_patient_summary("p", chunks)
+    assert out["failed_reports"] == ["report_0001"] and out["reports"] == {}
+    reply = json.dumps({"diagnosis": [{"date": "", "text": "Ca breast", "source": "P1"}], "treatments": [], "timeline": []})
+    with patch("core.llm_client.chat", return_value=reply):
+        assert build_patient_summary("p", chunks, previous=out)["sections"]["diagnosis"][0]["text"] == "Ca breast"
+
+
+def test_merge_drops_repeats_and_sorts_by_date(tmp_path, monkeypatch):
+    line = lambda date, text: {"date": date, "text": text, "evidence_id": "e"}
+    reports = {
+        "report_0001": {"report_date": "2018-04-15", "sections": {"timeline": [
+            line("15/04/2018", "Cycle 1 given"), line("", "Seen in clinic")]}},  # undated: its report's date
+        "report_0002": {"report_date": "2017-09-25", "sections": {"timeline": [
+            line("25/09/2017", "FNAC: carcinoma"), line("25/09/2017", "FNAC: carcinoma."),  # a repeat
+            line("Sept 2017", "Biopsy taken")]}},
+        "report_0003": {"report_date": "2019-01-02", "sections": {"timeline": [line("02/01/2019", "Recurrence")]}},
+    }
+    sections = summaries.merge_reports(reports)
+    # 5 distinct lines in date order; a line without a readable date takes its report's.
+    assert [(l["when"], l["text"]) for l in sections["timeline"]] == [
+        ("2017-09-25", "FNAC: carcinoma"), ("2017-09-25", "Biopsy taken"), ("2018-04-15", "Cycle 1 given"),
+        ("2018-04-15", "Seen in clinic"), ("2019-01-02", "Recurrence")]
+    assert sections["diagnosis"] == [] and sections["treatments"] == []
+
+    # Chat reads only the latest MAX_LINES of a section.
+    monkeypatch.setitem(summaries.MAX_LINES, "timeline", 2)
+    save_patient_summary({"patient_id": "p", "sections": sections}, tmp_path)
+    assert [f["text"] for f in summary_facts("p", "Summarise my history", tmp_path)] == [
+        "Seen in clinic", "02/01/2019: Recurrence"]
+
+
+def test_gaps_are_stated_by_code():
+    summary = {"sections": {"diagnosis": [{"text": "x"}], "treatments": [], "timeline": [{"text": "y"}]},
+               "failed_reports": ["report_0009"]}
+    assert summaries.summary_gaps(summary, 4, 1, ["doc-3"]) == [
+        "4 pages were hard to read; values on them may be misread.",
+        "1 report has no date.",
+        "1 document could not be processed and is not included: doc-3.",
+        "1 report could not be summarised.",
+        "No treatment information was found in the processed documents.",
+    ]
+    assert summaries.summary_gaps({"sections": {s: [{"text": "x"}] for s in summaries.SECTIONS}}, 0, 0, []) == []
 
 
 def test_summary_lines_do_not_stop_a_template_answer():
