@@ -1,0 +1,412 @@
+# Engine API Plan: from a Streamlit demo to an API-only engine
+
+Status: plan, 2026-12-04. Nothing in it is built yet. The architecture in §4 was reviewed and accepted by the mentor on 2026-12-04 ([docs/system_architecture.png](docs/system_architecture.png)).
+Companions: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) (history up to 2026-11-29; partly out of date, see §2.3) and [QUALITY_PLAN.md](QUALITY_PLAN.md) (quality work, stages 1–7, all done).
+
+---
+
+## 1. In one paragraph
+
+Today the project is a demo over two fixed patient PDFs (Patients A and B). Each of its two engines (GraphRAG and PageIndex) has a Streamlit app and a FastAPI backend. User uploads are temporary sessions that are deleted after 30 minutes. The new purpose is a **pre-visit history engine**:
+- A patient uploads old medical records before a visit.
+- When the doctor opens that patient, they see a summary of the history at once, and can ask follow-up questions in a chat.
+- The mentor has built the frontend, the backend and a PostgreSQL database.
+- **We deliver only the engine: an HTTP API with Swagger documentation, one deployment per engine.**
+
+The pipeline (OCR, report splitting, evidence, graph or tree, answer checking) is kept. What changes:
+- the API
+- the data model (several documents per patient, kept instead of purged)
+- a summary that runs on the local model
+- streamed chat with follow-ups
+- removal of the Streamlit frontend and of the temporary-session machinery
+
+---
+
+## 2. The current project
+
+### 2.1 What it does
+Scanned oncology records in English and Hindi go through this pipeline:
+
+```
+PDF → page images (pdf2image) → OCR → identifier scrub → report split + dates → chunks + lab rows → evidence records
+    → GraphRAG: model extracts facts → Neo4j            (graph_backend/)
+    → PageIndex: report summaries → per-patient tree    (pageindex_backend/)
+question → retrieve (graph templates + BM25, or tree navigation) → local model answer
+         → numbers checked against cited evidence → cited answer
+```
+
+| Area | Where | Notes |
+|---|---|---|
+| Ingestion | `pipeline/` | `ingest`, `ocr` (Azure layout for A/B, local MinerU for uploads), `scrub`, `split_reports`, `chunk`, `labs`, `markers`, `normalize`, `evidence_store`, `summaries` |
+| GraphRAG | `graph_backend/` | Model extraction plus a fact check (A/B only), lab rows and receptor/TNM written by code, fixed Cypher templates, BM25 fallback |
+| PageIndex | `pageindex_backend/` | Root → report summaries → pages. One routing model call per patient. Structured-fact fast path. |
+| Answering | `services/orchestrate.py` | `[E1]` labels, BM25 ranking, 6,000-character budget, template answers, number check with one retry, disclaimer added in code |
+| Uploads | `services/temp_session.py` | `temp_<hex>` IDs, local models only, sandbox Neo4j on port 7688, purged after 30 minutes |
+| API | `api/main.py` | `/health`, `/patients`, `/query`, `/evidence/{id}`, `/upload_report`, `/cleanup_session` |
+| Frontend | `frontend/` | Streamlit: `app.py`, `app_graph.py`, `app_pageindex.py`, `api_client.py` |
+| Packaging | `Dockerfile`, `docker/entrypoint.sh`, `scripts/check_image.py`, `scripts/split_engines.py` | One image per engine. Patient A/B data is baked in. Two Neo4j instances in the graph image. |
+| Models | `models/` | Qwen2.5-7B-Instruct Q4_K_M (llama.cpp, CPU) and MinerU OCR weights. No external API calls at runtime (`ALLOW_EXTERNAL_APIS=false`, `openai` not installed). |
+| Evaluation | `eval/` | Fact sheets for all 76 pages, 39 answer questions, extraction, OCR and report evals |
+| Tests | `tests/` | 383 test functions |
+
+### 2.2 Measured numbers (the baseline to keep or beat)
+From QUALITY_PLAN.md and `eval/results/`. Dev machine, 16 CPU threads, no GPU. Nothing has been measured on an Azure-sized container yet.
+
+| | GraphRAG | PageIndex |
+|---|---|---|
+| Answer recall, A/B built with gpt-5.4-mini (item 36) | 0.717 | 0.697 |
+| Answer recall, A/B uploaded through the local path | 0.60–0.62 | 0.59–0.60 |
+| Forbidden-fact hits (item 36) | 0 | 2 |
+| Answer latency, mean / median / slowest | 75 / 87 / 159 s | 230 / 259 / 622 s |
+| Upload of the 40-page Patient B (local OCR + local model) | 43 min | 18–26 min |
+| Upload of the 36-page Patient A | 57 min | 28–34 min |
+
+- OCR takes 21–33 s per page.
+- Graph extraction takes ~42 s per chunk.
+- PageIndex is slow because its routing call reads every report summary (~3,900–4,450 tokens per patient) before the answer call.
+- Report dates are right only ~55% of the time on local OCR text; handwriting is read poorly.
+
+### 2.3 Where PROJECT_OVERVIEW.md is out of date
+It is a 2026-11-29 snapshot, and some of its claims are now wrong:
+- It says `data/graph/` is empty, Azure OCR hasn't run and the images aren't built. All three have been done since.
+- It says there are 76 evidence records and 34 reports. There are 98 records (58 for A, 40 for B) and 49 reports.
+- It still describes the model-written Cypher fallback, which was deleted in item 33.
+
+QUALITY_PLAN.md §5 is the accurate record.
+
+---
+
+## 3. Decisions made (and why)
+
+| # | Decision | Choice | Source and reason |
+|---|---|---|---|
+| D1 | Purpose | Pre-visit history: the doctor sees a summary at once and can ask follow-up questions | Mentor's requirement |
+| D2 | Temporary sessions | **Dropped.** Documents are kept per patient. No 30-minute purge, no purge at startup or shutdown. | Mentor's requirement |
+| D3 | What we deliver | **API only.** The mentor's frontend and backend call it. Streamlit is removed. | Mentor: "everything is API" |
+| D4 | Documentation | Swagger UI (FastAPI's `/docs`) showing every endpoint: what it does and how | Mentor's request |
+| D5 | Engines | **Both, deployed separately**, with the **same API contract**, to compare which works better | Mentor's answer 2 |
+| D6 | Callers | Only the mentor's backend calls the engine, with an `X-API-Key` header. The browser never does. | Keeps the key and patient data out of the browser |
+| D7 | Patient identity | The mentor's internal **UUID**. The engine never sees the MRN or the patient's name. | Mentor's patient API: MRN → UUID search, history by UUID |
+| D8 | Document identity | `document_id` is sent by the mentor's backend with each PDF | Mentor's answer |
+| D9 | Where PDFs live | In the mentor's PostgreSQL. **Only their backend can reach the database.** Their backend provides PDFs to the engine. | Mentor's answer 1 |
+| D10 | How PDFs reach us | **Push:** the backend sends the PDF in the upload request. After a restart, the backend re-sends the documents the engine reports it no longer holds. | Follows from D9. Needs no endpoint on their side. |
+| D11 | Job status | **Polling** (`GET /jobs/{id}`), no callbacks | Mentor's answer |
+| D12 | Summary storage | The mentor's DB stores the summary. The engine builds it at the end of processing, and their backend fetches and saves it. | Mentor's answer. The doctor's summary survives our restarts. |
+| D13 | Summary schema | **Our choice** (§5.5) | Mentor's answer 6 |
+| D14 | EHR data (encounters, allergies) | **Not used and not shown.** Everything the frontend shows comes from the engine. | Mentor's answer |
+| D15 | Chat | **Streamed**, follow-ups expected, history sent by the backend with each question | Mentor's answers |
+| D16 | Citations | **Dropped from the output.** Kept *inside* the engine, because the number check and invented-source removal depend on them; they are stripped before sending. | Mentor: citations dropped. Safety checks kept. |
+| D17 | Page images | **Not stored.** Rendered for OCR, then deleted. The PDF is deleted after processing too. | Mentor: no page-image storage. No viewer needs them without citations. |
+| D18 | PDF deletion | **None.** No delete endpoints. | Mentor's answer 5 |
+| D19 | Storage | **Ephemeral container disk (~8 GB) for testing.** Everything the engine holds is lost on redeploy or restart. | Mentor's answer. Footprint after D17 is under 1 MB per 40-page record (85 MB while processing). |
+| D20 | Replicas | **Exactly one** (min = max = 1) | Ephemeral files, in-memory jobs and one model all live in one container. Min 1 prevents scale-to-zero from wiping data. |
+| D21 | Hardware | **CPU only for now.** A better configuration may come later. | Mentor's answer 3 |
+| D22 | Timeouts | Not a concern for now | Mentor's answer 4 |
+| D23 | Models at runtime | Local only: Qwen2.5-7B-Instruct Q4_K_M and MinerU OCR. No external APIs. | Earlier requirement (WS8), unchanged |
+| D24 | Graph storage | Neo4j **inside the graph container**, one instance (the 7688 sandbox goes). Patients are separated by patient-keyed IDs and patient-filtered queries. Triples are also saved per patient, so Neo4j can be refilled without re-extraction. | Community Edition allows one user database. All 15 retrieval queries already start `MATCH (p:Patient {patient_id: $patient_id})`. |
+| D25 | Patients A and B | **Not shipped in the image.** The engine starts empty. Their PDFs and fact sheets become test fixtures. | Real use is upload-only. Their gpt-built data stays on the dev machine for comparison. |
+| D26 | Testing | Done entirely by us (§8): the mentor's backend is not available yet | Mentor's answer |
+
+**Considered and rejected:**
+- **Neo4j data on Azure Files.** Network filesystems are discouraged for Neo4j.
+- **Neo4j on a VM, AKS, AuraDB or Cosmos DB for Gremlin.** More infrastructure than a test deployment needs. Cosmos would also mean rewriting every query.
+- **Writing extracted facts into the mentor's clinical tables.** Unverified model output would mix with the real record.
+- **Fetching EHR data from the mentor's API.** Ruled out by D14.
+- **A long-running HTTP request per upload.** Uploads take 18–57 minutes.
+
+---
+
+## 4. The target system
+
+Diagram: [docs/system_architecture.png](docs/system_architecture.png) (generated by [docs/make_architecture.py](docs/make_architecture.py)).
+
+```
+Patient → mentor frontend → mentor backend → saves PDF in PostgreSQL (document_id)
+                                           → POST /patients/{uuid}/documents (PDF, document_id) → 202 job_id
+                                             engine: render → OCR → scrub → split → evidence → graph | tree → summary
+                                           → GET /jobs/{job_id} until done → GET /patients/{uuid}/summary → saved in PostgreSQL
+Doctor  → mentor frontend → mentor backend → reads the stored summary (engine not called)
+        → asks a question → POST /patients/{uuid}/chat {question, history} → streamed sentences
+```
+
+**After a restart** (redeploy, crash, maintenance), the engine holds nothing:
+1. Polling an old `job_id` returns 404.
+2. `GET /patients/{uuid}/documents` returns an empty list.
+3. `/chat` for that patient returns `409 no_documents`.
+4. The backend re-sends the patient's PDFs, which it always has (D10). Meanwhile, the summary already stored in its database stays visible.
+
+---
+
+## 5. API contract
+
+Both engines expose the same contract. Each deployment reports its engine in `/health`.
+- All endpoints except `/health` require `X-API-Key`.
+- The Swagger UI is at `/docs`, and the machine-readable contract at `/openapi.json`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness, engine name, whether the model is loaded, queue length |
+| `POST /patients/{patient_id}/documents` | Accept one PDF for a patient and queue it for processing |
+| `GET /jobs/{job_id}` | Processing status of one document |
+| `GET /patients/{patient_id}/documents` | Which documents the engine currently holds for the patient |
+| `GET /patients/{patient_id}/summary` | The patient's history summary, over every document processed so far |
+| `POST /patients/{patient_id}/chat` | Answer a question about the patient, streamed sentence by sentence |
+
+### 5.1 Identifiers
+- `patient_id`: a UUID (validated: lowercase hex and hyphens).
+- `document_id`: 1–64 characters of `[A-Za-z0-9-]`.
+- Neither may contain `__`, because the engine uses it as a separator inside evidence IDs.
+- Invalid IDs return 400. This also blocks path traversal, since the IDs become folder names.
+
+### 5.2 `POST /patients/{patient_id}/documents`
+- **Request:** `multipart/form-data` with `file` (PDF, at most 50 MB, must start with `%PDF`) and `document_id`.
+- **Responses:**
+  - `202 {job_id, patient_id, document_id, status: "queued"}`
+  - `200 {status: "already_processed", ...}` if this `document_id` is already held; re-sending is harmless
+  - `400` for a bad ID or a non-PDF; `413` if too large
+- **How it works:** the PDF is saved to the engine's disk and a job is queued. One worker thread processes jobs one at a time, in order. The steps are in §6.2.
+
+### 5.3 `GET /jobs/{job_id}`
+- **Response:** `{job_id, patient_id, document_id, status: queued|running|done|failed, step: "3/7 OCR", pages_done, pages_total, started_at, finished_at, error}`
+- `404` if the job is unknown, for example after a restart. The backend then checks the documents list.
+
+### 5.4 `GET /patients/{patient_id}/documents`
+- **Response:** `{patient_id, documents: [{document_id, filename, pages, status: queued|processing|done|failed, processed_at}]}`
+- An empty list means the engine holds nothing for this patient.
+
+### 5.5 `GET /patients/{patient_id}/summary` (schema: our choice, D13)
+```json
+{
+  "patient_id": "7f3c9a2e-…",
+  "engine": "graph",
+  "generated_at": "2026-12-04T10:15:00Z",
+  "status": "ready",
+  "documents_included": ["doc-17", "doc-18"],
+  "documents_pending": [],
+  "sections": {
+    "diagnosis":  [{"text": "Infiltrating ductal carcinoma, left breast, ER/PR negative, HER2 3+", "date": "2017-09-25"}],
+    "treatments": [{"text": "Paclitaxel 250 mg, cycle 2 given", "date": "2018-03-20"}],
+    "timeline":   [{"text": "FNAC of left breast lump: carcinoma", "date": "2017-09-25"}]
+  },
+  "gaps": [
+    "4 pages were hard to read; values on them may be misread.",
+    "3 reports have no date.",
+    "No allergy information was found in the uploaded records."
+  ]
+}
+```
+- `status: processing` means some documents are still being processed: the summary covers `documents_included`. `404` means no documents are held.
+- Sections start as the three the existing builder writes. Allergies, other conditions and current medications can be added once the first real output has been reviewed.
+- The **`gaps` are computed by code**, not the model:
+  - low-legibility pages
+  - undated reports
+  - failed documents
+  - sections that came out empty
+- No citations are output (D16).
+
+### 5.6 `POST /patients/{patient_id}/chat`
+- **Request:**
+  ```json
+  {"question": "What chemotherapy was given?", "history": [{"role": "user", "content": "…"}, {"role": "assistant", "content": "…"}]}
+  ```
+- **Response:** `text/event-stream`:
+  ```
+  event: sentence   data: {"text": "Paclitaxel 250 mg was given on 20 Mar 2018."}
+  event: sentence   data: {"text": "…"}
+  event: notice     data: {"text": "1 document is still being processed and is not included."}   (only if so)
+  event: done       data: {"seconds": 82.4}
+  event: error      data: {"code": "...", "message": "..."}                                     (if it fails mid-answer)
+  ```
+- `409 no_documents` if the engine holds nothing for the patient. This is returned before the stream starts.
+- Swagger's "Try it out" shows the stream only once it has finished. Use `curl -N` or the mock backend (§8) to watch it live.
+
+---
+
+## 6. Modifications
+
+### 6.1 Data model and storage
+1. **One data-folder setting.** About 29 places build `data/...` from the project root. Replace them with one `DATA_DIR` setting (default `./data`), so a mounted share can be pointed at later with no code change.
+2. **Several documents per patient: append pages to the patient.**
+   - Existing pipeline code is keyed by `patient_id` and expects one PDF.
+   - Each new document's pages continue the patient's page numbering (document 2 of a 40-page document 1 starts at `page_41`).
+   - Report numbering continues the same way (`report_0028`, …).
+   - Everything keyed by `patient_id` then keeps working unchanged: evidence, graph, tree, retrieval and answering.
+   - Changes needed:
+     - `render_pdf_to_pages` gains a page offset.
+     - Report splitting runs **per document** (a report never spans two PDFs), so earlier reports and their IDs never change.
+     - A manifest `DATA_DIR/manifests/{patient_id}.json` maps each `document_id` to its page range, reports and status.
+   - The document is not in the evidence ID. That's fine: citations are not output, and documents are never deleted (D18).
+   - Rejected alternative: a separate pipeline ID per document, which would need patient-level aggregation in every loader and query.
+3. **After OCR, delete the page images and the PDF** (D17). The OCR JSON is all later steps need. Check that no later step reads `page_image_path` or the PDF; the evidence records carry the image path, so set it to empty.
+4. **Atomic writes** (write to a temporary file, then rename) for evidence, chunk, tree and manifest JSON. Chat may read them while a job writes.
+
+### 6.2 Processing jobs
+`services/temp_session.py` becomes `services/documents.py`. For one document, the steps are:
+1. Validate and save the PDF.
+2. Render its pages at the patient's next page numbers.
+3. OCR the new pages (local MinerU; existing pages are cached).
+4. Scrub identifiers.
+5. Split the new pages into reports and dates, continuing report numbering.
+6. Rebuild chunks and evidence for the patient. This is code only, 4–9 s.
+7. Update the index **incrementally**:
+   - **Graph:** extract facts only for evidence IDs not already in the patient's triples file. The cache-by-evidence-ID mechanism already exists (`from_cache` in `build_graph_for_patient`). Save the triples for uploads too; that save is currently skipped for temporary patients.
+   - **PageIndex:** reuse existing report nodes and their summaries, summarise only the new reports, and regenerate the root.
+8. Build the patient summary (§6.3).
+9. Update the manifest. Delete the page images and the PDF.
+
+**Remove the temporary-patient logic:**
+- **This is critical: uploads would fail today.** `require_build_access` ([core/external.py:38](core/external.py#L38)) raises for any patient whose ID doesn't start with `temp_` when external APIs are off, which is how the image runs.
+  - All uploads become "local-only patients". The whole job runs inside the existing `local_only()` context, and `require_build_access` and the `is_temp_patient` checks are removed from the runtime path.
+  - The A/B build path with external models leaves the runtime. Its scripts stay for the dev machine.
+- Remove: the janitor, startup and shutdown purges, `cleanup_temp_patient`, `purge_all_temporary_data`, `_TEMP_SESSION_ACTIVITY`, `new_temp_patient_id`, the sandbox Neo4j (`TEMP_NEO4J_*`, `get_temp_driver`, `get_driver_for_patient`) and `load_persistent_graph_if_empty`.
+- The patient registry (`core/patients.py`) is read from the manifests on disk, not from an in-memory dictionary.
+
+**Job runner:**
+- One worker thread and an in-memory queue and job registry. Jobs run one at a time, so two jobs never write the same patient's files.
+- Chat runs alongside. The model lock is held **per model call**, so a question waits for at most one in-flight call (~40–60 s), not for the whole job. CPU contention still slows both.
+
+### 6.3 The patient summary on the local model
+- **Today:** `build_patient_summary` makes **one external call with every page of the patient** and refuses to run without external access.
+  - Locally that can't fit: a 36-page record is about 13k tokens against an 8k context.
+- **New:**
+  1. Run the same prompt, schema and line checker **once per report**. The checker keeps a line only if its page exists and contains every number and date in it.
+  2. Cache each report's lines.
+  3. Merge by code: remove duplicates, sort the timeline by date, cap each section (`MAX_LINES`).
+  4. Compute the gaps by code.
+- A new document only adds calls for its own reports.
+- **Cost:** about one model call per report, 20–27 reports per 40-page record. That is roughly 10–25 min more per upload on CPU (estimate; measure it).
+  - For PageIndex, a later option is to produce the report summary and the summary lines in one call.
+- Both engines use **the same summary builder**, so the comparison between them is about chat.
+
+### 6.4 Chat
+1. **One patient and one view.** Remove `mode` and `selected_patients`. Always use the clinical-staff style. Drop the group-comparison prompt.
+2. **Follow-ups:**
+   - Retrieval uses the previous question plus the new one. This is cheap, with no extra model call, and lets "and the dose?" still find the drug.
+   - The answer prompt includes the last two turns of `history`. More turns would slow the prompt.
+   - Rewriting the question with the model is a later option if this proves weak.
+3. **Streaming with the safety check kept:**
+   - Add a streaming mode to the local call (`create_chat_completion(stream=True)`).
+   - Buffer tokens into sentences. Check each finished sentence's numbers against the evidence it cites. Send it with its citations stripped, or drop it.
+   - Template answers (labs, receptors, staging, cycle counts) are code-built and sent at once.
+   - The disclaimer is added by code.
+   - **What changes:** the whole-answer retry (`generate_answer` today) is replaced by dropping failed sentences, because text already sent can't be retracted.
+4. **No documents held:** return `409 no_documents`. While a job for the patient is running, answer from the processed documents and send a `notice` event.
+5. **Load the model at startup** (in the background), so the first question isn't a cold start. That was 308 s in the Docker test.
+
+### 6.5 API and Swagger (`api/main.py`)
+- Rewrite the routes as in §5.
+- Use Pydantic request and response models with `examples`, so Swagger shows real payloads.
+- Use tags (Documents, Jobs, Summary, Chat, System) and an `X-API-Key` security scheme, so Swagger shows an **Authorize** button.
+- Each endpoint's description explains **what it does and how**: pipeline steps, expected time on CPU, errors.
+- `BACKEND_API_KEY` is **required**: the API refuses to start without it. Any value works locally.
+- Remove the CORS middleware. Only the backend calls the API, and Swagger is same-origin.
+- Delete `/patients`, `/query`, `/evidence/{id}`, `/upload_report` and `/cleanup_session`.
+
+### 6.6 Packaging
+- **Dockerfile:** copy no patient data. `data/` in the image holds only `data/normalization/`. Keep the per-engine stages.
+- **`docker/entrypoint.sh`:** start one Neo4j instance (7687). Drop the 7688 sandbox and its password.
+- **`scripts/check_image.py`:**
+  - Replace "A/B evidence and index present" with "no patient data in the image".
+  - Keep: one GGUF, external APIs off, no `openai`, no `eval/`, no `.env`.
+- **`scripts/split_engines.py` and `deploy_docs/`:**
+  - Drop the frontend and `FRONTEND_CHANGES_*`.
+  - The DEPLOY docs state: min = max = 1 replica, `BACKEND_API_KEY` required, ephemeral storage, about 8 GB RAM for the graph image.
+- **Delete:**
+  - `frontend/`, `.streamlit/`, `frontend/requirements.txt`
+  - the Streamlit parts of `requirements.txt`
+  - tests tied to the frontend or temporary sessions: `test_api_client.py`, `test_app_admin.py`, `test_app_skeleton.py`, `test_chat_interface.py`, `test_evidence_panel.py`
+  - rewrite `test_api.py`, `test_local_only.py` and `test_split_engines.py`
+
+### 6.7 Documentation
+- Update README and PROJECT_OVERVIEW (§2.3) to describe the API engine.
+- Keep this plan as the decision record.
+
+---
+
+## 7. Order of work
+
+Each phase ends with the test suite green.
+
+| Phase | Work | Done when |
+|---|---|---|
+| 0 | Branch; record the baseline (§2.2) | — |
+| 1 | `DATA_DIR`, ID validation, manifest, page offset, per-document split, atomic writes | Two PDFs for one patient give one continuous patient with stable report IDs |
+| 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages |
+| 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B |
+| 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence |
+| 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out" |
+| 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) |
+| 7 | Measurement on both engines | Numbers in §8.4 recorded |
+
+---
+
+## 8. Testing without the mentor's backend (D26)
+
+### 8.1 Test data
+- `data/raw/patient_a.pdf` (36 pages) and `patient_b.pdf` (40 pages), **split into several documents per patient** with PyMuPDF (already installed). For example, cut B at report boundaries into 3–4 PDFs, to exercise multi-document upload. Each piece gets a fixed fake UUID and `document_id`.
+- A 3-page cut (B pages 33, 34, 36, as in item 35) for quick smoke runs (~2 min).
+- Answers are scored against the existing fact sheets and questions (`eval/facts/`, `eval/answer_questions.json`).
+
+### 8.2 A mock of the mentor's backend
+`scripts/mock_backend.py` plays the mentor's backend against a running engine:
+1. Upload each document of a test patient.
+2. Poll `/jobs/{id}` until done.
+3. Fetch `/summary` and save it to a local JSON file standing in for PostgreSQL.
+4. Run a scripted chat with follow-ups (sending `history`) and print the stream as it arrives.
+5. Simulate a restart: restart the engine, see `/documents` empty and `/chat` return 409, re-send, confirm recovery.
+
+It records the time per step, time to first sentence and total answer time.
+
+### 8.3 Automated tests (pytest, no model, no network)
+- **API contract:** ID validation, 202/200/400/409/413/404, required API key, the schemas Swagger shows.
+- **Job lifecycle** with the pipeline mocked: queued → running → done or failed, idempotent re-send, sequential jobs.
+- **Multi-document:** page offsets, continued report numbering, manifest contents, incremental extraction (the model is not called for known evidence IDs).
+- **Patient isolation:** two patients in one Neo4j; every query returns only its own patient's facts.
+- **Chat:** SSE event format, citations stripped, a sentence with an unsupported number dropped, `409` with no documents, `notice` during processing.
+- **Summary:** per-report merge, sorting, caps, gaps computed by code.
+- **Image check:** no patient data, one GGUF, external APIs off.
+
+### 8.4 Measurement (both engines, local models)
+- **Answer eval:** the 39 questions through the API (A and B uploaded via the mock backend). Compare with the upload baseline: recall 0.60–0.62, forbidden hits, false refusals, number faithfulness.
+  - Expect small shifts from three changes: the single clinical view, history in the prompt, and dropping sentences instead of retrying.
+- **Summary eval (new, small):** for each summary line, is it on a page the fact sheets support, and was a protocol drug written as given? Also count the expected diagnosis and treatment facts the summary misses.
+- **Times:**
+  - upload time per document and per page
+  - summary build time
+  - chat time to first sentence and total
+  - all on the dev machine and, once deployed, on the Azure container
+
+---
+
+## 9. Risks and known limits
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| CPU only | 1–4 min per answer; 20–60+ min per 40-page upload, more once the summary step is added | Streaming hides part of it. Pre-visit processing tolerates slow uploads. A GPU would bring both down to seconds or minutes (estimate). |
+| Summary completeness | The mentor's goal is "the doctor shouldn't have to ask". Local OCR misses handwriting, and dates are right ~55% of the time on local text. | Gaps listed by code; summary eval (§8.4). Present the summary as preparation, not a replacement for asking. |
+| Ephemeral storage | Every redeploy or restart loses all processed documents | Summaries live in the mentor's DB. The backend re-sends PDFs. Recovery takes as long as the original processing. |
+| One replica, one model | Uploads and chat share CPUs | Per-call lock (chat never waits for a whole job). A second worker container is the next step if needed. |
+| Dropping sentences instead of retrying | Answers may come out shorter | Measured by the answer eval's recall |
+| Follow-up retrieval by concatenating questions | Vague follow-ups may retrieve the wrong evidence | Model rewriting as a fallback, if the eval shows misses |
+| No citations in the output | The doctor can't verify a claim | Internal checks stay. Raise with the mentor if testing shows a need. |
+| PageIndex latency | Its routing call reads every report summary | Later: keep the report list as a cached prompt prefix per patient, or use shorter routing summaries |
+
+---
+
+## 10. Still open
+
+1. **Push vs pull for PDFs (D10).** The plan assumes the backend sends each PDF with the upload request and re-sends after a restart. Confirm with the mentor when their backend becomes available.
+2. **Summary sections** beyond diagnosis, treatments and timeline (allergies, other conditions, current medications): decide after reviewing the first output.
+3. **Should A and B be uploaded into each deployment** as demo patients after every deploy? The mock backend can do it.
+4. **GPU or a larger CPU**, if the mentor's configuration improves (D21).
+
+---
+
+## Appendix: footprint per 40-page record
+| Item | Size | Kept? |
+|---|---|---|
+| PDF | ~12 MB | No (deleted after processing) |
+| Page images (250 dpi PNG) | ~72 MB | No (deleted after OCR) |
+| OCR, reports, chunks, evidence, triples or tree, summary, manifest | < 1 MB | Yes |
+
+At its peak, while one record is being processed, it needs about 85 MB. Kept data is a few MB per patient, so 8 GB is far more than testing needs.
