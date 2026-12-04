@@ -331,7 +331,7 @@ Each phase ends with the test suite green.
 |---|---|---|
 | 0 | Branch; record the baseline (§2.2) | — |
 | 1 | `DATA_DIR`, ID validation, manifest, page offset, per-document split, atomic writes | Two PDFs for one patient give one continuous patient with stable report IDs. **Done 2026-12-04** (§7.1) |
-| 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages |
+| 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages. **Done 2026-12-04** (§7.2) |
 | 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B |
 | 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence |
 | 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out" |
@@ -345,6 +345,17 @@ Each phase ends with the test suite green.
 - **Atomic writes:** evidence, chunks, reports, OCR pages, trees, triples, summaries and the manifest.
 - **Checked:** `tests/test_documents.py` (18 tests; suite 464 passed). A smoke run on scanned pages, Patient B pages 33–34 and 36 as two documents through local OCR, gave pages 1–2 and 3, kept the first document's report ids, and split no report across the two (~28 s per document).
 - **Not changed yet:** the old upload path (`services/temp_session.py`, `/upload_report`) still runs as before; it is replaced in phase 2. Evidence records still carry `page_image_path` relative to the project; §6.1 item 3 empties it in phase 2. The dev scripts and `eval/` still read the project's `data/`.
+
+### 7.2 Phase 2 record (2026-12-04)
+- **Jobs (`services/documents.py`):** `submit_document` checks the ids and the PDF, saves it, reserves its pages in the manifest (status `queued`) and queues a job; one worker thread runs jobs in order. A document already held returns `already_processed` with no job; one already queued or running returns its job. `get_job` gives `status`, `step` (`"2/6 OCR"`), `pages_done`/`pages_total`, times and the error. `process_document` is the same work, synchronous, for scripts and tests. Steps: render, OCR, split, evidence, index, clean-up. The summary step joins in phase 3.
+- **Incremental index:** `build_graph_for_patient(incremental=True)` skips every chunk whose evidence id is in the patient's triples file: not extracted, and not written again, because LabResult and Staging nodes are CREATEd and would duplicate. Lab-row triples are now saved in that file too. `build_pageindex_for_patient(incremental=True)` keeps the summary of every report already in the saved tree; only new reports and the root cost a model call.
+- **Local only:** the job runs in `local_only()`. The cloud is used where `external_apis_allowed()` is true, which is the dev machine's A/B build only (extraction, the 3.1 fact check, PageIndex summaries, Azure OCR). `require_build_access` became `require_external_apis`, called by `scripts/rebuild_backends.py` (before it wipes anything) and the A/B summary builder.
+- **Removed:** `services/temp_session.py`, the janitor and the purges, `/upload_report` and `/cleanup_session`, `is_temp_patient`, the sandbox Neo4j (`TEMP_NEO4J_*`, `get_temp_driver`, `get_driver_for_patient`, the 7688 instance in `docker/entrypoint.sh` and `docker/neo4j-dev.yml`) and `load_persistent_graph_if_empty` (the rebuild script's `--graph-from-cache` does that job on the dev machine).
+- **Moved forward from phase 6:** the Streamlit frontend (`frontend/`, `.streamlit/`, `FRONTEND_CHANGES_*`, its five test files) was deleted here, because it was built on the temporary sessions.
+- **API in between:** `POST /patients/{patient_id}/documents` and `GET /jobs/{job_id}` exist already, so the engine can take uploads; phase 5 adds the rest of the contract and the Swagger write-ups. `/patients`, `/query` and `/evidence` stay until phase 5.
+- **Deleted after each job (D17):** the PDF and the page images, whether the job succeeded or failed (a failed document is re-sent). Evidence records carry an empty `page_image_path`.
+- **Checked:** suite 417 passed (the deleted frontend and sandbox tests are gone; 9 new). End to end on the PageIndex engine through the HTTP API, local models: Patient B pages 33–34, then 36, as two documents of one patient. Each job reported its steps and pages, took about 60 s, and left no PDF or page image. The manifest held pages 1–2 and 3, reports `report_0001`–`0002` and `report_0003`, and re-sending the first document answered 200 `already_processed`. The graph engine was not run end to end (Docker Desktop was not running); its incremental build is covered by `test_a_new_document_extracts_only_its_own_chunks`.
+- **Not changed yet:** README, PROJECT_OVERVIEW and `deploy_docs/` still describe the sandbox (phase 6). `scripts/split_engines.py` still ships the A/B data, and `scripts/check_image.py` still requires it (phase 6).
 
 ---
 

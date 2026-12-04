@@ -62,7 +62,7 @@ def main() -> None:
     ap.add_argument("--resplit", action="store_true")
     ap.add_argument("--show", action="store_true", help="list the wrong pages")
     ap.add_argument("--as", dest="as_temp", default="",
-                    help="score temp sessions' spans (8.6 shadow upload): patient_a=temp_...,patient_b=temp_...")
+                    help="score temp sessions' spans (8.6 shadow upload): patient_a=<uuid>,patient_b=<uuid>")
     args = ap.parse_args()
     temp = dict(pair.split("=", 1) for pair in args.as_temp.split(",") if "=" in pair)
     total = {"pages": 0, "type_ok": 0, "dated_pages": 0, "date_ok": 0, "date_missing": 0}

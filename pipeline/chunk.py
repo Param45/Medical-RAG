@@ -159,7 +159,7 @@ def chunk_report(
             confidence = min(confidence, LOW_CONFIDENCE - 0.01)
         script = str(page_data.get("script", "latin"))
         source_type = source_type_for_page(page_data)
-        page_img_rel = f"data/pages/{patient_id}/page_{page_num}.png"
+        page_img_rel = ""  # ENGINE_API_PLAN D17: page images are deleted after OCR
 
         # Check if this page is a flowsheet table with structured rows (oncology or general clinical)
         is_flowsheet = span.report_type in ("ONCOLOGY_FLOWSHEET", "CLINICAL_FLOWSHEET", "VITALS_FLOWSHEET", "ICU_FLOWSHEET", "FLOWSHEET") or "FLOWSHEET" in span.report_type

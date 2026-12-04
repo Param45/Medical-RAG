@@ -26,7 +26,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-from graph_backend.build import get_driver_for_patient
+from graph_backend.build import get_driver
 from core.llm_client import chat, parse_json_object
 from core.search import attach_source_text, search_evidence
 from pipeline.labs import lab_answer_facts
@@ -73,7 +73,7 @@ def get_lab_trend(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     query = """
@@ -121,7 +121,7 @@ def get_diagnoses(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     query = """
@@ -166,7 +166,7 @@ def get_medication_history(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     # 1. Medications administered
@@ -268,7 +268,7 @@ def get_staging_and_biomarkers(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     query_biomarkers = """
@@ -347,7 +347,7 @@ def get_chemo_cycle_status(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     results: List[Dict[str, Any]] = []
@@ -448,7 +448,7 @@ def get_suggested_vs_performed(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     results: List[Dict[str, Any]] = []
@@ -530,7 +530,7 @@ def get_improvement_trend(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     results: List[Dict[str, Any]] = []
@@ -628,7 +628,7 @@ def get_lab_template_facts(
     facts stated by code with one citation per result. None when the question names no test.
     """
     should_close_driver = driver is None
-    driver = driver or get_driver_for_patient(patient_id)
+    driver = driver or get_driver()
     query = """
     MATCH (p:Patient {patient_id: $patient_id})-[:HAS_REPORT]->(r:Report)-[rel1:HAS_RESULT]->(lr:LabResult)-[:OF_TEST]->(lt:LabTest)
     RETURN lt.canonical_name AS test_name, lr.value AS value, lr.unit AS unit, lr.ref_range AS ref_range,
@@ -659,7 +659,7 @@ def get_specific_lab_value(
     """
     should_close_driver = False
     if driver is None:
-        driver = get_driver_for_patient(patient_id)
+        driver = get_driver()
         should_close_driver = True
 
     results: List[Dict[str, Any]] = []
@@ -867,7 +867,7 @@ def retrieve(
 
     # Loop per patient_id (SRS FR-6.2.4)
     for p_id in patient_ids:
-        p_driver = driver or get_driver_for_patient(p_id)
+        p_driver = driver or get_driver()
         p_should_close = (driver is None)
         try:
             for intent in intents:

@@ -107,11 +107,11 @@ def _evidence(chunks: List[Dict[str, Any]]) -> Dict[str, str]:
 
 
 def build_patient_summary(patient_id: str, chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """One external-model call per patient [build]; persistent patients only."""
-    from core.external import require_build_access
+    """One external-model call per patient [build]; the dev machine's A/B data only."""
+    from core.external import require_external_apis
     from core.llm_client import chat, parse_json_object
 
-    require_build_access(patient_id)
+    require_external_apis(f"The record summary for {patient_id!r}")
     evidence = _evidence(chunks)
     label_to_id = {f"P{i}": ev for i, ev in enumerate(evidence, 1)}
     meta = {c["evidence_record"]["evidence_id"]: c["evidence_record"] for c in chunks if c.get("evidence_record")}

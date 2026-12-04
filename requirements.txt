@@ -1,11 +1,7 @@
 # Medical Records RAG — full local development install.
 #
-# The deployed split installs the two files below separately: the Streamlit
-# Community Cloud frontend uses frontend/requirements.txt, the Azure container
-# uses requirements-backend.txt. Running app.py locally in direct mode exercises
-# both halves in one process, so this file pulls in both rather than repeating
-# either list (which previously duplicated the frontend list and left the
-# documented quickstart unable to answer a single question).
+# The engine is API only (ENGINE_API_PLAN D3): the container installs
+# requirements-backend.txt; the build machine adds requirements-build.txt.
 #
 # llama-cpp-python ships prebuilt CPU wheels from a separate index. Without it,
 # pip builds from source and needs CMake plus a C++ compiler:
@@ -15,6 +11,5 @@
 # pdf2image also needs the poppler binaries, either on PATH or pointed at by
 # POPPLER_PATH. See the Prerequisites section of README.md.
 
--r frontend/requirements.txt
 -r requirements-backend.txt
 -r requirements-build.txt

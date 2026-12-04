@@ -13,15 +13,14 @@ def _project(root):
         else:
             (root / rel).mkdir(parents=True, exist_ok=True)
             (root / rel / "f.py").write_text("x")
-    for rel in ("graph_backend/retrieve.py", "pageindex_backend/retrieve.py", "frontend/__pycache__/a.pyc",
-                "services/temp_session.py", "data/pages/temp_0123456789ab/page_1.png",
-                "frontend/.streamlit/secrets.toml", "data/evidence/patient_a.json", "data/evidence/patient_b.json",
+    for rel in ("graph_backend/retrieve.py", "pageindex_backend/retrieve.py", "services/__pycache__/a.pyc",
+                "data/pages/temp_0123456789ab/page_1.png", "services/.streamlit/secrets.toml", "data/evidence/patient_a.json", "data/evidence/patient_b.json",
                 "data/evidence/temp_0123456789ab.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(json.dumps([1]))
     (root / "deploy_docs").mkdir(parents=True)
     for name in ("graphrag", "pageindex"):
-        for doc in (f"DEPLOY_{name}.md", f"FRONTEND_CHANGES_{name}.md", f"env_{name}.example"):
+        for doc in (f"DEPLOY_{name}.md", f"env_{name}.example"):
             (root / "deploy_docs" / doc).write_text(doc)
     (root / "Dockerfile").write_text("# x\nARG RAG_ENGINE\nFROM engine-${RAG_ENGINE}\n")
 
@@ -36,10 +35,10 @@ def test_each_folder_holds_its_engine_only(tmp_path):
     assert (g / "data/graph/patient_a_triples.json").exists() and not (g / "data/pageindex").exists()
     assert (p / "data/pageindex/patient_a.json").exists() and not (p / "data/graph/patient_a_triples.json").exists()
     assert "ARG RAG_ENGINE=graph\n" in (g / "Dockerfile").read_text()
-    assert (p / "FRONTEND_CHANGES.md").read_text() == "FRONTEND_CHANGES_pageindex.md"
+    assert (p / "DEPLOY.md").read_text() == "DEPLOY_pageindex.md"
     # never shipped: caches, Streamlit secrets, upload-session leftovers
     assert not list(g.rglob("__pycache__")) and not list(g.rglob(".streamlit"))
-    assert [f.name for f in g.rglob("temp_*")] == ["temp_session.py"]  # module kept, sessions not
+    assert not list(g.rglob("temp_*"))
 
     # a re-run removes what the project no longer has
     (tmp_path / "graph_backend/retrieve.py").unlink()

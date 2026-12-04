@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from core import llm_client
-from core.external import external_apis_allowed, local_only, require_build_access
+from core.external import external_apis_allowed, local_only, require_external_apis
 from pipeline.ocr import ocr_engine_for
 
 MSG = [{"role": "user", "content": "q"}]
@@ -27,8 +27,7 @@ def test_switch_off_refuses_every_external_call(keys, monkeypatch):
             llm_client.chat(MSG, use_external=True)
     assert ocr_engine_for("patient_a") != "azure-layout"
     with pytest.raises(RuntimeError, match="ALLOW_EXTERNAL_APIS"):
-        require_build_access("patient_a")
-    require_build_access("temp_0123456789ab")  # uploads build locally, no switch needed
+        require_external_apis("Rebuilding the Patient A/B data")
 
 
 def test_upload_scope_stays_local_with_the_switch_on(keys, monkeypatch):
@@ -45,11 +44,18 @@ def test_upload_scope_stays_local_with_the_switch_on(keys, monkeypatch):
     assert ocr_engine_for("patient_a") == "azure-layout"  # the build machine, outside an upload
 
 
-def test_upload_ingestion_runs_in_the_local_scope(monkeypatch):
-    from services import temp_session
-    seen = {}
-    monkeypatch.setattr(temp_session, "_ingest_user_report",
-                        lambda *a, **k: seen.setdefault("allowed", external_apis_allowed()) or {})
+def test_document_jobs_run_in_the_local_scope(keys, monkeypatch, tmp_path):
+    """Every step of a document job, on the build machine too, stays on local models."""
+    from services import documents
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ALLOW_EXTERNAL_APIS", "true")
-    temp_session.ingest_user_report(pdf_bytes=b"%PDF", original_filename="r.pdf")
-    assert seen["allowed"] is False
+    monkeypatch.setenv("RAG_ENGINE", "pageindex")
+    seen = []
+    for step in ("render_pdf_to_pages", "ocr_all_pages", "split_patient_reports", "chunk_patient", "_update_index"):
+        monkeypatch.setattr(documents, step, lambda *a, _s=step, **k: seen.append((_s, external_apis_allowed())) or [])
+    import fitz
+    pdf = fitz.open(); pdf.new_page(); data = pdf.tobytes()
+    documents.process_document("7f3c9a2e-1b4d-4c8e-9a0f-123456789abc", "doc-1", data)
+    assert [s for s, _ in seen] == ["render_pdf_to_pages", "ocr_all_pages", "split_patient_reports",
+                                    "chunk_patient", "_update_index"]
+    assert not any(allowed for _, allowed in seen)

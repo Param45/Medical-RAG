@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from core.storage import atomic_write_json, data_dir, document_for_page
 from pipeline.scrub import scrub_pages
@@ -454,17 +454,16 @@ class AzureLayoutProvider(OCRProvider):
 
 def ocr_engine_for(patient_id: Optional[str] = None) -> str:
     """
-    The OCR engine a patient's pages go through. Persistent patients use Azure Document
+    The OCR engine a patient's pages go through. The dev machine's A/B build uses Azure Document
     Intelligence when AZURE_OCR_BASE_URL and AZURE_OCR_API_KEY are set and ALLOW_EXTERNAL_APIS
-    is on (a build machine); upload-sandbox patients always stay on OCR_ENGINE (local), so an
-    uploaded report never leaves the host.
+    is on; the engine's document jobs run in local_only() and stay on OCR_ENGINE (local), so an
+    uploaded record never leaves the host.
     """
     load_dotenv()
     from core.external import external_apis_allowed
-    from core.patients import is_temp_patient
 
     azure_configured = os.getenv("AZURE_OCR_BASE_URL", "").strip() and os.getenv("AZURE_OCR_API_KEY", "").strip()
-    if patient_id and not is_temp_patient(patient_id) and azure_configured and external_apis_allowed():
+    if patient_id and azure_configured and external_apis_allowed():
         return AZURE_LAYOUT_ENGINE
     return os.getenv("OCR_ENGINE", "mineru").lower().strip()
 
@@ -492,6 +491,7 @@ def ocr_all_pages(
     ocr_dir: str | Path | None = None,
     provider: Optional[OCRProvider] = None,
     pages: Optional[Iterable[int]] = None,
+    on_page: Optional[Callable[[int, int], None]] = None,
 ) -> List[PageOCRResult]:
     """
     OCR all page images for a patient sequentially (SRS FR-5.1.4, FR-5.2.4, FR-5.2.5).
@@ -502,6 +502,7 @@ def ocr_all_pages(
     `pages` limits the run to those page numbers (one document of the patient). The patient's
     other pages are read from their OCR JSON: new pages are checked against them for duplicates
     and scrubbed with them, but they are never marked duplicate, so earlier documents keep their reports.
+    `on_page(done, total)` is called after each page, for job progress.
     """
     pages_path = Path(pages_dir if pages_dir is not None else data_dir() / "pages") / patient_id
     out_dir = Path(ocr_dir if ocr_dir is not None else data_dir() / "ocr") / patient_id
@@ -585,6 +586,8 @@ def ocr_all_pages(
 
         results.append(page_res)
         seen_pages.append((page_num, norm_text, page_res.confidence))
+        if on_page:
+            on_page(len(results), len(page_files))
 
     # QUALITY_PLAN 7.2: identity fields leave the text before anything downstream reads it.
     # A name found on one document's page is redacted on the patient's other documents too.

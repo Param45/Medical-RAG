@@ -31,7 +31,7 @@ if hasattr(sys.stdout, "reconfigure"):
 load_dotenv()
 
 from core.storage import atomic_write_json, data_dir as storage_data_dir
-from core.external import require_build_access
+from core.external import external_apis_allowed
 from core.patients import all_patient_ids, get_display_label
 from core.llm_client import chat, parse_json_list, parse_json_object
 from pipeline.labs import lab_row_triples, printed_range_flag
@@ -41,16 +41,6 @@ from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, res
 
 _REPORT_ID_RE = re.compile(r"^(?:[\w-]+__)?report_\d+$", re.IGNORECASE)
 
-# Temporary session Neo4j instance. Address and user default to the bundled instance;
-# the password comes from the environment only.
-TEMP_NEO4J_CONFIG = {
-    "uri": os.getenv("TEMP_NEO4J_URI") or "bolt://localhost:7688",
-    "username": os.getenv("TEMP_NEO4J_USERNAME") or "neo4j",
-    "password": os.getenv("TEMP_NEO4J_PASSWORD"),
-    "database": os.getenv("TEMP_NEO4J_DATABASE") or None,
-}
-
-
 def get_driver(
     uri: Optional[str] = None,
     username: Optional[str] = None,
@@ -58,9 +48,9 @@ def get_driver(
 ):
     """
     Creates and returns an authenticated Neo4j driver using provided or .env credentials.
-    Both databases are local Neo4j instances (bolt://localhost:7687 persistent,
-    bolt://localhost:7688 upload sandbox): bundled in the GraphRAG Docker image, or run
-    with docker/neo4j-dev.yml for local development.
+    One local Neo4j instance (bolt://localhost:7687) holds every patient, kept apart by
+    patient-keyed ids and patient-filtered queries: bundled in the GraphRAG Docker image, or
+    run with docker/neo4j-dev.yml for local development.
     """
     try:
         from neo4j import GraphDatabase
@@ -85,34 +75,6 @@ def get_driver(
     return driver
 
 
-def get_temp_driver():
-    """
-    Returns a driver for the temporary-session (upload sandbox) Neo4j instance.
-    Raises instead of falling back to the persistent NEO4J_URI database, which session
-    cleanup would otherwise wipe.
-    """
-    missing = [k for k in ("uri", "username", "password") if not TEMP_NEO4J_CONFIG[k]]
-    if missing:
-        raise RuntimeError(
-            "Temporary Neo4j database is not configured; set "
-            + ", ".join(f"TEMP_NEO4J_{k.upper()}" for k in missing)
-        )
-    return get_driver(
-        uri=TEMP_NEO4J_CONFIG["uri"],
-        username=TEMP_NEO4J_CONFIG["username"],
-        password=TEMP_NEO4J_CONFIG["password"],
-    )
-
-
-def get_driver_for_patient(patient_id: str):
-    """
-    Returns appropriate driver: the sandbox Neo4j instance for temporary session patients,
-    or the default .env instance for baseline patients.
-    """
-    from core.patients import is_temp_patient
-    if is_temp_patient(patient_id):
-        return get_temp_driver()
-    return get_driver()
 
 
 def parse_cypher_statements(cypher_text: str) -> List[str]:
@@ -574,10 +536,9 @@ def extract_triples(
         "Extract all clinical triples matching the schema. Return ONLY valid JSON list of triples."
     )
 
-    # Permanent patients are extracted with the cloud model; the ephemeral upload
-    # sandbox stays on the local model so an uploaded report never leaves the host.
-    from core.patients import is_temp_patient
-    use_cloud = not is_temp_patient(patient_id)
+    # The dev machine's A/B build uses the cloud model; the engine's document jobs run in
+    # local_only(), where this is False, so an uploaded record never leaves the host.
+    use_cloud = external_apis_allowed()
 
     # One narrow pass per category. MEASURED WORSE, so off by default; kept because
     # the result is counter-intuitive enough to be worth re-testing on another model.
@@ -1130,16 +1091,18 @@ def build_graph_for_patient(
     driver=None,
     data_dir: Optional[Path | str] = None,
     from_cache: bool = False,
+    incremental: bool = False,
 ) -> Dict[str, Any]:
     """
     Constructs the knowledge graph for a patient sequentially (SRS FR-6.1.5).
     Reads chunks from data/reports/{patient_id}_chunks.json.
 
-    A persistent patient's extracted triples are saved to triples_cache_path(), so the
-    graph can be rewritten into a fresh Neo4j (from_cache=True) without any LLM call.
+    The triples are saved to triples_cache_path(), keyed by evidence id, so the graph can be
+    rewritten into a fresh Neo4j (from_cache=True) without any LLM call.
+    incremental=True adds a patient's new document: a chunk whose evidence id is already in
+    the cache is already in Neo4j and is skipped (LabResult and Staging nodes are CREATEd, so
+    writing it again would duplicate them); only the new chunks are extracted and written.
     """
-    if not from_cache:
-        require_build_access(patient_id)
     if data_dir is None:
         data_dir = storage_data_dir()
     else:
@@ -1158,10 +1121,9 @@ def build_graph_for_patient(
             raise FileNotFoundError(
                 f"No cached triples at {cache_file}; run scripts/rebuild_backends.py once to extract them."
             )
-        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+    cached = json.loads(cache_file.read_text(encoding="utf-8")) if (from_cache or incremental) and cache_file.exists() else {}
     extracted: Dict[str, List[Dict[str, Any]]] = {}
     verification: Dict[str, List[Dict[str, Any]]] = {}  # dropped and corrected facts, for audit
-    from core.patients import is_temp_patient
 
     should_close_driver = False
     if driver is None:
@@ -1173,6 +1135,7 @@ def build_graph_for_patient(
         "total_chunks": len(chunks_data),
         "triples_extracted": 0,
         "triples_written": 0,
+        "chunks_skipped": 0,  # incremental: already in the graph
     }
 
     print(f"\n--- Building Knowledge Graph for {patient_id} ({len(chunks_data)} chunks) ---")
@@ -1191,16 +1154,20 @@ def build_graph_for_patient(
                 "report_date": ev.get("report_date", ""),
             }
 
+            if incremental and evidence_id in cached:
+                stats["chunks_skipped"] += 1
+                continue
             parsed_tests = set((chunk.get("metadata") or {}).get("parsed_lab_tests") or [])
             if chunk.get("chunk_type") == "lab_row":
                 # QUALITY_PLAN 2.2: a printed lab result is written by code, no LLM call.
                 triples = lab_row_triples(chunk["metadata"]["lab"], ev.get("result_date") or ev.get("report_date"))
+                extracted[evidence_id] = triples  # so an incremental build knows it is written
             elif from_cache:
                 triples = cached.get(evidence_id, [])
             else:
                 print(f"[{idx}/{len(chunks_data)}] Extracting triples for {evidence_id} ...", end=" ", flush=True)
                 triples = extract_triples(raw_text, norm_entities, report_meta)
-                if triples and not is_temp_patient(patient_id):  # QUALITY_PLAN 3.1, build only
+                if triples and external_apis_allowed():  # QUALITY_PLAN 3.1, the dev machine's A/B build only
                     triples, checked = verify_triples(raw_text, triples, report_meta)
                     verification[evidence_id] = checked
                 extracted[evidence_id] = triples
@@ -1233,11 +1200,11 @@ def build_graph_for_patient(
                 time.sleep(0.2)
 
         # Only after every chunk succeeded, so a build that dies midway keeps the old cache.
-        # Upload-sandbox patients are never cached: their data must not outlive the session.
-        if not from_cache and not is_temp_patient(patient_id):
-            atomic_write_json(cache_file, extracted)
-            atomic_write_json(cache_file.with_name(f"{patient_id}_verification.json"),
-                              {k: v for k, v in verification.items() if v})
+        if not from_cache:
+            atomic_write_json(cache_file, {**cached, **extracted})
+            if external_apis_allowed():  # the fact check ran (A/B build): keep its audit
+                atomic_write_json(cache_file.with_name(f"{patient_id}_verification.json"),
+                                  {k: v for k, v in verification.items() if v})
             stats["facts_dropped"] = sum(a["verdict"] == "drop" for v in verification.values() for a in v)
             stats["facts_fixed"] = sum(a["verdict"] == "fix" for v in verification.values() for a in v)
 
@@ -1288,37 +1255,6 @@ def build_all_patients(driver=None) -> Dict[str, Dict[str, Any]]:
             )
     print("==================================================")
     return all_stats
-
-
-def load_persistent_graph_if_empty(driver=None, data_dir: Optional[Path | str] = None) -> List[str]:
-    """
-    Fills an empty persistent Neo4j from the cached triples (no LLM calls) and returns the
-    patients loaded. The bundled database starts empty in every new container, so the
-    GraphRAG backend runs this at startup; a database that already has patients is left alone.
-    """
-    from core.patients import is_temp_patient
-
-    should_close_driver = driver is None
-    driver = driver or get_driver()
-    loaded: List[str] = []
-    try:
-        with driver.session() as session:
-            if session.run("MATCH (p:Patient) RETURN count(p) AS n").single()["n"]:
-                return loaded
-        run_schema_init(driver=driver)
-        for p_id in all_patient_ids():
-            if is_temp_patient(p_id):
-                continue
-            if not triples_cache_path(p_id, data_dir).exists():
-                print(f"[NEO4J] WARNING: no cached triples for {p_id}; its graph stays empty until a rebuild.")
-                continue
-            build_graph_for_patient(p_id, driver=driver, data_dir=data_dir, from_cache=True)
-            loaded.append(p_id)
-    finally:
-        if should_close_driver:
-            driver.close()
-    print(f"[NEO4J] Loaded persistent graph from cache for: {', '.join(loaded) or 'nobody'}")
-    return loaded
 
 
 if __name__ == "__main__":

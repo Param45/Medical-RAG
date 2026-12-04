@@ -8,8 +8,6 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api.main import app
-from core.patients import register_patient, unregister_patient
-from services.temp_session import is_valid_temp_patient_id, new_temp_patient_id
 
 client = TestClient(app)
 
@@ -46,79 +44,47 @@ def test_evidence_endpoint_invalid():
     assert response.status_code == 404
 
 
-@patch("api.main.cleanup_temp_patient")
-def test_cleanup_session_endpoint(mock_cleanup):
-    pid = new_temp_patient_id()
-    mock_cleanup.return_value = {"patient_id": pid, "deleted_files_count": 3, "neo4j_nodes_deleted": 0}
-    response = client.post("/cleanup_session", json={"patient_id": pid})
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "success"
-    assert data["patient_id"] == pid
-    mock_cleanup.assert_called_once_with(pid)
+PID = "7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"
+PDF = ("report.pdf", b"%PDF-1.4 content", "application/pdf")
 
 
-@pytest.mark.parametrize("bad_id", ["../../data/raw/patient_a", "patient_a", "temp_user_report"])
-@patch("api.main.cleanup_temp_patient")
-def test_cleanup_session_refuses_ids_not_issued_by_upload(mock_cleanup, bad_id):
-    response = client.post("/cleanup_session", json={"patient_id": bad_id})
+@patch("api.main.submit_document")
+def test_upload_queues_a_job(mock_submit, engine):
+    mock_submit.return_value = {"job_id": "j1", "patient_id": PID, "document_id": "doc-1", "status": "queued"}
+    response = client.post(f"/patients/{PID}/documents", files={"file": PDF}, data={"document_id": "doc-1"})
+    assert response.status_code == 202
+    assert response.json()["job_id"] == "j1"
+    assert mock_submit.call_args.args[:3] == (PID, "doc-1", b"%PDF-1.4 content")
+
+
+@patch("api.main.submit_document")
+def test_resending_a_held_document_is_200(mock_submit):
+    mock_submit.return_value = {"patient_id": PID, "document_id": "doc-1", "status": "already_processed"}
+    response = client.post(f"/patients/{PID}/documents", files={"file": PDF}, data={"document_id": "doc-1"})
+    assert response.status_code == 200 and response.json()["status"] == "already_processed"
+
+
+@pytest.mark.parametrize("patient_id, document_id, content", [
+    ("patient_a", "doc-1", b"%PDF-1.4"), (PID, "doc__1", b"%PDF-1.4"), (PID, "doc-1", b"MZ not a pdf")])
+def test_upload_rejects_bad_ids_and_non_pdfs(patient_id, document_id, content, tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    response = client.post(f"/patients/{patient_id}/documents",
+                           files={"file": ("r.pdf", content, "application/pdf")}, data={"document_id": document_id})
     assert response.status_code == 400
-    mock_cleanup.assert_not_called()
-
-
-def test_cleanup_session_requires_patient_id():
-    assert client.post("/cleanup_session").status_code == 422
-
-
-def test_patients_endpoint_hides_uploaded_reports():
-    pid = new_temp_patient_id()
-    register_patient(pid, "My Report (Someone Else)", is_temp=True)
-    try:
-        ids = [p["id"] for p in client.get("/patients").json()["patients"]]
-        assert pid not in ids and "patient_a" in ids
-    finally:
-        unregister_patient(pid)
-
-
-@patch("api.main.cleanup_temp_patient")
-@patch("api.main.ingest_user_report")
-def test_each_upload_is_its_own_session(mock_ingest, mock_cleanup, engine):
-    mock_ingest.side_effect = lambda **kw: {"patient_id": kw["patient_id"], "elapsed_seconds": 1}
-    pdf = ("report.pdf", b"%PDF-1.4 content", "application/pdf")
-    first = client.post("/upload_report", files={"file": pdf}).json()["summary"]["patient_id"]
-    second = client.post("/upload_report", files={"file": pdf}).json()["summary"]["patient_id"]
-    assert first != second
-    assert is_valid_temp_patient_id(first) and is_valid_temp_patient_id(second)
-    assert client.get("/health").json()["temp_sessions_count"] >= 2
-    mock_cleanup.assert_not_called()  # a new upload never wipes another session
-    for pid in (first, second):
-        client.post("/cleanup_session", json={"patient_id": pid})
-
-
-@patch("api.main.ingest_user_report")
-def test_upload_rejects_non_pdf_content(mock_ingest):
-    response = client.post("/upload_report", files={"file": ("report.pdf", b"MZ not a pdf", "application/pdf")})
-    assert response.status_code == 400
-    response = client.post("/upload_report", files={"file": ("report.txt", b"%PDF-1.4", "text/plain")})
-    assert response.status_code == 400
-    mock_ingest.assert_not_called()
+    assert not (tmp_path / "raw").exists()
 
 
 @patch("api.main._MAX_UPLOAD_BYTES", 10)
-@patch("api.main.ingest_user_report")
-def test_upload_rejects_oversized_files(mock_ingest):
-    response = client.post("/upload_report", files={"file": ("report.pdf", b"%PDF-1.4" + b"0" * 20, "application/pdf")})
+@patch("api.main.submit_document")
+def test_upload_rejects_oversized_files(mock_submit):
+    response = client.post(f"/patients/{PID}/documents", files={"file": ("report.pdf", b"%PDF-1.4" + b"0" * 20)},
+                           data={"document_id": "doc-1"})
     assert response.status_code == 413
-    mock_ingest.assert_not_called()
+    mock_submit.assert_not_called()
 
 
-@patch("api.main.cleanup_temp_patient")
-@patch("api.main.ingest_user_report", side_effect=RuntimeError("OCR failed"))
-def test_failed_upload_cleans_up_only_its_own_session(mock_ingest, mock_cleanup, engine):
-    response = client.post("/upload_report", files={"file": ("report.pdf", b"%PDF-1.4", "application/pdf")})
-    assert response.status_code == 500
-    failed_pid = mock_ingest.call_args.kwargs["patient_id"]
-    mock_cleanup.assert_called_once_with(failed_pid)
+def test_unknown_job_is_404():
+    assert client.get("/jobs/nope").status_code == 404
 
 
 @patch("api.main.answer_question")

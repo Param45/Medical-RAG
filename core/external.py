@@ -35,12 +35,9 @@ def local_only() -> Iterator[None]:
         _LOCAL_ONLY.reset(token)
 
 
-def require_build_access(patient_id: str) -> None:
-    """A persistent patient is built with the external models only. Fail before the first
-    model call, not partway through or by quietly building it locally."""
-    from core.patients import is_temp_patient
-    if not is_temp_patient(patient_id) and not external_apis_allowed():
-        raise RuntimeError(
-            f"Building persistent patient {patient_id!r} needs the external models: set "
-            "ALLOW_EXTERNAL_APIS=true on the build machine. Deployed images only load the stored data."
-        )
+def require_external_apis(what: str) -> None:
+    """For the dev-machine builds that must use the external models (Patients A/B): fail before
+    the first model call, not partway through or by quietly building on the local model.
+    The engine's own document jobs never call this: they run in local_only()."""
+    if not external_apis_allowed():
+        raise RuntimeError(f"{what} needs the external models: set ALLOW_EXTERNAL_APIS=true on the build machine.")

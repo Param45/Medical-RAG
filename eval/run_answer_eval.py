@@ -163,17 +163,14 @@ def main() -> None:
     ap.add_argument("--ids", default="", help="comma-separated question ids to run (default: all)")
     ap.add_argument("--rescore", default="", help="re-score the saved answers of this label instead of asking")
     ap.add_argument("--as", dest="as_temp", default="",
-                    help="ask temp sessions instead (8.6 shadow upload): patient_a=temp_...,patient_b=temp_...")
+                    help="ask the uploaded copies instead (8.6 shadow upload): patient_a=<uuid>,patient_b=<uuid>")
     args = ap.parse_args()
     temp = dict(pair.split("=", 1) for pair in args.as_temp.split(",") if "=" in pair)
     back = {v: k for k, v in temp.items()}
     if temp:
-        import atexit
         from core.patients import get_display_label, register_patient
-        from services import temp_session
-        atexit.unregister(temp_session.purge_all_temporary_data)  # keep the shadow sessions
         for pid, tid in temp.items():
-            register_patient(tid, get_display_label(pid), is_temp=True)  # "Patient A", as the questions name it
+            register_patient(tid, get_display_label(pid))  # "Patient A", as the questions name it
 
     spec = json.loads(Path(args.questions).read_text(encoding="utf-8"))
     questions = spec["questions"]

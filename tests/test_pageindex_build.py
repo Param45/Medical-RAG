@@ -33,11 +33,15 @@ class TestPageIndexSummaries:
         mock_chat.assert_called_once()
 
     @patch("pageindex_backend.build.chat")
-    def test_summary_routes_cloud_only_for_named_persistent_patient(self, mock_chat):
+    def test_summary_routes_cloud_only_on_the_build_machine(self, mock_chat, external_allowed):
+        from core.external import local_only
         mock_chat.return_value = "ok"
-        for patient_id, expected in [(None, False), ("temp_0123456789ab", False), ("patient_a", True)]:
+        for patient_id, expected in [(None, False), ("patient_a", True)]:
             generate_report_summary("r1", "RADIOLOGY_CECT", "2018-03-20", "text", patient_id=patient_id)
             assert mock_chat.call_args.kwargs["use_external"] is expected, patient_id
+        with local_only():  # a document job
+            generate_report_summary("r1", "RADIOLOGY_CECT", "2018-03-20", "text", patient_id="patient_a")
+            assert mock_chat.call_args.kwargs["use_external"] is False
 
     @patch("pageindex_backend.build.chat")
     def test_generate_report_summary_empty_text(self, mock_chat):
@@ -216,6 +220,34 @@ class TestPageIndexTreeBuild:
         assert p2["node_type"] == "Page"
         assert "ER Positive" in p2["raw_text"]
         assert p2["evidence_id"] == f"{pid}__report_0001__page_2__chunk_0"
+
+    @patch("pageindex_backend.build.chat")
+    def test_a_new_document_summarises_only_its_own_reports(self, mock_chat, synthetic_patient_dir):
+        """ENGINE_API_PLAN phase 2: a report in the previous tree keeps its summary; only new
+        reports and the root cost a model call."""
+        pid = synthetic_patient_dir["patient_id"]
+        reports_dir = synthetic_patient_dir["reports_dir"]
+        mock_chat.side_effect = ["old report summary", "old root"]
+        previous = build_tree_for_patient(pid, reports_dir=reports_dir)
+
+        spans = json.loads((reports_dir / f"{pid}.json").read_text(encoding="utf-8"))
+        spans.append({"report_id": "report_0003", "report_type": "LAB_REPORT", "page_start": 3, "page_end": 3,
+                      "report_date": "2018-02-01"})
+        (reports_dir / f"{pid}.json").write_text(json.dumps(spans), encoding="utf-8")
+        chunks = json.loads((reports_dir / f"{pid}_chunks.json").read_text(encoding="utf-8"))
+        chunks.append({"evidence_record": {**chunks[0]["evidence_record"], "evidence_id": f"{pid}__report_0003__page_3__chunk_0",
+                                           "report_id": "report_0003", "page_number": 3, "raw_text": "HEMOGLOBIN 11.5 gm/dl"},
+                       "normalized_entities": [], "chunk_type": "page"})
+        (reports_dir / f"{pid}_chunks.json").write_text(json.dumps(chunks), encoding="utf-8")
+        mock_chat.reset_mock()
+        mock_chat.side_effect = ["new report summary", "new root"]
+
+        tree = build_tree_for_patient(pid, reports_dir=reports_dir, previous=previous)
+
+        assert mock_chat.call_count == 2  # the new report and the root
+        summaries = {n["node_id"]: n["summary"] for n in tree["root"]["children"]}
+        assert summaries == {"report_0001": "old report summary", "report_0003": "new report summary"}
+        assert tree["root"]["summary"] == "new root"
 
     @patch("pageindex_backend.build.chat")
     def test_save_and_load_tree_roundtrip(self, mock_chat, synthetic_patient_dir, tmp_path):

@@ -1,9 +1,9 @@
 """
 Medical Records RAG — Patient Registry (SRS §5.7)
 
-Supports both the baseline demo patients (Patient A and Patient B) and dynamic
-auto-discovery for any new patient records placed in data/raw/, data/evidence/,
-or data/ocr/.
+Display labels for the dev machine's dataset patients (Patient A and Patient B) and any
+patient found on disk. The engine's own patients are UUIDs with a manifest
+(core.storage); the engine keeps nothing about them in memory.
 """
 
 from pathlib import Path
@@ -15,17 +15,6 @@ PATIENTS: Dict[str, str] = {
     "patient_a": "Patient A",
     "patient_b": "Patient B",
 }
-
-
-_TEMP_PATIENTS: set[str] = set()
-
-
-def is_temp_patient(patient_id: str) -> bool:
-    """Check if a patient_id corresponds to a temporary session patient."""
-    if not patient_id:
-        return False
-    norm_id = patient_id.strip().lower()
-    return norm_id.startswith("temp_") or norm_id.startswith("user_") or norm_id in _TEMP_PATIENTS
 
 
 def format_patient_label(patient_id: str) -> str:
@@ -42,7 +31,7 @@ def format_patient_label(patient_id: str) -> str:
     return " ".join(p.capitalize() for p in parts)
 
 
-def register_patient(patient_id: str, label: Optional[str] = None, is_temp: bool = False) -> None:
+def register_patient(patient_id: str, label: Optional[str] = None) -> None:
     """
     Dynamically register a new patient ID and display label.
     """
@@ -51,19 +40,6 @@ def register_patient(patient_id: str, label: Optional[str] = None, is_temp: bool
     norm_id = patient_id.strip().lower()
     display = label or format_patient_label(norm_id)
     PATIENTS[norm_id] = display
-    if is_temp or norm_id.startswith("temp_") or norm_id.startswith("user_"):
-        _TEMP_PATIENTS.add(norm_id)
-
-
-def unregister_patient(patient_id: str) -> None:
-    """
-    Remove a patient ID from the registry and temporary set.
-    """
-    if not patient_id:
-        return
-    norm_id = patient_id.strip().lower()
-    PATIENTS.pop(norm_id, None)
-    _TEMP_PATIENTS.discard(norm_id)
 
 
 def discover_patients(base_dir: Optional[Path] = None) -> List[str]:

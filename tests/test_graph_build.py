@@ -344,37 +344,36 @@ class TestBuildGraphForPatient:
         assert mock_write.call_args.kwargs["triples"] == triples
         assert stats["triples_written"] == 1
 
-    @patch("graph_backend.build.extract_triples", return_value=[])
-    @patch("graph_backend.build.write_triples_to_neo4j", return_value=0)
-    def test_sandbox_patients_are_never_cached(self, mock_write, mock_extract, tmp_path):
+    @patch("graph_backend.build.extract_triples")
+    @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
+    def test_a_new_document_extracts_only_its_own_chunks(self, mock_write, mock_extract, tmp_path):
+        """ENGINE_API_PLAN phase 2: chunks already in the cache are already in Neo4j; they are
+        neither extracted nor written again (LabResult and Staging nodes would duplicate)."""
         from graph_backend.build import triples_cache_path
 
-        self._write_chunks(tmp_path, "temp_0123456789ab")
-        build_graph_for_patient("temp_0123456789ab", driver=MagicMock(), data_dir=tmp_path)
-        assert not triples_cache_path("temp_0123456789ab", tmp_path).exists()
+        pid = "7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"
+        mock_extract.return_value = [{"relation": "STATES_DIAGNOSIS", "object_name": "Cancer"}]
+        lab = {"test": "HEMOGLOBIN", "value": "11.5", "unit": "gm/dl", "ref_range": "12.0-15.0"}
 
-    @patch("graph_backend.build.build_graph_for_patient")
-    def test_startup_load_skips_a_populated_database(self, mock_build):
-        from graph_backend.build import load_persistent_graph_if_empty
+        def chunks(*ids):
+            (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
+            rows = [{"evidence_record": {"evidence_id": f"{pid}__{i}", "report_id": "report_0001", "raw_text": "text",
+                                         "confidence": 0.9, "report_date": "2016-12-03"},
+                     "normalized_entities": [], "chunk_type": "lab_row" if i.endswith("lab") else "page",
+                     "metadata": {"lab": lab} if i.endswith("lab") else None} for i in ids]
+            (tmp_path / "reports" / f"{pid}_chunks.json").write_text(json.dumps(rows), encoding="utf-8")
 
-        driver = MagicMock()
-        driver.session.return_value.__enter__.return_value.run.return_value.single.return_value = {"n": 2}
-        assert load_persistent_graph_if_empty(driver=driver) == []
-        mock_build.assert_not_called()
+        chunks("doc1", "doc1lab")
+        build_graph_for_patient(pid, driver=MagicMock(), data_dir=tmp_path, incremental=True)
+        assert mock_extract.call_count == 1 and mock_write.call_count == 2
 
-    @patch("graph_backend.build.run_schema_init")
-    @patch("graph_backend.build.build_graph_for_patient")
-    def test_startup_load_fills_an_empty_database_from_cache(self, mock_build, mock_schema, tmp_path):
-        from graph_backend.build import load_persistent_graph_if_empty, triples_cache_path
+        chunks("doc1", "doc1lab", "doc2")
+        mock_extract.reset_mock()
+        mock_write.reset_mock()
+        stats = build_graph_for_patient(pid, driver=MagicMock(), data_dir=tmp_path, incremental=True)
 
-        cache = triples_cache_path("patient_a", tmp_path)
-        cache.parent.mkdir(parents=True)
-        cache.write_text("{}", encoding="utf-8")
-        driver = MagicMock()
-        driver.session.return_value.__enter__.return_value.run.return_value.single.return_value = {"n": 0}
-
-        with patch("graph_backend.build.all_patient_ids", return_value=["patient_a", "patient_b"]):
-            loaded = load_persistent_graph_if_empty(driver=driver, data_dir=tmp_path)
-
-        assert loaded == ["patient_a"]  # patient_b has no cache and is skipped with a warning
-        mock_build.assert_called_once_with("patient_a", driver=driver, data_dir=tmp_path, from_cache=True)
+        assert mock_extract.call_count == 1  # doc2 only
+        assert [c.kwargs["evidence_id"] for c in mock_write.call_args_list] == [f"{pid}__doc2"]
+        assert stats["chunks_skipped"] == 2
+        assert set(json.loads(triples_cache_path(pid, tmp_path).read_text(encoding="utf-8"))) == {
+            f"{pid}__doc1", f"{pid}__doc1lab", f"{pid}__doc2"}

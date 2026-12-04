@@ -31,7 +31,7 @@ ENGINES = {"graph": ("graphrag", "graph_backend"), "pageindex": ("pageindex", "p
 
 # What the image needs, besides the engine's backend and data. Matches the tested images.
 COMMON = [
-    "api", "core", "pipeline", "services", "frontend", "config",
+    "api", "core", "pipeline", "services", "config",
     "docker/entrypoint.sh", "scripts/install_ocr_resources.py", "scripts/check_image.py",
     "scripts/download_models.py", "requirements-backend.txt", ".dockerignore",
     "README.md", "PROJECT_OVERVIEW.md",
@@ -81,7 +81,6 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
     docs = root / "deploy_docs"
     files = _files(root, COMMON + [backend] + ENGINE_DATA[engine])
     files[Path("DEPLOY.md")] = docs / f"DEPLOY_{folder}.md"
-    files[Path("FRONTEND_CHANGES.md")] = docs / f"FRONTEND_CHANGES_{folder}.md"
     files[Path(".env.example")] = docs / f"env_{folder}.example"
 
     for rel, src in files.items():

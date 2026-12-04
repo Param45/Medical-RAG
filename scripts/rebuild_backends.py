@@ -24,8 +24,11 @@ if str(_ROOT) not in sys.path:
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+from dotenv import load_dotenv
+
+from core.external import require_external_apis
 from core.storage import data_dir
-from graph_backend.build import get_driver, build_all_patients
+from graph_backend.build import build_all_patients, build_graph_for_patient, get_driver, run_schema_init
 from pageindex_backend.build import build_all_pageindexes
 
 
@@ -89,13 +92,11 @@ def rebuild_pageindex():
 def rebuild_summaries():
     """QUALITY_PLAN 3.2: one checked, cited summary per persistent patient (data/graph/)."""
     import json
-    from core.patients import all_patient_ids, is_temp_patient
+    from core.patients import all_patient_ids
     from pipeline.summaries import build_patient_summary, save_patient_summary
 
     print("\n[5/5] Writing patient summaries...")
     for pid in all_patient_ids():
-        if is_temp_patient(pid):
-            continue
         chunks = json.loads((data_dir() / "reports" / f"{pid}_chunks.json").read_text(encoding="utf-8"))
         summary = build_patient_summary(pid, chunks)
         path = save_patient_summary(summary)
@@ -103,15 +104,32 @@ def rebuild_summaries():
         print(f"      [OK] {pid}: {kept}, {len(summary['rejected'])} line(s) rejected -> {path}")
 
 
+def refill_graph_from_cache():
+    """Refill Neo4j from data/graph/*_triples.json: no LLM calls, PageIndex untouched."""
+    from core.patients import all_patient_ids
+    from graph_backend.build import triples_cache_path
+    wipe_neo4j()
+    driver = get_driver()
+    try:
+        run_schema_init(driver=driver)
+        for pid in all_patient_ids():
+            if triples_cache_path(pid).exists():
+                build_graph_for_patient(pid, driver=driver, from_cache=True)
+            else:
+                print(f"[NEO4J] WARNING: no cached triples for {pid}; its graph stays empty until a rebuild.")
+    finally:
+        driver.close()
+
+
 def main():
+    load_dotenv()
+    if "--graph-from-cache" in sys.argv[1:]:
+        refill_graph_from_cache()
+        return
+    # Fail before wiping anything: the A/B data is built with the external models only.
+    require_external_apis("Rebuilding the Patient A/B data")
     if "--summaries-only" in sys.argv[1:]:
         rebuild_summaries()
-        return
-    if "--graph-from-cache" in sys.argv[1:]:
-        # Refill Neo4j from data/graph/*_triples.json: no LLM calls, PageIndex untouched.
-        from graph_backend.build import load_persistent_graph_if_empty
-        wipe_neo4j()
-        load_persistent_graph_if_empty()
         return
 
     print("=" * 70)

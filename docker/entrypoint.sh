@@ -1,8 +1,7 @@
 #!/bin/sh
-# Backend container entrypoint. The GraphRAG image first starts its two bundled Neo4j
-# instances (reachable only inside the container), then the API:
-#   persistent  bolt://localhost:7687  Patient A/B graph, refilled from data/graph/ at API startup
-#   temp        bolt://localhost:7688  upload sandbox, wiped on every start
+# Backend container entrypoint. The GraphRAG image first starts its bundled Neo4j
+# (bolt://localhost:7687, reachable only inside the container), then the API. One instance
+# holds every patient, kept apart by patient-keyed ids and patient-filtered queries.
 set -e
 
 start_neo4j() {  # $1 instance name, $2 password, $3 bolt port, $4 http port
@@ -47,19 +46,17 @@ EOF
 }
 
 if [ "$RAG_ENGINE" = "graph" ]; then
-    # Both instances listen on 127.0.0.1 inside this container only, so their passwords need no
-    # configuration: random ones are made on first start and kept in a file, because a restarted
-    # container keeps its databases, which still expect the first passwords. NEO4J_PASSWORD /
-    # TEMP_NEO4J_PASSWORD, when set, override them on a fresh container.
+    # It listens on 127.0.0.1 inside this container only, so its password needs no
+    # configuration: a random one is made on first start and kept in a file, because a restarted
+    # container keeps its database, which still expects the first password. NEO4J_PASSWORD,
+    # when set, overrides it on a fresh container.
     pw_file=/opt/neo4j-passwords
     if [ ! -f "$pw_file" ]; then
-        (umask 077 && python -c "import secrets; print(secrets.token_hex(16)); print(secrets.token_hex(16))" > "$pw_file")
+        (umask 077 && python -c "import secrets; print(secrets.token_hex(16))" > "$pw_file")
     fi
     NEO4J_PASSWORD=${NEO4J_PASSWORD:-$(sed -n 1p "$pw_file")}
-    TEMP_NEO4J_PASSWORD=${TEMP_NEO4J_PASSWORD:-$(sed -n 2p "$pw_file")}
-    export NEO4J_PASSWORD TEMP_NEO4J_PASSWORD  # the API reads them to connect
+    export NEO4J_PASSWORD  # the API reads it to connect
     start_neo4j persistent "$NEO4J_PASSWORD" 7687 7474
-    start_neo4j temp "$TEMP_NEO4J_PASSWORD" 7688 7475
 fi
 
 exec uvicorn api.main:app --host 0.0.0.0 --port "${PORT:-8000}"

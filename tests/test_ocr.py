@@ -246,11 +246,13 @@ def azure_env(monkeypatch):
     monkeypatch.setenv("OCR_ENGINE", "mineru")
 
 
-def test_persistent_patients_route_to_azure_and_uploads_stay_local(azure_env, external_allowed):
+def test_build_machine_routes_to_azure_and_document_jobs_stay_local(azure_env, external_allowed):
+    from core.external import local_only
     assert ocr_engine_for("patient_a") == "azure-layout"
     assert isinstance(get_ocr_provider("patient_a"), AzureLayoutProvider)
-    assert ocr_engine_for("temp_0123456789ab") == "mineru"
-    assert isinstance(get_ocr_provider("temp_0123456789ab"), MinerUProvider)
+    with local_only():  # how every document job runs
+        assert ocr_engine_for("7f3c9a2e-1b4d-4c8e-9a0f-123456789abc") == "mineru"
+        assert isinstance(get_ocr_provider("7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"), MinerUProvider)
 
 
 def test_without_azure_settings_everything_stays_local():

@@ -39,14 +39,12 @@ from core.patients import all_patient_ids, get_display_label
 
 def _use_cloud_for(patient_id: Optional[str]) -> bool:
     """
-    Permanent patients summarise on the cloud model; the ephemeral upload sandbox
-    stays on the local model so an uploaded report never leaves the host. An unknown
-    patient stays local too: only a named persistent patient may reach the cloud.
+    The dev machine's A/B build summarises on the cloud model; the engine's document jobs run
+    in local_only(), where the switch reads off, so an uploaded record never leaves the host.
+    A call with no patient stays local too.
     """
-    if not patient_id:
-        return False
-    from core.patients import is_temp_patient
-    return not is_temp_patient(patient_id)
+    from core.external import external_apis_allowed
+    return bool(patient_id) and external_apis_allowed()
 
 
 def get_default_reports_dir() -> Path:
@@ -234,12 +232,11 @@ def build_structured_facts(
     # the answer layer had nothing to ground a citation on.
     neo4j_success = False
     try:
-        # The PageIndex-only build has no graph; the shared temporary database could
-        # hold another deployment's session, so it falls back to chunk scanning.
+        # The PageIndex-only build has no graph, so it falls back to chunk scanning.
         if not neo4j_enabled():
             raise RuntimeError("Neo4j is not used by the PageIndex-only build")
-        from graph_backend.build import get_driver_for_patient
-        driver = get_driver_for_patient(patient_id)
+        from graph_backend.build import get_driver
+        driver = get_driver()
         with driver.session() as session:
             # 1. Chemo administrations
             c_res = session.run(
@@ -418,9 +415,13 @@ def build_structured_facts(
 def build_tree_for_patient(
     patient_id: str,
     reports_dir: Optional[Path] = None,
+    previous: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Build the 3-level PageIndex tree for a patient (SRS §7.1, §12.2).
+    With `previous` (the patient's last tree), a report already in it keeps its summary, so
+    a new document costs model calls for its own reports and the root only. Report ids are
+    their first page and an earlier document's reports never change (services/documents.py).
     
     Tree structure:
     Patient (root) -> Report -> Page/Row (leaf)
@@ -458,6 +459,7 @@ def build_tree_for_patient(
             chunks_by_report.setdefault(r_id, []).append(item)
 
     report_nodes: List[Dict[str, Any]] = []
+    old_summaries = {n["node_id"]: n.get("summary") for n in ((previous or {}).get("root") or {}).get("children", [])}
 
     # Iterate over report spans sequentially
     for span in report_spans_data:
@@ -517,8 +519,9 @@ def build_tree_for_patient(
         # Extract impression and comparison for radiology/pathology
         impression, comparison = extract_impression_and_comparison(concat_report_text)
 
-        # Generate report summary via LLM (SRS FR-7.1.2)
-        report_summary = generate_report_summary(
+        # Generate report summary via LLM (SRS FR-7.1.2), unless the previous tree has it
+        reused = report_id in old_summaries
+        report_summary = old_summaries[report_id] if reused else generate_report_summary(
             report_id=report_id,
             report_type=report_type,
             report_date=report_date,
@@ -539,7 +542,7 @@ def build_tree_for_patient(
         report_nodes.append(report_node)
 
         # Small pacing sleep to prevent rate-limit bursts on free tiers
-        if "pytest" not in sys.modules:
+        if not reused and _use_cloud_for(patient_id) and "pytest" not in sys.modules:
             time.sleep(1.5)
 
     # Build StructuredFacts synthetic node
@@ -582,13 +585,15 @@ def build_pageindex_for_patient(
     patient_id: str,
     reports_dir: Optional[Path] = None,
     pageindex_dir: Optional[Path] = None,
+    incremental: bool = False,
 ) -> Dict[str, Any]:
     """
-    Build and save PageIndex tree for a single patient (SRS §7.1).
+    Build and save PageIndex tree for a single patient (SRS §7.1). incremental=True reuses
+    the saved tree's report summaries (see build_tree_for_patient).
     """
-    from core.external import require_build_access
-    require_build_access(patient_id)
-    tree = build_tree_for_patient(patient_id, reports_dir=reports_dir)
+    tree_file = Path(pageindex_dir or get_default_pageindex_dir()) / f"{patient_id}.json"
+    previous = json.loads(tree_file.read_text(encoding="utf-8")) if incremental and tree_file.exists() else None
+    tree = build_tree_for_patient(patient_id, reports_dir=reports_dir, previous=previous)
     save_tree(patient_id, tree, pageindex_dir=pageindex_dir)
     return tree
 
