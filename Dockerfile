@@ -42,15 +42,16 @@ COPY config/ocr_resources/ ./config/ocr_resources/
 COPY scripts/install_ocr_resources.py ./scripts/
 RUN python scripts/install_ocr_resources.py
 
-# Copy heavy model weights first into their own dedicated layer (cached across code edits)
+# Copy heavy model weights first into their own dedicated layer (cached across code edits).
+# .dockerignore lets only the one GGUF the code defaults to through.
 COPY models/ ./models/
 
 # GraphRAG only: Neo4j Community and its Java runtime, taken from the official image.
-# It runs two local instances (docker/entrypoint.sh) instead of a cloud database.
+# One instance runs inside the container (docker/entrypoint.sh) instead of a cloud database.
 FROM base AS engine-graph
 COPY --from=neo4j:5.26.0-community /opt/java/openjdk /opt/java/openjdk
 COPY --from=neo4j:5.26.0-community /var/lib/neo4j /opt/neo4j
-# The app's Neo4j addresses default to these two instances; only the passwords are set at run time.
+# The app's Neo4j address defaults to this instance; its password is made at first start.
 ENV JAVA_HOME=/opt/java/openjdk \
     NEO4J_HOME=/opt/neo4j \
     PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}"
@@ -62,20 +63,18 @@ FROM engine-${RAG_ENGINE}
 ARG RAG_ENGINE
 ENV RAG_ENGINE=${RAG_ENGINE}
 
-# Copy application source code and pre-indexed data structures (models/ already has its own layer).
-# data/graph/ holds the extracted triples the GraphRAG image loads into its Neo4j at startup.
+# Application code (models/ already has its own layer). No patient data: the image starts
+# empty, and documents sent to it are kept in DATA_DIR (default /app/data) until the
+# container is replaced.
 COPY --exclude=models . .
 
-# Ensure data directories exist with proper write permissions for ephemeral processing
-RUN mkdir -p /app/data/raw /app/data/pages /app/data/ocr /app/data/reports /app/data/evidence /app/data/pageindex /app/data/graph /app/models
-
-# Fail the build if the persistent data is missing or a WS8 rule is broken (QUALITY_PLAN item 35)
+# Fail the build if patient data got in or a WS8 rule is broken (ENGINE_API_PLAN §6.6)
 RUN python scripts/check_image.py
 
 # Expose backend service port
 EXPOSE 8000
 
-# Health check probe (start period covers Neo4j startup plus the graph load)
+# Health check probe (start period covers the Neo4j start)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 

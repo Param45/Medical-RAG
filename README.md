@@ -1,94 +1,72 @@
-# Medical Records RAG — Clinical Workstation
+# Medical Records Engine — Pre-visit History API
 
-A Retrieval-Augmented Generation (RAG) workstation over scanned oncology patient records. It ships as two independent builds, one per retrieval engine: **GraphRAG** on a local Neo4j, or **PageIndex** hierarchical reasoning trees. Each build has its own Streamlit frontend and Docker backend image, strict evidence grounding, patient and staff views, and a private upload sandbox.
+An API-only engine over scanned oncology patient records (English and Hindi). The backend sends a patient's PDFs; the engine reads them on local models (MinerU OCR and a Qwen2.5-7B GGUF on CPU), keeps what it extracted, and serves the patient's **history summary** and a **chat** about the records, streamed sentence by sentence. Nothing leaves the host.
 
-For the project's aim, history, status and open issues, see [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md).
+It ships as two independent builds, one per retrieval engine, behind the same API:
+- **GraphRAG**: the local model extracts facts into a fixed Neo4j schema (bundled inside the image), answered by parameterized Cypher.
+- **PageIndex**: the local model navigates a per-patient tree of report summaries. No database, no embeddings.
+
+Design decisions, the API contract and the work record: [ENGINE_API_PLAN.md](ENGINE_API_PLAN.md). The project's history and earlier quality work: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md), [QUALITY_PLAN.md](QUALITY_PLAN.md).
 
 ---
 
-## Key Features
+## The API
 
-- **Two access roles**: an *Individual* (patient) view scoped to one patient, and a *Group* (hospital staff) view for one, several or all patients, including comparisons.
-- **Two single-engine builds**, selected by `RAG_ENGINE`:
-  - **GraphRAG**: an LLM extracts facts into a fixed Neo4j schema, answered by parameterized Cypher (lab values, TNM staging, ER/PR/HER2/Ki-67, treatment history).
-  - **PageIndex**: the LLM navigates a per-patient tree of report summaries. No embeddings.
-- **Evidence grounding**: every claim cites a source page and chunk; citations that don't match retrieved evidence are dropped; confidence badges (High ≥ 80%, Medium 50–79%, Low < 50%).
-- **Upload sandbox**: a user's own PDF is ingested into an isolated, per-session index and purged afterwards.
-- **No cloud database**: Neo4j runs locally, bundled inside the GraphRAG image. That rules out a cloud database pausing after inactivity.
-- **Two-tier models**: answers and uploaded reports use local models (a GGUF LLM and MinerU OCR), so nothing leaves the host. The persistent Patient A/B data is OCR'd once with Azure AI Document Intelligence (`prebuilt-layout`) and indexed once with Azure OpenAI `gpt-5.4-mini`.
+Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KEY`). Swagger, with examples and "Try it out", is at `/docs`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness, engine, whether the model is loaded, queue length |
+| `POST /patients/{patient_id}/documents` | Send one PDF (multipart `file` + `document_id`); 202 with a job, 200 if already processed |
+| `GET /jobs/{job_id}` | Processing status of one document: step `n/7`, pages read, error |
+| `GET /patients/{patient_id}/documents` | The documents the engine holds for the patient |
+| `GET /patients/{patient_id}/summary` | Diagnosis, treatments and timeline over every processed document, with gaps stated by code |
+| `POST /patients/{patient_id}/chat` | `{question, history}` → `text/event-stream`: `sentence`… `notice`? `done` (or `error`); 409 with no documents |
+
+- `patient_id` is a lowercase UUID; `document_id` is 1–64 characters of `[A-Za-z0-9-]`.
+- A patient may have several documents; each new one continues the patient's page numbering, and only its own pages are extracted and summarised.
+- **Grounding:** every summary line and every chat sentence must have each of its numbers and dates on the page it came from, checked by code; a sentence that fails is dropped. Lab values, receptors, staging and cycle counts are stated by code. Citations are checked internally and not sent.
+- **Storage is ephemeral:** after a restart the engine holds nothing and the backend sends the PDFs again. PDFs and page images are deleted once processed.
 
 ---
 
 ## Repository Structure
 
 ```text
-├── api/                     FastAPI backend (the Docker image's server)
-│   └── main.py              /health, /patients, /query, /evidence, /upload_report, /cleanup_session
-├── frontend/                Streamlit UI (deployed on Streamlit Community Cloud)
-│   ├── app_graph.py         entry point: GraphRAG build
-│   ├── app_pageindex.py     entry point: PageIndex build
-│   ├── app.py               the shared dashboard both entry points run
-│   ├── api_client.py        HTTP client for the backend
-│   └── requirements.txt     frontend-only dependencies
-├── core/                    shared foundations
-│   ├── engine.py            RAG_ENGINE selection ('graph' | 'pageindex')
-│   ├── llm_client.py        local GGUF / OpenAI & Azure OpenAI / Gemini / Anthropic wrapper
-│   ├── patients.py          patient registry
-│   └── device_utils.py      CPU/GPU detection
-├── pipeline/                ingestion: PDF → evidence records
-│   ├── ingest.py            PDF → page images
-│   ├── ocr.py               OCR: Azure Document Intelligence (persistent) / local MinerU (uploads)
-│   ├── split_reports.py     report boundaries and dates
-│   ├── normalize.py         medical terminology normalization
-│   ├── chunk.py             chunking + evidence records
-│   └── evidence_store.py    evidence JSON read/write
+├── api/main.py              the HTTP API (the image's server)
+├── core/                    engine selection, LLM client (local GGUF; cloud only on the dev machine),
+│                            storage (DATA_DIR, ids, manifests, atomic writes), number checks
+├── pipeline/                PDF → pages → OCR → reports → evidence; patient summaries
 ├── graph_backend/           GraphRAG: build.py, retrieve.py, schema.cypher
 ├── pageindex_backend/       PageIndex: build.py, retrieve.py
 ├── services/
-│   ├── orchestrate.py       question → retrieval → cited answer
-│   └── temp_session.py      upload sandbox lifecycle
-├── scripts/                 command-line tools
-│   ├── run_pipeline_phase1.py    OCR → split → normalize → chunk → evidence
-│   ├── rebuild_backends.py       rebuild the graph + PageIndex (external LLM)
-│   ├── download_models.py        fetch OCR and GGUF weights
-│   └── install_ocr_resources.py  patch magic-pdf configs to match models/OCR
-├── config/                  magic-pdf.json (MinerU) and ocr_resources/
-├── docker/
-│   ├── entrypoint.sh        starts the bundled Neo4j instances, then the API
-│   └── neo4j-dev.yml        the same two Neo4j instances for local development
-├── eval/                    extraction-quality eval against a hand-annotated gold set
-├── tests/                   pytest suite + manual acceptance checklist
+│   ├── documents.py         documents per patient and the job runner (one worker, in order)
+│   └── orchestrate.py       question → retrieval → answer streamed and checked sentence by sentence
+├── scripts/
+│   ├── mock_backend.py      plays the backend against a running engine (upload, summary, chat, restart)
+│   ├── split_engines.py     one self-contained deploy folder per engine
+│   ├── check_image.py       the image build's own check (no patient data, local models only)
+│   ├── download_models.py   fetch OCR and GGUF weights
+│   └── run_pipeline_phase1.py, rebuild_backends.py   dev machine: the Patient A/B eval data
+├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); neo4j-dev.yml
+├── deploy_docs/             DEPLOY_*.md and env examples copied into each deploy folder
+├── eval/                    extraction and answer evals against hand-transcribed facts
+├── tests/                   pytest suite
 ├── data/                    patient data (gitignored except data/normalization/)
 ├── models/                  GGUF and OCR weights (gitignored)
-├── Dockerfile               one backend image per engine
-├── requirements.txt         full local install (frontend + backend)
-├── requirements-backend.txt backend image dependencies
-└── requirements-build.txt   build machine only: the paid-API client (not in the image)
+├── Dockerfile               one image per engine (RAG_ENGINE build arg)
+├── requirements.txt         local development install
+├── requirements-backend.txt image dependencies
+└── requirements-build.txt   dev machine only: the paid-API client (never in the image)
 ```
 
-### Data layout
-
-| Folder | Contents | Produced by |
-|---|---|---|
-| `data/raw/` | source PDFs (`patient_a.pdf`, `patient_b.pdf`) | you |
-| `data/pages/`, `data/ocr/` | page images, per-page OCR | `run_pipeline_phase1.py` |
-| `data/reports/`, `data/evidence/` | report spans, chunks, evidence records | `run_pipeline_phase1.py` |
-| `data/graph/` | extracted graph triples, shipped in the GraphRAG image | `rebuild_backends.py` |
-| `data/pageindex/` | PageIndex trees | `rebuild_backends.py` |
-| `data/normalization/` | curated term dictionaries (tracked in git) | hand-maintained |
-
----
-
-## Prerequisites
-
-- **Python** 3.10–3.13
-- **Docker**, for the local Neo4j (development) and the backend images
-- **Poppler** for `pdf2image`: `apt-get install poppler-utils`, `brew install poppler`, or on Windows `winget install -e --id osdn.poppler` (or set `POPPLER_PATH`)
-- An **Azure OpenAI** (or OpenAI) key with a `gpt-5.4-mini` deployment, and an **Azure AI Document Intelligence** resource. Both are needed only to rebuild the persistent data.
+The engine keeps everything under `DATA_DIR` (default `./data`): `manifests/` (each patient's documents), `ocr/`, `reports/`, `evidence/`, `graph/` (triples and summaries) and `pageindex/`.
 
 ---
 
 ## Quickstart (local development)
+
+Requires Python 3.10–3.13, Docker (for Neo4j and the images) and Poppler (`apt-get install poppler-utils`, `brew install poppler`, or on Windows `winget install -e --id osdn.poppler`).
 
 ```bash
 python -m venv .venv
@@ -96,90 +74,60 @@ python -m venv .venv
 pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 python scripts/install_ocr_resources.py
 python scripts/download_models.py --all
+cp .env.example .env              # set BACKEND_API_KEY (any value) and NEO4J_PASSWORD
 
-cp .env.example .env              # Neo4j passwords; the build-only keys only to rebuild the persistent data
-
-# Local Neo4j (GraphRAG only): persistent on 7687, upload sandbox on 7688
-docker compose -f docker/neo4j-dev.yml --env-file .env up -d
-
-python scripts/run_pipeline_phase1.py      # PDFs in data/raw/ → evidence records (Azure OCR, paid, once)
-python scripts/rebuild_backends.py         # graph + PageIndex (external LLM, paid)
-
-streamlit run frontend/app_graph.py        # or: streamlit run frontend/app_pageindex.py
+docker compose -f docker/neo4j-dev.yml --env-file .env up -d     # GraphRAG only: Neo4j on 7687
+RAG_ENGINE=pageindex uvicorn api.main:app --port 8000            # or RAG_ENGINE=graph
 ```
 
-The app opens at `http://localhost:8501`. Run one frontend at a time from the same checkout: both use the same `data/temp_*` sandbox paths.
-
-OCR results are cached per page in `data/ocr/`. Pages OCR'd locally are redone once with Azure when `AZURE_OCR_*` is set; Azure results are never overwritten by local OCR.
-
-If the local Neo4j volume is ever reset, refill it from the saved triples without paying for another rebuild:
+Open http://localhost:8000/docs, click **Authorize**, enter the key, then send a PDF. Or play the backend against it:
 
 ```bash
-python scripts/rebuild_backends.py --graph-from-cache
+python scripts/mock_backend.py --url http://localhost:8000 --key <key> --pdf data/raw/patient_b.pdf --docs 33-34,36
 ```
 
 ---
 
 ## Configuration
 
-Settings live in `.env` (template: [.env.example](.env.example)). Only these are needed; everything else has a default in the code.
+Settings live in `.env` (template: [.env.example](.env.example)).
 
 | Setting | Where | Purpose |
 |---|---|---|
-| `NEO4J_PASSWORD`, `TEMP_NEO4J_PASSWORD` | dev machine only | passwords of the local dev Neo4j instances (7687, 7688). The GraphRAG container makes its own on first start |
-| `BACKEND_API_KEY` | deployed backends and their frontends (optional) | shared key the API requires in `X-API-Key` |
-| `ALLOW_EXTERNAL_APIS=true` | build machine only | allows the paid calls below; off everywhere else, and in the images |
-| `LLM_API_KEY`, `EXTERNAL_LLM_BASE_URL` | build machine only | `gpt-5.4-mini` for the persistent rebuild; the URL is the Azure Responses URL with `?api-version=` (unset for api.openai.com) |
-| `AZURE_OCR_BASE_URL`, `AZURE_OCR_API_KEY` | build machine only | Azure Document Intelligence for the persistent PDFs |
+| `BACKEND_API_KEY` | everywhere, **required** | the shared key every endpoint but `/health` checks |
+| `RAG_ENGINE` | dev machine (the image sets it) | `graph` or `pageindex` |
+| `NEO4J_PASSWORD` | dev machine | the local dev Neo4j's password; the GraphRAG container makes its own |
+| `DATA_DIR` | optional | where the engine keeps patient data (default `./data`) |
+| `ALLOW_EXTERNAL_APIS=true`, `LLM_API_KEY`, `EXTERNAL_LLM_BASE_URL`, `AZURE_OCR_*` | dev machine only | the paid APIs that built the Patient A/B eval data; off in the images, and never used for uploaded documents |
 
-Defaults that can still be overridden when needed: `LOCAL_LLM_N_THREADS` (physical cores), `LOCAL_LLM_N_CTX` (8192), `EXTERNAL_LLM_MODEL` (`gpt-5.4-mini`; on Azure, the deployment name), `LLM_CLOUD_RPM`/`TPM`/`RPD` (15 / 250000 / 500), `NEO4J_URI` / `TEMP_NEO4J_URI` (`bolt://localhost:7687` / `7688`), `POPPLER_PATH` (Windows, if poppler is not on PATH). `RAG_ENGINE` is set by the entry points and the image.
-
-Neo4j passwords must be at least 8 characters; they are applied the first time each instance starts.
+Defaults that can be overridden: `LOCAL_LLM_N_THREADS` (physical cores), `LOCAL_LLM_N_CTX` (8192), `NEO4J_URI` (`bolt://localhost:7687`), `POPPLER_PATH`.
 
 ---
 
-## Backend Docker Images
-
-One image per engine, from the same Dockerfile:
+## Docker images
 
 ```bash
 docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
 docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
-
-docker run -p 8000:8000 medrag-graph
-docker run -p 8000:8000 medrag-pageindex
+docker run -p 8000:8000 -e BACKEND_API_KEY=<key> medrag-graph
 ```
 
-- **GraphRAG image**: contains Neo4j Community 5.26. On start, `docker/entrypoint.sh` launches two instances inside the container, bound to `127.0.0.1` (persistent on 7687, sandbox on 7688). The API then loads the persistent graph from `data/graph/` with no LLM calls. **Run `rebuild_backends.py` before building the image**, so `data/graph/` exists.
-- **PageIndex image**: built without Neo4j; never starts or contacts it.
-- Both images run the local Qwen2.5-7B model only. The image sets `ALLOW_EXTERNAL_APIS=false` and does not install the `openai` client; give the deployed containers no `LLM_API_KEY` or `AZURE_OCR_*` either. Paid APIs are for building the persistent data, before the image is built. Upload sessions are built with the local OCR and model only, on any machine.
-- A backend answers only for its own engine: `/health` reports it, and a `/query` for the other engine returns 400.
+- The images hold **no patient data** and run local models only (`ALLOW_EXTERNAL_APIS=false`, no `openai` client); `scripts/check_image.py` fails the build otherwise.
+- The GraphRAG image runs Neo4j Community inside the container on `127.0.0.1:7687`, with a password generated on first start.
+- Deploy with exactly one replica: documents, jobs and the index live inside the container.
 
-On Streamlit Community Cloud, deploy two apps with main file `frontend/app_graph.py` or `frontend/app_pageindex.py`, and `BACKEND_API_URL` pointing at the matching backend. Streamlit Cloud picks up `frontend/requirements.txt`.
-
-### Per-engine deploy folders
-
-To ship each engine on its own, generate a self-contained folder per engine:
+To ship each engine on its own, generate a self-contained folder per engine (gitignored; don't edit it):
 
 ```bash
-python scripts/split_engines.py          # writes deploy/graphrag/ and deploy/pageindex/
-docker build -t medrag-graph     deploy/graphrag
-docker build -t medrag-pageindex deploy/pageindex
+python scripts/split_engines.py          # deploy/graphrag/ and deploy/pageindex/, each with DEPLOY.md and .env.example
+docker build -t medrag-graph deploy/graphrag
 ```
-
-- **Contents:** each folder holds only its own engine's code and index, plus the local model, the OCR weights, the persistent patient data and the frontend. Each also has three files:
-  - `DEPLOY.md`: how to build and deploy that image;
-  - `FRONTEND_CHANGES.md`: how to make the frontend serve that engine only;
-  - `.env.example`: that container's settings.
-- **The folders are generated (gitignored); don't edit them.** Change the project, then re-run the script; it copies only what changed and removes what is gone. Their docs come from [deploy_docs/](deploy_docs/).
 
 ---
 
 ## Testing
 
 ```bash
-pytest -q                                          # full suite, ~30 s, no network needed
-python eval/run_extraction_eval.py --label mylabel --n 8   # extraction quality (local model)
+pytest -q                                                     # full suite, no network or model needed
+python eval/run_answer_eval.py --label mylabel --backend pageindex   # answer quality (local model, dev data)
 ```
-
-Manual acceptance checklist: [tests/manual_checklist.md](tests/manual_checklist.md).

@@ -1,5 +1,5 @@
-# GraphRAG container settings. Pass them to `docker run -e ...` or your host's settings.
-# Nothing is required: the Neo4j passwords are generated inside the container on first start.
+# Container settings. Pass them to `docker run -e ...` or your host's settings.
 
-# Optional: key the API requires in the X-API-Key header; give the frontend the same value.
-# BACKEND_API_KEY=
+# Required: the shared key every endpoint but /health checks in the X-API-Key header.
+# The engine refuses to start without it; the backend sends the same value.
+BACKEND_API_KEY=

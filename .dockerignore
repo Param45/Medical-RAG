@@ -21,27 +21,21 @@ medical_rag/
 .vscode/
 .idea/
 
-# Streamlit config (Frontend only)
-.streamlit/
-
 # Temporary test logs and caches
 tests/
 scratch/
 
-# Source PDFs and eval snapshots: not needed at runtime, and the PDFs' hidden
-# scanner-OCR text layer still carries identifiers that the page images redact.
-data/raw/
-data/eval_snapshot/
-data/eval_runs/
+# No patient data in the image (ENGINE_API_PLAN §6.6): it starts empty and the backend sends
+# the PDFs. Only the normalization dictionaries ship.
+data/*
+!data/normalization/
 
 # Local models other than the one the image runs (e.g. QUALITY_PLAN stage 3 candidates).
 models/*.gguf
 !models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
 
-# Ground truth transcribed from the records, and the persistent patients' raw OCR text:
-# runtime reads neither (patients come from data/evidence/; data/ocr/ serves uploads).
+# Ground truth transcribed from the records: runtime never reads it.
 eval/
-data/ocr/patient_*
 
 # Generated per-engine deploy folders (scripts/split_engines.py): never part of an image
 deploy/

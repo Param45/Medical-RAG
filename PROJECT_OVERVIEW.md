@@ -1,5 +1,7 @@
 # Medical Records RAG: Project Overview and Status
 
+> **Current state (2026-12-04):** the project is now an API-only pre-visit history engine. There is no Streamlit app, upload sandbox or patient/staff split. The backend sends each patient's PDFs. The engine processes them on local models and serves a summary and a streamed chat; the images ship no patient data. See [README.md](README.md) for what it is and [ENGINE_API_PLAN.md](ENGINE_API_PLAN.md) for the decisions and the work record (§7). ENGINE_API_PLAN §2.3 lists the claims below that are out of date. The rest of this file is the history up to 2026-11-29.
+
 *Snapshot written 2026-11-29 on branch `fresh-start`. It reflects the git history (2026-09-09 onward), the original SRS and build guide (deleted in `c927b5f`, still in git history), and the 2026-11-29 changes: local Neo4j, Azure OpenAI `gpt-5.4-mini` for rebuilds, and the restructured repository (§7).*
 
 ---

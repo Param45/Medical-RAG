@@ -1,21 +1,21 @@
-"""scripts/split_engines.py: each engine's deploy folder holds its own backend and data only."""
+"""scripts/split_engines.py: each engine's deploy folder holds its own backend and no patient data."""
 
 import json
 
-from scripts.split_engines import COMMON, ENGINE_DATA, build
+from scripts.split_engines import COMMON, build
 
 
 def _project(root):
-    for rel in COMMON + ENGINE_DATA["graph"] + ENGINE_DATA["pageindex"]:
+    for rel in COMMON:
         if "." in rel.rsplit("/", 1)[-1]:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).write_text(json.dumps([1]) if rel.endswith(".json") else "x")
+            (root / rel).write_text("x")
         else:
             (root / rel).mkdir(parents=True, exist_ok=True)
             (root / rel / "f.py").write_text("x")
     for rel in ("graph_backend/retrieve.py", "pageindex_backend/retrieve.py", "services/__pycache__/a.pyc",
-                "data/pages/temp_0123456789ab/page_1.png", "services/.streamlit/secrets.toml", "data/evidence/patient_a.json", "data/evidence/patient_b.json",
-                "data/evidence/temp_0123456789ab.json"):
+                "data/evidence/patient_a.json", "data/pageindex/patient_a.json", "data/graph/patient_a_triples.json",
+                "data/manifests/7f3c9a2e-1b4d-4c8e-9a0f-123456789abc.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(json.dumps([1]))
     (root / "deploy_docs").mkdir(parents=True)
@@ -32,13 +32,12 @@ def test_each_folder_holds_its_engine_only(tmp_path):
 
     assert (g / "graph_backend/retrieve.py").exists() and not (g / "pageindex_backend").exists()
     assert (p / "pageindex_backend/retrieve.py").exists() and not (p / "graph_backend").exists()
-    assert (g / "data/graph/patient_a_triples.json").exists() and not (g / "data/pageindex").exists()
-    assert (p / "data/pageindex/patient_a.json").exists() and not (p / "data/graph/patient_a_triples.json").exists()
+    for folder in (g, p):
+        data = {f.relative_to(folder).as_posix() for f in (folder / "data").rglob("*") if f.is_file()}
+        assert data == {"data/normalization/f.py"}  # no patient data
+        assert not list(folder.rglob("__pycache__"))
     assert "ARG RAG_ENGINE=graph\n" in (g / "Dockerfile").read_text()
     assert (p / "DEPLOY.md").read_text() == "DEPLOY_pageindex.md"
-    # never shipped: caches, Streamlit secrets, upload-session leftovers
-    assert not list(g.rglob("__pycache__")) and not list(g.rglob(".streamlit"))
-    assert not list(g.rglob("temp_*"))
 
     # a re-run removes what the project no longer has
     (tmp_path / "graph_backend/retrieve.py").unlink()

@@ -5,7 +5,7 @@ Generate one self-contained deploy folder per retrieval engine:
     python scripts/split_engines.py graph        # one engine only
 
 Each folder holds everything its Docker image needs (code, the local model and OCR weights,
-the persistent Patient A/B data, docs) and builds with no arguments:
+the normalization dictionaries, docs) and no patient data, and builds with no arguments:
 
     docker build -t medrag-graph     deploy/graphrag
     docker build -t medrag-pageindex deploy/pageindex
@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Dict, Iterable
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 
 # engine -> (folder name, its backend package)
 ENGINES = {"graph": ("graphrag", "graph_backend"), "pageindex": ("pageindex", "pageindex_backend")}
@@ -36,22 +35,14 @@ COMMON = [
     "scripts/download_models.py", "requirements-backend.txt", ".dockerignore",
     "README.md", "PROJECT_OVERVIEW.md",
     "models/Qwen2.5-7B-Instruct-Q4_K_M.gguf", "models/OCR", "models/Layout",
-    "data/evidence", "data/normalization", "data/pages", "data/reports",
-    "data/graph/patient_a_summary.json", "data/graph/patient_b_summary.json",
+    "data/normalization",
 ]
-ENGINE_DATA = {
-    "graph": ["data/graph/patient_a_triples.json", "data/graph/patient_b_triples.json"],
-    "pageindex": ["data/pageindex/patient_a.json", "data/pageindex/patient_b.json"],
-}
-# Never shipped: caches, Streamlit secrets, upload-session leftovers.
-SKIP_PARTS = {"__pycache__", ".streamlit", ".pytest_cache"}
-
-
-_SESSION = re.compile(r"^temp_[0-9a-f]{12}(\W|_|$)")  # an upload session's files, e.g. temp_0123456789ab.json
+# Never shipped: caches.
+SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 
 
 def _skipped(rel: Path) -> bool:
-    return bool(SKIP_PARTS & set(rel.parts)) or rel.suffix == ".pyc" or any(_SESSION.match(p) for p in rel.parts)
+    return bool(SKIP_PARTS & set(rel.parts)) or rel.suffix == ".pyc"
 
 
 def _files(root: Path, entries: Iterable[str]) -> Dict[Path, Path]:
@@ -79,7 +70,7 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
     folder, backend = ENGINES[engine]
     target = out or root / "deploy" / folder
     docs = root / "deploy_docs"
-    files = _files(root, COMMON + [backend] + ENGINE_DATA[engine])
+    files = _files(root, COMMON + [backend])
     files[Path("DEPLOY.md")] = docs / f"DEPLOY_{folder}.md"
     files[Path(".env.example")] = docs / f"env_{folder}.example"
 
@@ -107,11 +98,6 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
             f.unlink()
         elif f.is_dir() and not any(f.iterdir()):
             f.rmdir()
-
-    from scripts.check_image import missing_data
-    missing = missing_data(target, engine)
-    if missing:
-        raise SystemExit(f"{target}: " + "; ".join(missing))
     return target
 
 

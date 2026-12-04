@@ -335,7 +335,7 @@ Each phase ends with the test suite green.
 | 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B. **Done 2026-12-04** (§7.3) |
 | 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence. **Done 2026-12-04** (§7.4) |
 | 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out". **Done 2026-12-04** (§7.5) |
-| 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) |
+| 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) **Done 2026-12-04** (§7.6) |
 | 7 | Measurement on both engines | Numbers in §8.4 recorded |
 
 ### 7.1 Phase 1 record (2026-12-04)
@@ -409,6 +409,46 @@ Each phase ends with the test suite green.
   - The warm-up loaded the model in 22 s: `/health` showed `model_loaded: false` at 3 s, then `true`.
   - The gap text now reads "1 page was hard to read; values on it may be misread" (it said "them").
 - **Not changed yet:** the Docker images and deploy docs still describe the key as optional and do not set it (phase 6). The other A/B dev scripts still use `core.patients`, which the API no longer reads.
+
+### 7.6 Phase 6 record (2026-12-04)
+- **No patient data in the image:**
+  - `.dockerignore` excludes `data/*` except `data/normalization/`, and the Streamlit lines are gone.
+  - The Dockerfile no longer creates `data/`.
+  - `scripts/check_image.py` (the build's last step) fails the build on any file under `data/` other than the normalization dictionaries. It also fails on `ALLOW_EXTERNAL_APIS` on, `openai` installed, anything but one GGUF, `eval/` or `.env`.
+  - The entrypoint was unchanged: it already ran the one bundled Neo4j.
+- **Build-time request:** `check_image` now also sends `GET /health` through FastAPI's `TestClient` (no lifespan, so no key and no model load). It was added because the first container run returned 500 on every request: the image resolved `fastapi>=0.111` to 0.165.1 and opentelemetry-api to 1.46.0, whose `get_logger` no longer takes FastAPI's telemetry call. The venv had 0.143.5 with 1.45.1, so the test suite never saw it. `requirements-backend.txt` now pins `fastapi==0.143.5` and `opentelemetry-api==1.45.1` and adds `httpx` for the `TestClient`.
+- **`split_engines`:** each deploy folder holds the code, the models and `data/normalization` only; the engine data copying and its missing-data check were removed. There is no frontend: the empty `frontend/` folder (only `__pycache__`) was deleted.
+- **Deploy docs (`deploy_docs/`):**
+  - The API table and "no patient data".
+  - Build and run with `-e BACKEND_API_KEY` (required; the env examples mark it).
+  - Exactly one replica (min = max = 1), and ephemeral storage: after a restart the backend sends the PDFs again.
+  - Memory: about 8 GB for GraphRAG, 7 GB for PageIndex.
+  - Speed, and how to check a deployment with `mock_backend.py`.
+- **README and PROJECT_OVERVIEW** describe the API engine: contract, structure, quickstart, configuration, images and tests.
+- **`scripts/mock_backend.py` (§8.2):**
+  - Cuts the documents from a PDF (default B pages 33–34 and 36, as two documents), checks the engine starts empty, uploads them and follows each job.
+  - Checks a re-send gives 200 `already_processed`, saves the summary, and runs a scripted 3-question chat with history.
+  - With `--restart` it restarts the container and checks documents `[]` and chat 409 `no_documents`, then re-sends, checks the summary covers both documents and asks again.
+  - Timings go to a JSON file. Non-JSON error pages (a proxy while the container starts) no longer crash it.
+- **Checked:**
+  - Suite 443 passed.
+  - Both images built (13.0 GB PageIndex, 13.8 GB GraphRAG), each printing "`<engine>` image OK: no patient data, local models only".
+  - Both passed the full mock run, restart included. GraphRAG's was its first end-to-end run.
+
+  | | PageIndex | GraphRAG |
+  |---|---|---|
+  | `/health` answers after start | 4 s | 14–16 s (Neo4j first) |
+  | Job, 2-page document | 79 s / 91 s after restart | 103 s / 110 s |
+  | Job, 1-page document | 115 s / 127 s | 139 s / 139 s |
+  | of which "Updating the index" | 42–51 s | 63–72 s |
+  | of which "Writing the summary" | 24–66 s | 24–63 s |
+  | First sentence / full answer | 45–49 s / 47–50 s | 10–22 s / 14–22 s |
+  | Container memory with the model loaded | | 5.4 GiB of 7.6 |
+
+- **Seen, left for phase 7:**
+  - On these handwritten pages the summary lines quote the OCR nearly verbatim ("Tumour fixed node -bsetdh obl que fasure likely 1bongn"). Both engines answer the diagnosis "Not documented".
+  - One GraphRAG sentence lost its subject most likely because the model wrote an evidence id as the subject ("…was given. [id] mentions a planned treatment…"). The id was stripped and the two sentences ran together.
+  - PageIndex is slower to the first sentence here (45 s against 10–22 s), likely because its tree navigation is a model call of its own (not timed separately).
 
 ---
 
