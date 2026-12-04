@@ -167,7 +167,7 @@ Both engines expose the same contract. Each deployment reports its engine in `/h
 - **How it works:** the PDF is saved to the engine's disk and a job is queued. One worker thread processes jobs one at a time, in order. The steps are in §6.2.
 
 ### 5.3 `GET /jobs/{job_id}`
-- **Response:** `{job_id, patient_id, document_id, status: queued|running|done|failed, step: "3/7 OCR", pages_done, pages_total, started_at, finished_at, error}`
+- **Response:** `{job_id, patient_id, document_id, status: queued|running|done|failed, step: "2/7 OCR", pages_done, pages_total, started_at, finished_at, error}`
 - `404` if the job is unknown, for example after a restart. The backend then checks the documents list.
 
 ### 5.4 `GET /patients/{patient_id}/documents`
@@ -334,7 +334,7 @@ Each phase ends with the test suite green.
 | 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages. **Done 2026-12-04** (§7.2) |
 | 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B. **Done 2026-12-04** (§7.3) |
 | 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence. **Done 2026-12-04** (§7.4) |
-| 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out" |
+| 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out". **Done 2026-12-04** (§7.5) |
 | 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) |
 | 7 | Measurement on both engines | Numbers in §8.4 recorded |
 
@@ -388,6 +388,27 @@ Each phase ends with the test suite green.
   - **End to end on PageIndex, HTTP, local models:** B pages 33–34 and 36 as two documents. The jobs took 87 s and 123 s, including the summary step, and `/summary` gave the §5.5 shape with 2 gaps. Chat before any upload gave 409. Three chat turns with history gave `sentence` and `done` events; the "Not documented" answers took 9–11 s. Local OCR of these handwritten pages lost "CECT" and read "Bone scan" as "Bonc Scar", so the CT and bone-scan questions were answered "Not documented".
   - **Sentence by sentence, Patient A** (in process; A's id is not a UUID). First question, cold model: first token 54.8 s, sentences released at 62.0 and 65.6 s. Follow-up "What was the dose?": first token 19.4 s, sentences at 23.7, 28.1 and 33.5 s, each released as the next began. Each passed the number check, and retrieval through the previous question found paclitaxel 250 mg on 12/5/2017.
 - **Not changed yet:** the model is still loaded on the first question (phase 5 warm-up). An uncited sentence is checked against all retrieved evidence, as before. A sentence already sent cannot be withdrawn when a later one is dropped, so an answer can end shorter (measured in phase 7).
+
+### 7.5 Phase 5 record (2026-12-04)
+- **Routes (`api/main.py`):** exactly the §5 contract: `/health`, `POST` and `GET /patients/{patient_id}/documents`, `/jobs/{job_id}`, `/patients/{patient_id}/summary` and `/patients/{patient_id}/chat`. `/patients` and `/evidence/{id}` were deleted (`/query`, `/upload_report` and `/cleanup_session` went earlier), along with the CORS middleware. The new `GET /patients/{patient_id}/documents` lists each document's id, filename, pages, status and processed time. It returns an empty list when the engine holds nothing, and 400 for a bad id.
+- **API key required:** startup raises without `BACKEND_API_KEY`. Every route except `/health` sits on a router whose dependency checks `X-API-Key` (`secrets.compare_digest`; 401 when it is missing or wrong). The key is read per request, and the dependency gives Swagger its **Authorize** button. `.env.example` now sets it.
+- **Swagger:**
+  - Pydantic response models with examples: `Health`, `Job`, `AlreadyProcessed`, `Documents`, `Summary`, `ChatRequest` and `Error`.
+  - Tags Documents, Jobs, Summary, Chat and System, and an overview of the flow, authentication, ids and storage.
+  - Each endpoint's description covers what it does, how, its time on CPU and its errors.
+  - Chat documents its `text/event-stream` with an example stream.
+- **Model warm-up:** at startup a background thread loads the model under the call lock (`core.llm_client.warm_up_local_model`), so a job or question arriving meanwhile waits instead of loading a second copy. `/health` reports `model_loaded` and `jobs_queued`.
+- **Checked:** suite 440 passed (key, removed routes, no CORS, OpenAPI contract, documents list, startup without the key, warm-up started). Against a live server (PageIndex, local models, `BACKEND_API_KEY` set), every call as "Try it out" sends it:
+  - `/docs` serves the Swagger UI, and `/openapi.json` lists the 5 paths and 5 tags.
+  - No key or a wrong key gives 401.
+  - Before any upload: documents `[]`, summary 404, chat 409 `no_documents`.
+  - A bad document id gives 400, and so does a non-PDF.
+  - The upload returned 202, and the job ran its 7 steps in ~2 minutes.
+  - A resend gave 200 `already_processed`, and an unknown job 404.
+  - The documents list, the summary and a chat with a follow-up all returned 200.
+  - The warm-up loaded the model in 22 s: `/health` showed `model_loaded: false` at 3 s, then `true`.
+  - The gap text now reads "1 page was hard to read; values on it may be misread" (it said "them").
+- **Not changed yet:** the Docker images and deploy docs still describe the key as optional and do not set it (phase 6). The other A/B dev scripts still use `core.patients`, which the API no longer reads.
 
 ---
 

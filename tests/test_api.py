@@ -1,7 +1,8 @@
 """
-Unit tests for the FastAPI Medical Records RAG Cloud Backend.
+The engine's HTTP API (ENGINE_API_PLAN §5), with the pipeline and the model mocked.
 """
 
+import os
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -9,7 +10,13 @@ import pytest
 
 from api.main import app
 
-client = TestClient(app)
+KEY = "test-key"
+client = TestClient(app, headers={"X-API-Key": KEY})
+
+
+@pytest.fixture(autouse=True)
+def api_key(monkeypatch):
+    monkeypatch.setenv("BACKEND_API_KEY", KEY)
 
 
 @pytest.fixture(params=["graph", "pageindex"])
@@ -19,29 +26,63 @@ def engine(request, monkeypatch):
     return request.param
 
 
-def test_health_endpoint(engine):
-    response = client.get("/health")
+def test_health_needs_no_key(engine):
+    response = TestClient(app).get("/health")
     assert response.status_code == 200
     data = response.json()
-    assert data["status"] == "healthy"
-    assert data["service"] == "medical-records-rag-backend"
-    assert data["engine"] == engine
-    assert "registered_patients_count" in data
+    assert (data["status"], data["service"], data["engine"]) == ("healthy", "medical-records-engine", engine)
+    assert data["model_loaded"] in (True, False) and data["jobs_queued"] >= 0
 
 
-def test_patients_endpoint():
-    response = client.get("/patients")
-    assert response.status_code == 200
-    data = response.json()
-    assert "patients" in data
-    assert len(data["patients"]) >= 2
-    patient_ids = [p["id"] for p in data["patients"]]
-    assert "patient_a" in patient_ids
+@pytest.mark.parametrize("method, path", [
+    ("post", "/patients/{pid}/documents"), ("get", "/patients/{pid}/documents"), ("get", "/jobs/x"),
+    ("get", "/patients/{pid}/summary"), ("post", "/patients/{pid}/chat")])
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}])
+def test_every_other_endpoint_needs_the_key(method, path, headers):
+    response = getattr(TestClient(app, headers=headers), method)(path.format(pid=PID))
+    assert response.status_code == 401
 
 
-def test_evidence_endpoint_invalid():
-    response = client.get("/evidence/non_existent_evidence_id")
-    assert response.status_code == 404
+def test_removed_endpoints_are_gone():
+    for method, path in (("get", "/patients"), ("post", "/query"), ("get", "/evidence/x"),
+                         ("post", "/upload_report"), ("post", "/cleanup_session")):
+        assert getattr(client, method)(path).status_code in (404, 405)
+
+
+def test_no_cors_headers(engine):
+    response = client.get("/health", headers={"Origin": "https://example.com"})
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_swagger_shows_the_contract():
+    spec = client.get("/openapi.json").json()
+    paths = spec["paths"]
+    assert set(paths) == {"/health", "/patients/{patient_id}/documents", "/jobs/{job_id}",
+                          "/patients/{patient_id}/summary", "/patients/{patient_id}/chat"}
+    assert {t["name"] for t in spec["tags"]} == {"Documents", "Jobs", "Summary", "Chat", "System"}
+    assert spec["components"]["securitySchemes"]["APIKeyHeader"] == {
+        "type": "apiKey", "in": "header", "name": "X-API-Key",
+        "description": "The shared key set in the engine's BACKEND_API_KEY."}
+    assert "security" not in paths["/health"]["get"]
+    upload = paths["/patients/{patient_id}/documents"]["post"]
+    assert {"200", "202", "400", "401", "413"} <= set(upload["responses"]) and upload["security"]
+    chat = paths["/patients/{patient_id}/chat"]["post"]
+    assert "event: sentence" in chat["responses"]["200"]["content"]["text/event-stream"]["example"]
+    assert "409" in chat["responses"]
+    for name in ("Job", "Summary", "Documents", "ChatRequest", "Health", "AlreadyProcessed"):
+        assert spec["components"]["schemas"][name]["examples"], name
+    for op in (upload, chat, paths["/patients/{patient_id}/summary"]["get"], paths["/jobs/{job_id}"]["get"]):
+        assert len(op["description"]) > 200  # what it does and how, time, errors
+    assert client.get("/docs").status_code == 200
+
+
+def test_documents_lists_what_the_engine_holds(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    assert client.get(f"/patients/{PID}/documents").json() == {"patient_id": PID, "documents": []}
+    _hold(tmp_path, monkeypatch, **{"doc-1": "done", "doc-2": "processing"})
+    docs = client.get(f"/patients/{PID}/documents").json()["documents"]
+    assert [(d["document_id"], d["status"], d["pages"]) for d in docs] == [("doc-1", "done", 1), ("doc-2", "processing", 1)]
+    assert client.get("/patients/patient_a/documents").status_code == 400
 
 
 PID = "7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"
@@ -95,7 +136,9 @@ def test_summary_needs_a_held_document(tmp_path, monkeypatch):
 
 @patch("api.main.patient_summary")
 def test_summary_is_returned(mock_summary):
-    mock_summary.return_value = {"patient_id": PID, "status": "ready", "sections": {}, "gaps": []}
+    mock_summary.return_value = {"patient_id": PID, "engine": "graph", "generated_at": None, "status": "ready",
+                                 "documents_included": ["doc-1"], "documents_pending": [],
+                                 "sections": {"diagnosis": [{"text": "Ca breast", "date": "2018-01-25"}]}, "gaps": []}
     response = client.get(f"/patients/{PID}/summary")
     assert response.status_code == 200 and response.json()["status"] == "ready"
 
@@ -104,7 +147,8 @@ def _hold(tmp_path, monkeypatch, **statuses):
     from core.storage import save_manifest
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     save_manifest({"patient_id": PID, "documents": {
-        d: {"page_start": i, "page_end": i, "pages": 1, "status": s} for i, (d, s) in enumerate(statuses.items(), 1)}})
+        d: {"filename": f"{d}.pdf", "page_start": i, "page_end": i, "pages": 1, "status": s, "processed_at": None}
+        for i, (d, s) in enumerate(statuses.items(), 1)}})
 
 
 def _events(response):
@@ -165,3 +209,16 @@ def test_startup_refuses_without_engine(monkeypatch):
     with pytest.raises(RuntimeError, match="RAG_ENGINE"):
         with TestClient(app):
             pass
+
+
+def test_startup_refuses_without_an_api_key(engine, monkeypatch):
+    monkeypatch.delenv("BACKEND_API_KEY")
+    with pytest.raises(RuntimeError, match="BACKEND_API_KEY"):
+        with TestClient(app):
+            pass
+
+
+def test_startup_loads_the_model_in_the_background(engine):
+    with patch("api.main.warm_up_local_model") as warm_up, TestClient(app) as started:
+        assert started.get("/health").status_code == 200
+    warm_up.assert_called_once()

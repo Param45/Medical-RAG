@@ -209,8 +209,9 @@ def summary_gaps(summary: Dict[str, Any], low_legibility_pages: int, undated_rep
     """What the summary may be missing, stated by code (§5.5), never by the model."""
     gaps = []
     if low_legibility_pages:
-        gaps.append(f"{_n(low_legibility_pages, 'page')} {'was' if low_legibility_pages == 1 else 'were'} "
-                    "hard to read; values on them may be misread.")
+        one = low_legibility_pages == 1
+        gaps.append(f"{_n(low_legibility_pages, 'page')} {'was' if one else 'were'} "
+                    f"hard to read; values on {'it' if one else 'them'} may be misread.")
     if undated_reports:
         gaps.append(f"{_n(undated_reports, 'report')} {'has' if undated_reports == 1 else 'have'} no date.")
     if failed_documents:

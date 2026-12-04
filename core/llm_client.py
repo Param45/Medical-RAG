@@ -146,6 +146,18 @@ def _get_local_llama_client(model_path: Optional[str] = None) -> Any:
     return _LOCAL_LLAMA_MODEL
 
 
+def warm_up_local_model() -> None:
+    """Load the local model now, so the first question is not a cold start (308 s in the Docker
+    test). Under the call lock, so a job or a question arriving meanwhile waits instead of loading
+    a second copy."""
+    with _LOCAL_LLAMA_LOCK:
+        _get_local_llama_client()
+
+
+def local_model_loaded() -> bool:
+    return _LOCAL_LLAMA_MODEL is not None
+
+
 # Cache compiled grammars: building one from a schema is not free and the same
 # handful of schemas is reused for every chunk of a build.
 _GRAMMAR_CACHE: Dict[str, Any] = {}
