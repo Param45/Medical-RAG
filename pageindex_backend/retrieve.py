@@ -28,6 +28,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
+from core.storage import data_dir
 from core.llm_client import chat
 from pipeline.labs import lab_answer_facts
 from pipeline.normalize import resolve_lab_test_name
@@ -37,7 +38,7 @@ from core.patients import get_display_label
 
 def get_default_pageindex_dir() -> Path:
     """Get default path to data/pageindex/ directory."""
-    return _ROOT_DIR / "data" / "pageindex"
+    return data_dir() / "pageindex"
 
 
 def load_tree(patient_id: str, pageindex_dir: Optional[Path] = None) -> Dict[str, Any]:

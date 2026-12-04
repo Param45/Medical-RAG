@@ -29,6 +29,7 @@ if hasattr(sys.stdout, "reconfigure"):
 # Ensure .env is loaded
 load_dotenv()
 
+from core.storage import atomic_write_json, data_dir
 from core.engine import neo4j_enabled
 from core.llm_client import chat
 from pipeline.normalize import resolve_lab_test_name
@@ -50,12 +51,12 @@ def _use_cloud_for(patient_id: Optional[str]) -> bool:
 
 def get_default_reports_dir() -> Path:
     """Get default path to data/reports/ directory."""
-    return _ROOT_DIR / "data" / "reports"
+    return data_dir() / "reports"
 
 
 def get_default_pageindex_dir() -> Path:
     """Get default path to data/pageindex/ directory."""
-    return _ROOT_DIR / "data" / "pageindex"
+    return data_dir() / "pageindex"
 
 
 def generate_report_summary(
@@ -574,10 +575,7 @@ def save_tree(
     else:
         pageindex_dir = Path(pageindex_dir)
 
-    pageindex_dir.mkdir(parents=True, exist_ok=True)
-    out_file = pageindex_dir / f"{patient_id}.json"
-    out_file.write_text(json.dumps(tree, indent=2, ensure_ascii=False), encoding="utf-8")
-    return out_file
+    return atomic_write_json(pageindex_dir / f"{patient_id}.json", tree)
 
 
 def build_pageindex_for_patient(

@@ -229,7 +229,7 @@ Both engines expose the same contract. Each deployment reports its engine in `/h
 2. **Several documents per patient: append pages to the patient.**
    - Existing pipeline code is keyed by `patient_id` and expects one PDF.
    - Each new document's pages continue the patient's page numbering (document 2 of a 40-page document 1 starts at `page_41`).
-   - Report numbering continues the same way (`report_0028`, …).
+   - Report numbering continues the same way: a report's id is its first page (`report_0041`), so ids never repeat or shift.
    - Everything keyed by `patient_id` then keeps working unchanged: evidence, graph, tree, retrieval and answering.
    - Changes needed:
      - `render_pdf_to_pages` gains a page offset.
@@ -330,13 +330,21 @@ Each phase ends with the test suite green.
 | Phase | Work | Done when |
 |---|---|---|
 | 0 | Branch; record the baseline (§2.2) | — |
-| 1 | `DATA_DIR`, ID validation, manifest, page offset, per-document split, atomic writes | Two PDFs for one patient give one continuous patient with stable report IDs |
+| 1 | `DATA_DIR`, ID validation, manifest, page offset, per-document split, atomic writes | Two PDFs for one patient give one continuous patient with stable report IDs. **Done 2026-12-04** (§7.1) |
 | 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages |
 | 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B |
 | 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence |
 | 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out" |
 | 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) |
 | 7 | Measurement on both engines | Numbers in §8.4 recorded |
+
+### 7.1 Phase 1 record (2026-12-04)
+- **Where:** `core/storage.py` holds `data_dir()` (`DATA_DIR`, default `./data`), the id checks, atomic writes and the manifest (`DATA_DIR/manifests/{patient_id}.json`). `services/documents.py` `process_document` adds one PDF to a patient: save it as `raw/{patient_id}/{document_id}.pdf`, render at the next page numbers, OCR the new pages, split them, rebuild the evidence, record the result in the manifest. Phase 2 adds the job runner, the index update, the summary and the clean-up.
+- **OCR across documents:** `ocr_all_pages(pages=…)` reads only the new pages. A new page that repeats an earlier document's page is marked as the duplicate, never the earlier one. The identifier scrub runs over all the patient's pages, so a name found in one document is redacted in the others. A page's digital text is read from its own document's PDF and page (`_source_pdf` reads the manifest).
+- **Ids:** `patient_id` must be a lowercase UUID. `document_id` is 1–64 characters of `[A-Za-z0-9-]`, which also rules out `__`.
+- **Atomic writes:** evidence, chunks, reports, OCR pages, trees, triples, summaries and the manifest.
+- **Checked:** `tests/test_documents.py` (18 tests; suite 464 passed). A smoke run on scanned pages, Patient B pages 33–34 and 36 as two documents through local OCR, gave pages 1–2 and 3, kept the first document's report ids, and split no report across the two (~28 s per document).
+- **Not changed yet:** the old upload path (`services/temp_session.py`, `/upload_report`) still runs as before; it is replaced in phase 2. Evidence records still carry `page_image_path` relative to the project; §6.1 item 3 empties it in phase 2. The dev scripts and `eval/` still read the project's `data/`.
 
 ---
 

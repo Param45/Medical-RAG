@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Union
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+from core.storage import atomic_write_json, data_dir
 from pipeline.evidence_store import LOW_CONFIDENCE, EvidenceRecord, save_evidence_list
 from pipeline.labs import lab_row_text, parse_lab_rows
 from pipeline.normalize import NormalizedEntity, normalize_chunk_text
@@ -131,7 +132,7 @@ def chunk_report(
 
     base_dir = Path(__file__).parent.parent
     if ocr_dir is None:
-        patient_ocr_dir = base_dir / "data" / "ocr" / patient_id
+        patient_ocr_dir = data_dir() / "ocr" / patient_id
     else:
         patient_ocr_dir = Path(ocr_dir) / patient_id
 
@@ -295,7 +296,7 @@ def chunk_patient(
     """
     base_dir = Path(__file__).parent.parent
     if reports_dir is None:
-        reports_dir = base_dir / "data" / "reports"
+        reports_dir = data_dir() / "reports"
     else:
         reports_dir = Path(reports_dir)
 
@@ -326,9 +327,7 @@ def chunk_patient(
     save_evidence_list(patient_id, evidence_records, evidence_dir=evidence_dir)
 
     # 2. Save full chunk records to data/reports/{patient_id}_chunks.json
-    chunks_file = reports_dir / f"{patient_id}_chunks.json"
-    chunks_data = [c.to_dict() for c in all_chunks]
-    chunks_file.write_text(json.dumps(chunks_data, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_json(reports_dir / f"{patient_id}_chunks.json", [c.to_dict() for c in all_chunks])
 
     return all_chunks
 

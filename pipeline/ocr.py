@@ -13,8 +13,9 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from core.storage import atomic_write_json, data_dir, document_for_page
 from pipeline.scrub import scrub_pages
 
 try:
@@ -196,10 +197,15 @@ def script_of(text: str) -> str:
     return "devanagari" if dev / max(len(text), 1) > 0.60 else ("mixed" if dev > 5 else "latin")
 
 
-def _source_pdf(img_path: Path) -> Path:
-    """data/pages/{pid}/page_N.png -> data/raw/{pid}.pdf, where uploads and the dataset are kept."""
-    pdf = img_path.parent.parent.parent / "raw" / f"{img_path.parent.name}.pdf"
-    return pdf if pdf.exists() else Path("data/raw") / f"{img_path.parent.name}.pdf"
+def _source_pdf(img_path: Path, page_number: int) -> Tuple[Path, int]:
+    """data/pages/{pid}/page_N.png -> the PDF it was rendered from, and N's page in that PDF:
+    a patient document (raw/{pid}/{document_id}.pdf, its pages from the manifest), or raw/{pid}.pdf."""
+    pid, raw_dir = img_path.parent.name, img_path.parent.parent.parent / "raw"
+    doc = document_for_page(pid, page_number)
+    if doc is not None:
+        return raw_dir / pid / f"{doc['document_id']}.pdf", page_number - doc["page_start"] + 1
+    pdf = raw_dir / f"{pid}.pdf"
+    return (pdf if pdf.exists() else data_dir() / "raw" / f"{pid}.pdf"), page_number
 
 
 def digital_page_text(pdf_path: Path, page_number: int) -> Optional[str]:
@@ -256,8 +262,8 @@ class MinerUProvider(OCRProvider):
             match = re.search(r"page_(\d+)", img_path.name)
             page_number = int(match.group(1)) if match else 1
 
-        raw_pdf = _source_pdf(img_path)
-        digital = digital_page_text(raw_pdf, page_number)
+        raw_pdf, pdf_page = _source_pdf(img_path, page_number)
+        digital = digital_page_text(raw_pdf, pdf_page)
         if digital is not None:
             return PageOCRResult(page_number=page_number, raw_text=digital,
                                  is_table=detect_table_heuristic([], digital), is_handwritten=False,
@@ -270,8 +276,8 @@ class MinerUProvider(OCRProvider):
                 try:
                     import fitz
                     doc = fitz.open(str(raw_pdf))
-                    if 0 <= (page_number - 1) < len(doc):
-                        raw_text = doc[page_number - 1].get_text().strip()
+                    if 0 <= (pdf_page - 1) < len(doc):
+                        raw_text = doc[pdf_page - 1].get_text().strip()
                     doc.close()
                 except Exception as e:
                     print(f"PyMuPDF fallback failed for {raw_pdf}: {e}")
@@ -482,18 +488,23 @@ def normalize_text_for_dedup(text: str) -> str:
 
 def ocr_all_pages(
     patient_id: str,
-    pages_dir: str | Path = "data/pages",
-    ocr_dir: str | Path = "data/ocr",
+    pages_dir: str | Path | None = None,
+    ocr_dir: str | Path | None = None,
     provider: Optional[OCRProvider] = None,
+    pages: Optional[Iterable[int]] = None,
 ) -> List[PageOCRResult]:
     """
     OCR all page images for a patient sequentially (SRS FR-5.1.4, FR-5.2.4, FR-5.2.5).
     Saves JSON results to data/ocr/{patient_id}/page_{n}.json.
     Skips processing if OCR JSON is newer than page PNG (idempotency).
     Identifies and tags near-duplicate pages (>90% similarity).
+
+    `pages` limits the run to those page numbers (one document of the patient). The patient's
+    other pages are read from their OCR JSON: new pages are checked against them for duplicates
+    and scrubbed with them, but they are never marked duplicate, so earlier documents keep their reports.
     """
-    pages_path = Path(pages_dir) / patient_id
-    out_dir = Path(ocr_dir) / patient_id
+    pages_path = Path(pages_dir if pages_dir is not None else data_dir() / "pages") / patient_id
+    out_dir = Path(ocr_dir if ocr_dir is not None else data_dir() / "ocr") / patient_id
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if not pages_path.exists():
@@ -506,10 +517,19 @@ def ocr_all_pages(
         m = re.search(r"page_(\d+)\.png$", file_p.name)
         if m:
             page_files.append((int(m.group(1)), file_p))
-    page_files.sort(key=lambda x: x[0])
+    wanted = None if pages is None else set(pages)
+    page_files = sorted(f for f in page_files if wanted is None or f[0] in wanted)
 
     results: List[PageOCRResult] = []
     seen_pages: List[Tuple[int, str, float]] = []  # (page_number, normalized_text, confidence)
+    frozen: Dict[int, PageOCRResult] = {}  # the patient's pages outside `pages`
+    if wanted is not None:
+        for json_p in out_dir.glob("page_*.json"):
+            m = re.search(r"page_(\d+)\.json$", json_p.name)
+            if m and int(m.group(1)) not in wanted:
+                frozen[int(m.group(1))] = PageOCRResult.from_dict(json.loads(json_p.read_text(encoding="utf-8")))
+        seen_pages = [(n, normalize_text_for_dedup(r.raw_text), r.confidence)
+                      for n, r in sorted(frozen.items()) if r.duplicate_of is None]
 
     def _get_provider():
         nonlocal provider
@@ -549,7 +569,7 @@ def ocr_all_pages(
             for prev_page_num, prev_norm_text, prev_conf in seen_pages:
                 ratio = difflib.SequenceMatcher(None, norm_text, prev_norm_text).ratio()
                 if ratio > 0.90:
-                    if page_res.confidence <= prev_conf:
+                    if page_res.confidence <= prev_conf or prev_page_num in frozen:
                         page_res.duplicate_of = prev_page_num
                         print(f"[{patient_id}] page {page_num} is duplicate of page {prev_page_num} (similarity: {ratio:.1%}, conf: {page_res.confidence:.2f} <= {prev_conf:.2f})")
                     else:
@@ -557,26 +577,23 @@ def ocr_all_pages(
                         for r in results:
                             if r.page_number == prev_page_num:
                                 r.duplicate_of = page_num
-                                prev_json = out_dir / f"page_{prev_page_num}.json"
-                                with open(prev_json, "w", encoding="utf-8") as f:
-                                    json.dump(r.to_dict(), f, indent=2, ensure_ascii=False)
+                                atomic_write_json(out_dir / f"page_{prev_page_num}.json", r.to_dict())
                                 print(f"[{patient_id}] page {prev_page_num} marked duplicate of higher-conf page {page_num} (similarity: {ratio:.1%})")
                     break
 
-        # Save to JSON
-        with open(json_path, "w", encoding="utf-8") as f:
-            json.dump(page_res.to_dict(), f, indent=2, ensure_ascii=False)
+        atomic_write_json(json_path, page_res.to_dict())
 
         results.append(page_res)
         seen_pages.append((page_num, norm_text, page_res.confidence))
 
     # QUALITY_PLAN 7.2: identity fields leave the text before anything downstream reads it.
-    scrubbed = scrub_pages({r.page_number: r.raw_text for r in results})
-    for r in results:
-        if scrubbed[r.page_number] != r.raw_text:
-            r.raw_text = scrubbed[r.page_number]
-            with open(out_dir / f"page_{r.page_number}.json", "w", encoding="utf-8") as f:
-                json.dump(r.to_dict(), f, indent=2, ensure_ascii=False)
+    # A name found on one document's page is redacted on the patient's other documents too.
+    everything = {**frozen, **{r.page_number: r for r in results}}
+    scrubbed = scrub_pages({n: r.raw_text for n, r in everything.items()})
+    for n, r in everything.items():
+        if scrubbed[n] != r.raw_text:
+            r.raw_text = scrubbed[n]
+            atomic_write_json(out_dir / f"page_{n}.json", r.to_dict())
 
     return results
 

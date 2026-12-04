@@ -30,6 +30,7 @@ if hasattr(sys.stdout, "reconfigure"):
 # Ensure .env is loaded
 load_dotenv()
 
+from core.storage import atomic_write_json, data_dir as storage_data_dir
 from core.external import require_build_access
 from core.patients import all_patient_ids, get_display_label
 from core.llm_client import chat, parse_json_list, parse_json_object
@@ -1120,7 +1121,7 @@ def write_triples_to_neo4j(
 
 def triples_cache_path(patient_id: str, data_dir: Optional[Path | str] = None) -> Path:
     """data/graph/{patient_id}_triples.json: the extracted triples, keyed by evidence_id."""
-    base = Path(data_dir) if data_dir is not None else Path(__file__).parent.parent / "data"
+    base = Path(data_dir) if data_dir is not None else storage_data_dir()
     return base / "graph" / f"{patient_id}_triples.json"
 
 
@@ -1140,7 +1141,7 @@ def build_graph_for_patient(
     if not from_cache:
         require_build_access(patient_id)
     if data_dir is None:
-        data_dir = Path(__file__).parent.parent / "data"
+        data_dir = storage_data_dir()
     else:
         data_dir = Path(data_dir)
 
@@ -1234,10 +1235,9 @@ def build_graph_for_patient(
         # Only after every chunk succeeded, so a build that dies midway keeps the old cache.
         # Upload-sandbox patients are never cached: their data must not outlive the session.
         if not from_cache and not is_temp_patient(patient_id):
-            cache_file.parent.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(json.dumps(extracted, ensure_ascii=False, indent=1), encoding="utf-8")
-            cache_file.with_name(f"{patient_id}_verification.json").write_text(
-                json.dumps({k: v for k, v in verification.items() if v}, ensure_ascii=False, indent=1), encoding="utf-8")
+            atomic_write_json(cache_file, extracted)
+            atomic_write_json(cache_file.with_name(f"{patient_id}_verification.json"),
+                              {k: v for k, v in verification.items() if v})
             stats["facts_dropped"] = sum(a["verdict"] == "drop" for v in verification.values() for a in v)
             stats["facts_fixed"] = sum(a["verdict"] == "fix" for v in verification.values() for a in v)
 

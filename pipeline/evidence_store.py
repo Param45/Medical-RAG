@@ -70,7 +70,8 @@ class EvidenceRecord:
 
 def get_default_evidence_dir() -> Path:
     """Get the default path to data/evidence/."""
-    return Path(__file__).parent.parent / "data" / "evidence"
+    from core.storage import data_dir
+    return data_dir() / "evidence"
 
 
 def load_evidence(
@@ -115,12 +116,8 @@ def save_evidence_list(
     else:
         evidence_dir = Path(evidence_dir)
 
-    evidence_dir.mkdir(parents=True, exist_ok=True)
-    file_path = evidence_dir / f"{patient_id}.json"
-
-    data = [rec.to_dict() for rec in records]
-    file_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    return file_path
+    from core.storage import atomic_write_json
+    return atomic_write_json(evidence_dir / f"{patient_id}.json", [rec.to_dict() for rec in records])
 
 
 def append_evidence(

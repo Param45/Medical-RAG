@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+from core.storage import atomic_write_json, data_dir
 from core.patients import all_patient_ids, get_display_label
 
 
@@ -308,9 +309,12 @@ def looks_handwritten(page: Dict) -> bool:
     return page.get("engine", "mineru") == "mineru" and float(page.get("confidence", 1.0)) < LOCAL_HANDWRITING_CONFIDENCE
 
 
-def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> List[ReportSpan]:
+def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None,
+                          pages: Optional[Tuple[int, int]] = None) -> List[ReportSpan]:
     """
     Split a patient's OCR pages into ReportSpan sections (SRS §5.3.2).
+    `pages` (first, last) splits one document only: a report never spans two PDFs, and an
+    earlier document's reports, and their page-numbered ids, never change.
     
     1. Reads all OCR JSONs under data/ocr/{patient_id}/ in page order.
     2. Skips near-duplicate pages marked with 'duplicate_of'.
@@ -318,7 +322,7 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> Li
     4. Extracts report dates from opening pages.
     """
     if ocr_dir is None:
-        ocr_dir = Path(__file__).parent.parent / "data" / "ocr" / patient_id
+        ocr_dir = data_dir() / "ocr" / patient_id
     else:
         ocr_dir = Path(ocr_dir) / patient_id
 
@@ -331,6 +335,10 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None) -> Li
         ocr_dir.glob("page_*.json"),
         key=lambda p: int(p.stem.split("_")[1]) if "_" in p.stem and p.stem.split("_")[1].isdigit() else 0
     )
+
+    if pages is not None:
+        page_files = [p for p in page_files if p.stem.split("_")[1].isdigit()
+                      and pages[0] <= int(p.stem.split("_")[1]) <= pages[1]]
 
     reports: List[ReportSpan] = []
     current_report: Optional[ReportSpan] = None
@@ -417,16 +425,14 @@ def save_patient_reports(patient_id: str, reports: List[ReportSpan], output_dir:
     Persist detected reports to data/reports/{patient_id}.json.
     """
     if output_dir is None:
-        output_dir = Path(__file__).parent.parent / "data" / "reports"
+        output_dir = data_dir() / "reports"
     else:
         output_dir = Path(output_dir)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / f"{patient_id}.json"
 
-    data = [r.to_dict() for r in reports]
-    out_file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    return out_file
+    return atomic_write_json(out_file, [r.to_dict() for r in reports])
 
 
 def split_all_reports() -> Dict[str, List[ReportSpan]]:

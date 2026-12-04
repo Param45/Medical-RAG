@@ -31,6 +31,7 @@ from pipeline.evidence_store import load_evidence
 from pipeline.ingest import render_pdf_to_pages
 from pipeline.ocr import ocr_all_pages
 from core.external import local_only
+from core.storage import data_dir
 
 # An engine's deploy folder (scripts/split_engines.py) ships only its own backend;
 # the other engine's names are used only behind get_engine()/neo4j_enabled() checks.
@@ -75,13 +76,13 @@ def get_temp_patient_paths(patient_id: str) -> Dict[str, Path]:
     if not is_valid_temp_patient_id(patient_id):
         raise ValueError(f"Invalid temporary patient id: {patient_id!r}")
     return {
-        "raw_pdf": _ROOT_DIR / "data" / "raw" / f"{patient_id}.pdf",
-        "pages_dir": _ROOT_DIR / "data" / "pages" / patient_id,
-        "ocr_dir": _ROOT_DIR / "data" / "ocr" / patient_id,
-        "reports_json": _ROOT_DIR / "data" / "reports" / f"{patient_id}.json",
-        "chunks_json": _ROOT_DIR / "data" / "reports" / f"{patient_id}_chunks.json",
-        "evidence_json": _ROOT_DIR / "data" / "evidence" / f"{patient_id}.json",
-        "pageindex_json": _ROOT_DIR / "data" / "pageindex" / f"{patient_id}.json",
+        "raw_pdf": data_dir() / "raw" / f"{patient_id}.pdf",
+        "pages_dir": data_dir() / "pages" / patient_id,
+        "ocr_dir": data_dir() / "ocr" / patient_id,
+        "reports_json": data_dir() / "reports" / f"{patient_id}.json",
+        "chunks_json": data_dir() / "reports" / f"{patient_id}_chunks.json",
+        "evidence_json": data_dir() / "evidence" / f"{patient_id}.json",
+        "pageindex_json": data_dir() / "pageindex" / f"{patient_id}.json",
     }
 
 
@@ -195,12 +196,12 @@ def purge_all_temporary_data() -> None:
     Scans workspace data folders for any lingering temporary session files and purges them.
     Registered as an atexit hook.
     """
-    data_dir = _ROOT_DIR / "data"
-    if not data_dir.exists():
+    base = data_dir()
+    if not base.exists():
         return
 
     # Scan and clean data/raw
-    raw_dir = data_dir / "raw"
+    raw_dir = base / "raw"
     if raw_dir.exists():
         for f in raw_dir.glob("temp_*.pdf"):
             try:
@@ -210,7 +211,7 @@ def purge_all_temporary_data() -> None:
 
     # Scan and clean data/pages, data/ocr
     for sub in ["pages", "ocr"]:
-        sdir = data_dir / sub
+        sdir = base / sub
         if sdir.exists():
             for d in sdir.iterdir():
                 if d.is_dir() and d.name.startswith("temp_"):
@@ -218,7 +219,7 @@ def purge_all_temporary_data() -> None:
 
     # Scan and clean json stores
     for sub in ["reports", "evidence", "pageindex"]:
-        sdir = data_dir / sub
+        sdir = base / sub
         if sdir.exists():
             for f in sdir.glob("temp_*.*"):
                 try:
@@ -287,7 +288,7 @@ def _ingest_user_report(
     page_paths = render_pdf_to_pages(
         pdf_path=paths["raw_pdf"],
         patient_id=patient_id,
-        output_dir=_ROOT_DIR / "data" / "pages",
+        output_dir=data_dir() / "pages",
         dpi=250,
     )
     pages_count = len(page_paths)
@@ -297,8 +298,8 @@ def _ingest_user_report(
     log("Step 3/6: Performing bilingual OCR, layout parsing, and deduplication...")
     ocr_results = ocr_all_pages(
         patient_id=patient_id,
-        pages_dir=_ROOT_DIR / "data" / "pages",
-        ocr_dir=_ROOT_DIR / "data" / "ocr",
+        pages_dir=data_dir() / "pages",
+        ocr_dir=data_dir() / "ocr",
     )
     log(f"Extracted OCR text for {len(ocr_results)} pages.")
 
@@ -317,10 +318,10 @@ def _ingest_user_report(
     log("Step 5/6: Generating chunks, normalizing clinical terminology & building evidence store...")
     chunks = chunk_patient(
         patient_id=patient_id,
-        ocr_dir=_ROOT_DIR / "data" / "ocr",
-        reports_dir=_ROOT_DIR / "data" / "reports",
-        evidence_dir=_ROOT_DIR / "data" / "evidence",
-        pages_dir=_ROOT_DIR / "data" / "pages",
+        ocr_dir=data_dir() / "ocr",
+        reports_dir=data_dir() / "reports",
+        evidence_dir=data_dir() / "evidence",
+        pages_dir=data_dir() / "pages",
     )
     chunks_count = len(chunks)
     evidence_count = len(load_evidence(patient_id))

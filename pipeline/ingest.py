@@ -13,6 +13,8 @@ import shutil
 import sys
 from pdf2image import convert_from_path
 
+from core.storage import data_dir
+
 
 def _find_poppler_path() -> Optional[str]:
     """
@@ -61,13 +63,13 @@ def _find_poppler_path() -> Optional[str]:
     return None
 
 
-def discover_patient_pdfs(raw_dir: str | Path = "data/raw") -> Dict[str, Path]:
+def discover_patient_pdfs(raw_dir: str | Path | None = None) -> Dict[str, Path]:
     """
     Scans raw_dir for PDF files and returns a dictionary mapping patient_id to pdf Path.
     patient_id is derived from the filename stem (e.g. patient_a.pdf -> 'patient_a').
     Does not hardcode 'exactly two files'.
     """
-    raw_path = Path(raw_dir)
+    raw_path = Path(raw_dir) if raw_dir is not None else data_dir() / "raw"
     if not raw_path.exists():
         return {}
 
@@ -84,17 +86,19 @@ def discover_patient_pdfs(raw_dir: str | Path = "data/raw") -> Dict[str, Path]:
 def render_pdf_to_pages(
     pdf_path: Path,
     patient_id: str,
-    output_dir: str | Path = "data/pages",
+    output_dir: str | Path | None = None,
     dpi: int = 250,
     poppler_path: Optional[str] = None,
+    page_offset: int = 0,
 ) -> List[Path]:
     """
     Renders each page of a PDF to a PNG image at the given DPI.
-    Saves pages as data/pages/{patient_id}/page_{n}.png (1-indexed).
+    Saves pages as data/pages/{patient_id}/page_{n}.png (1-indexed), n = page_offset + the
+    PDF's own page number, so a patient's second document continues its numbering.
     Skips re-rendering if page PNG already exists.
     Returns the list of saved page PNG paths in order.
     """
-    out_dir = Path(output_dir) / patient_id
+    out_dir = Path(output_dir if output_dir is not None else data_dir() / "pages") / patient_id
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Check if existing pages are already rendered
@@ -102,7 +106,7 @@ def render_pdf_to_pages(
         out_dir.glob("page_*.png"),
         key=lambda p: int(p.stem.split("_")[1]) if "_" in p.stem and p.stem.split("_")[1].isdigit() else 0
     )
-    if existing_pages:
+    if existing_pages and not page_offset:  # a later document renders beside the earlier ones
         print(f"[{patient_id}] {len(existing_pages)} pages already rendered (skipping convert_from_path)")
         return existing_pages
 
@@ -115,7 +119,7 @@ def render_pdf_to_pages(
     saved_paths: List[Path] = []
 
     for idx, img in enumerate(images, start=1):
-        page_file = out_dir / f"page_{idx}.png"
+        page_file = out_dir / f"page_{page_offset + idx}.png"
         if not page_file.exists():
             img.save(str(page_file), "PNG")
         saved_paths.append(page_file)
@@ -125,8 +129,8 @@ def render_pdf_to_pages(
 
 
 def ingest_all(
-    raw_dir: str | Path = "data/raw",
-    output_base_dir: str | Path = "data/pages",
+    raw_dir: str | Path | None = None,
+    output_base_dir: str | Path | None = None,
     dpi: int = 250,
 ) -> Dict[str, List[Path]]:
     """

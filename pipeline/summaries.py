@@ -19,9 +19,9 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.storage import atomic_write_json, data_dir as storage_data_dir
 from core.answer_check import split_sentences, unsupported_numbers
 
-_ROOT = Path(__file__).resolve().parent.parent
 
 SECTIONS = {
     "diagnosis": "Diagnoses, cancer type, stage, grade, receptor and biomarker results, spread (metastases), "
@@ -61,7 +61,7 @@ Rules:
 
 
 def summary_path(patient_id: str, data_dir: Optional[Path] = None) -> Path:
-    return Path(data_dir or _ROOT / "data") / "graph" / f"{patient_id}_summary.json"
+    return Path(data_dir or storage_data_dir()) / "graph" / f"{patient_id}_summary.json"
 
 
 def _schema() -> Dict[str, Any]:
@@ -136,10 +136,7 @@ def build_patient_summary(patient_id: str, chunks: List[Dict[str, Any]]) -> Dict
 
 
 def save_patient_summary(summary: Dict[str, Any], data_dir: Optional[Path] = None) -> Path:
-    path = summary_path(summary["patient_id"], data_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
-    return path
+    return atomic_write_json(summary_path(summary["patient_id"], data_dir), summary)
 
 
 def summary_facts(patient_id: str, question: str, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:

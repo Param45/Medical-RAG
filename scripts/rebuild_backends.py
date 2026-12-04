@@ -24,6 +24,7 @@ if str(_ROOT) not in sys.path:
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+from core.storage import data_dir
 from graph_backend.build import get_driver, build_all_patients
 from pageindex_backend.build import build_all_pageindexes
 
@@ -49,7 +50,7 @@ def wipe_neo4j():
 def wipe_pageindex():
     """Deletes existing PageIndex tree JSON files."""
     print("\n[2/4] Wiping PageIndex local cache...")
-    pageindex_dir = _ROOT / "data" / "pageindex"
+    pageindex_dir = data_dir() / "pageindex"
     if pageindex_dir.exists():
         deleted = 0
         for f in pageindex_dir.glob("*.json"):
@@ -95,7 +96,7 @@ def rebuild_summaries():
     for pid in all_patient_ids():
         if is_temp_patient(pid):
             continue
-        chunks = json.loads((_ROOT / "data" / "reports" / f"{pid}_chunks.json").read_text(encoding="utf-8"))
+        chunks = json.loads((data_dir() / "reports" / f"{pid}_chunks.json").read_text(encoding="utf-8"))
         summary = build_patient_summary(pid, chunks)
         path = save_patient_summary(summary)
         kept = {s: len(v) for s, v in summary["sections"].items()}
