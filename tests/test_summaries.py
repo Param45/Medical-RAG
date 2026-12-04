@@ -127,9 +127,10 @@ def test_summary_lines_do_not_stop_a_template_answer():
               "template": True},
              {"text": "anaemia", "evidence_id": "a__p2", "patient_id": "patient_a",
               "retrieval": "summary"}]
-    with patch("services.orchestrate._ask", return_value="Slightly low."):
+    with patch("services.orchestrate.chat") as chat:
         answer, cited = generate_answer("How has my hemoglobin changed over time?", facts)
-    assert answer.startswith("- Hemoglobin: 11.5 gm/dl on 2016-12-03 [a__p21]") and cited == ["a__p21"]
+    chat.assert_not_called()
+    assert answer == "- Hemoglobin: 11.5 gm/dl on 2016-12-03" and cited == ["a__p21"]
 
 
 def test_fact_check_drops_corrects_and_keeps():

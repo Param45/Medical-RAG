@@ -4,8 +4,8 @@ Medical Records RAG — FastAPI Cloud Backend Service
 Exposes RESTful endpoints for:
 - Health check & readiness inspection
 - Patient registry lookup
-- RAG question answering on the one engine this deployment serves (RAG_ENGINE:
-  GraphRAG or PageIndex)
+- Chat about one patient on the one engine this deployment serves (RAG_ENGINE:
+  GraphRAG or PageIndex), streamed sentence by sentence
 - Evidence snippet & citation lookups
 - A patient's documents: upload one PDF as a queued job, then poll the job
   (ENGINE_API_PLAN §5; phase 5 completes the contract and its Swagger descriptions)
@@ -13,16 +13,17 @@ Exposes RESTful endpoints for:
 
 import base64
 from contextlib import asynccontextmanager
+import json
 import os
 from pathlib import Path
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Security, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security.api_key import APIKeyHeader
 from pydantic import BaseModel, Field
 
@@ -39,7 +40,8 @@ load_dotenv()
 
 from core.engine import ENGINE_LABELS, get_engine
 from pipeline.evidence_store import EvidenceRecord, get_evidence_by_id, load_evidence
-from services.orchestrate import answer_question
+from core.storage import load_manifest, validate_patient_id
+from services.orchestrate import stream_patient_answer
 from core.patients import all_patient_ids, get_display_label
 from services.documents import get_job, patient_summary, queue_length, submit_document
 
@@ -94,11 +96,14 @@ app.add_middleware(
 # -----------------------------------------------------------------------------
 # Request & Response Schemas
 # -----------------------------------------------------------------------------
-class QueryRequest(BaseModel):
-    question: str = Field(..., min_length=1, description="Clinical query string")
-    mode: str = Field("individual", description="'individual' or 'group'")
-    selected_patients: List[str] = Field(..., description="List of patient IDs")
-    backend: Optional[str] = Field(None, description="Must match this deployment's engine; defaults to it")
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000, description="The clinician's question")
+    history: List[ChatTurn] = Field(default_factory=list, description="Earlier turns, oldest first; the last two exchanges are used")
 
 
 # -----------------------------------------------------------------------------
@@ -125,33 +130,40 @@ def get_patients(api_key: Optional[str] = Security(verify_api_key)):
     return {"patients": [{"id": pid, "label": get_display_label(pid)} for pid in all_patient_ids()]}
 
 
-@app.post("/query", tags=["Inference"])
-def query_rag(req: QueryRequest, api_key: Optional[str] = Security(verify_api_key)):
-    """Executes RAG retrieval and answer generation on this deployment's engine."""
-    engine = get_engine()
-    backend = (req.backend or engine).strip().lower()
-    if backend != engine:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"This deployment serves only the '{engine}' engine, not '{req.backend}'.",
-        )
+def _sse(event: str, data: Dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
-    start_time = time.time()
+
+@app.post("/patients/{patient_id}/chat", tags=["Chat"])
+def chat_about_patient(patient_id: str, req: ChatRequest, api_key: Optional[str] = Security(verify_api_key)):
+    """Answer a question about one patient as text/event-stream: `sentence` events as each
+    sentence passes the number check, a `notice` if a document is still being processed (the
+    answer covers the processed ones), then `done`, or `error` if it fails mid-answer.
+    409 no_documents if the engine holds no processed document for the patient."""
     try:
-        result = answer_question(
-            question=req.question,
-            mode=req.mode,
-            selected_patients=req.selected_patients,
-            backend=engine,
-        )
-        elapsed = round(time.time() - start_time, 2)
-        result["latency_seconds"] = elapsed
-        return result
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Inference error during answer generation: {str(exc)}",
-        ) from exc
+        documents = load_manifest(validate_patient_id(patient_id))["documents"]
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if not any(d["status"] == "done" for d in documents.values()):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"code": "no_documents", "message": f"No processed documents for '{patient_id}'."})
+    pending = sum(d["status"] in ("queued", "processing") for d in documents.values())
+    history = [t.model_dump() for t in req.history]
+
+    def events():
+        start = time.time()
+        try:
+            for sentence in stream_patient_answer(req.question, patient_id, history):
+                yield _sse("sentence", {"text": sentence["text"]})
+            if pending:
+                yield _sse("notice", {"text": f"{pending} document{' is' if pending == 1 else 's are'} still being "
+                                              "processed and not included."})
+            yield _sse("done", {"seconds": round(time.time() - start, 1)})
+        except Exception as exc:  # the status line is already sent: the error goes in the stream
+            print(f"[chat] {patient_id}: {type(exc).__name__}: {exc}")
+            yield _sse("error", {"code": "answer_failed", "message": f"{type(exc).__name__}: {exc}"})
+
+    return StreamingResponse(events(), media_type="text/event-stream")
 
 
 @app.get("/evidence/{evidence_id}", tags=["Evidence"])

@@ -18,7 +18,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 from dotenv import load_dotenv
 
 from core.external import external_apis_allowed, in_local_only
@@ -202,6 +202,23 @@ def _call_local(
                                     repeat_penalty=repeat_penalty)
 
 
+def _stream_local(
+    model: str,
+    messages: List[Dict[str, str]],
+    system: Optional[str] = None,
+    repeat_penalty: float = 1.0,
+) -> Iterator[str]:
+    """The reply in pieces as the model writes it. The lock is held until the reply ends or the
+    caller stops reading (closing the generator releases it), so it still covers one call only."""
+    with _LOCAL_LLAMA_LOCK:
+        llm, kwargs = _local_request(model, messages, system=system, repeat_penalty=repeat_penalty)
+        # ponytail: Qwen3's <think> tags are not stripped from a stream; the default model (Qwen2.5) emits none.
+        for chunk in llm.create_chat_completion(stream=True, **kwargs):
+            piece = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
+            if piece:
+                yield piece
+
+
 def _call_local_unlocked(
     model: str,
     messages: List[Dict[str, str]],
@@ -209,8 +226,25 @@ def _call_local_unlocked(
     json_schema: Optional[Dict[str, Any]] = None,
     repeat_penalty: float = 1.1,
 ) -> str:
+    llm, kwargs = _local_request(model, messages, system, json_schema, repeat_penalty)
+    response = llm.create_chat_completion(**kwargs)
+
+    choices = response.get("choices", [])
+    if choices and "message" in choices[0]:
+        # A reasoning model (Qwen3) emits <think>...</think> even with thinking off.
+        return _REASONING_TAGS.sub("", choices[0]["message"].get("content", "") or "").strip()
+    return ""
+
+
+def _local_request(
+    model: str,
+    messages: List[Dict[str, str]],
+    system: Optional[str] = None,
+    json_schema: Optional[Dict[str, Any]] = None,
+    repeat_penalty: float = 1.1,
+) -> Tuple[Any, Dict[str, Any]]:
     """
-    Run local inference using llama-cpp-python with chat format.
+    The local model and the create_chat_completion arguments for one call (llama-cpp-python, chat format).
 
     When json_schema is given, decoding is constrained to that schema. This is the
     difference between usable and useless structured output from a small local
@@ -259,14 +293,7 @@ def _call_local_unlocked(
         grammar = _get_grammar(json_schema)
         if grammar is not None:
             kwargs["grammar"] = grammar
-
-    response = llm.create_chat_completion(**kwargs)
-
-    choices = response.get("choices", [])
-    if choices and "message" in choices[0]:
-        # A reasoning model (Qwen3) emits <think>...</think> even with thinking off.
-        return _REASONING_TAGS.sub("", choices[0]["message"].get("content", "") or "").strip()
-    return ""
+    return llm, kwargs
 
 
 def _call_gemini(
@@ -619,9 +646,13 @@ def chat(
     use_external: bool = False,
     max_retries: int = 1,
     retry_delay_seconds: float = 1.0,
-) -> str:
+    stream: bool = False,
+) -> Union[str, Iterator[str]]:
     """
     Unified LLM chat wrapper (SRS FR-5.6.1).
+
+    stream=True returns an iterator over the reply's pieces: the local model's as it writes
+    them (no retry: text already read cannot be taken back), a cloud model's as one piece.
 
     By default, routes ALL tasks to the Local LLM (Qwen2.5-7B GGUF).
     If USE_LOCAL_LLM_EVERYWHERE is set to False (or use_external=True is passed),
@@ -734,6 +765,13 @@ def chat(
             if not is_local:
                 throttle_cloud_call(_estimate_tokens(messages, system))
 
+            if is_local and stream:
+                return _stream_local(model=model, messages=messages, system=system,
+                                     repeat_penalty=_repeat_penalty_for(task_norm))
+            if stream:  # a cloud reply arrives whole
+                return iter([chat(messages, system=system, task=task, json_schema=json_schema, provider=provider,
+                                  model=model, api_key=api_key, use_external=use_external,
+                                  max_retries=max_retries, retry_delay_seconds=retry_delay_seconds)])
             if is_local:
                 return _call_local(
                     model=model, messages=messages, system=system, json_schema=json_schema,

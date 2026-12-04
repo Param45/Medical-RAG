@@ -61,9 +61,11 @@ def test_left_to_normal_retrieval_when_the_template_cannot_answer():
 
 def test_answer_states_the_values_by_code():
     facts = lab_answer_facts("patient_a", "What was my hemoglobin on 3 December 2016?", POINTS, False)
-    with patch("services.orchestrate._ask", return_value="Your hemoglobin was a little below the usual range."):
+    with patch("services.orchestrate.chat") as chat:
         answer, cited = generate_answer("What was my hemoglobin on 3 December 2016?", facts)
-    assert answer.startswith("- Hemoglobin: 11.5 gm/dl (reference 12.0-15.0) [low] on 2016-12-03 [a__p21__chunk_1]")
+    chat.assert_not_called()
+    assert answer.startswith("- Hemoglobin: 11.5 gm/dl (reference 12.0-15.0) [low] on 2016-12-03")
+    assert "a__p21" not in answer
     assert cited == ["a__p21__chunk_1"]
 
 

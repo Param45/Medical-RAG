@@ -1,9 +1,10 @@
 """
 Medical Records RAG Demo — Retrieval Orchestration & Answer Generation (SRS §8)
 
-Single entry-point function `answer_question(question, mode, selected_patients, backend)`
-that dispatches to GraphRAG or PageIndex retrieval, generates a cited answer via LLM,
-and performs a grounding check on citations (SRS FR-8.1.1–FR-8.2.3).
+One patient, one clinical view: `stream_patient_answer(question, patient_id, history)` retrieves
+with the deployment's engine (GraphRAG or PageIndex) and streams the answer sentence by sentence,
+each checked against the evidence it cites before it is sent (SRS FR-8.1.1–FR-8.2.3,
+ENGINE_API_PLAN §6.4). `answer_question` collects the same stream for the eval.
 
 Maps to BUILD_GUIDE Task 4.1.
 """
@@ -13,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from dotenv import load_dotenv
 
 # Ensure project root is in sys.path
@@ -29,7 +30,8 @@ load_dotenv()
 
 from core.llm_client import chat
 from core.patients import get_display_label
-from core.answer_check import strip_citations, unsupported_numbers
+from core.answer_check import unsupported_numbers
+from core.engine import get_engine
 from core.search import BM25, question_tokens, select_passage, tokenize
 from pipeline.evidence_store import LOW_CONFIDENCE
 # An engine's deploy folder (scripts/split_engines.py) ships only its own backend.
@@ -199,95 +201,121 @@ def render_facts(
     return "\n".join(blocks), {lab: ev for ev, lab in labels.items() if ev != "N/A"}
 
 
-def generate_answer(
+NOT_DOCUMENTED = "Not documented in the available records."
+
+SYSTEM_PROMPT = (
+    "You are an expert clinical documentation assistant. "
+    "Your task is to answer the clinician's question about one patient using ONLY the provided facts.\n\n"
+    "STRICT REQUIREMENTS:\n"
+    "1. Answer ONLY based on the facts provided below. Do not invent, extrapolate, or assume facts not explicitly stated. "
+    "A drug or treatment named only in a protocol, plan or recommendation was planned, not given: say it was "
+    "planned or recommended, and say it was given only where the evidence records it as given or administered.\n"
+    "2. Answer every part of the question the evidence covers. For a part it does not cover, say "
+    "'Not documented in the available records' for that part. Only if nothing in the evidence answers "
+    "the question, reply just 'Not documented in the available records.' If the question names a "
+    "test, scan, drug or procedure, answer only from evidence that names that same one; never give "
+    "the result of a different test in its place.\n"
+    "3. Ground every factual claim with an inline citation: the label of the evidence it comes from, "
+    "in square brackets, e.g. [E2] or [E1, E4]. Place it directly after the claim.\n"
+    "4. If the question appears to ask for clinical advice, disease prognosis, or treatment recommendations, "
+    "answer strictly with what is documented in the records; do not give advice.\n"
+    "5. PRE-COMPUTED DETERMINISTIC FACTS: When a retrieved fact contains a pre-computed numerical result, "
+    "cycle count, trend direction, or suggested/performed test list (e.g., 'Completed 4 of 8 cycles, 4 remaining' "
+    "or 'Trend: improving'), state that number, count, and trend EXACTLY as provided. "
+    "Do NOT recount, recompute, or verify the arithmetic — the computation has already been done deterministically.\n"
+    "6. NUMBERS: Copy every number, unit and date exactly as written in the evidence. "
+    "Do not round, convert or recompute them. If you use a fact marked 'low legibility', "
+    "say that its values may be misread.\n"
+    "7. STYLE: The reader is clinical staff. Be concise and clinical; do not explain terms.\n"
+    "8. Earlier turns of the conversation are context for what the latest question refers to; "
+    "every claim still comes from the evidence below.\n"
+)
+
+# The answer prompt carries the last two exchanges of the conversation (ENGINE_API_PLAN §6.4);
+# more would slow every answer on CPU.
+HISTORY_MESSAGES = 4
+HISTORY_CHARS = 600
+
+Sentence = Dict[str, Any]  # {"text": str without citations, "citations": [evidence ids]}
+_CITATION = re.compile(r"\s*\[[^\[\]]*__[^\[\]]*\]")  # a bracket holding an evidence id ("__" separates its parts)
+
+
+def _sentence(text: str, valid_evidence_ids: Set[str]) -> Optional[Sentence]:
+    """A checked sentence as it is sent: citations kept apart, not in the text (D16)."""
+    cleaned, cited = extract_and_filter_citations(text, valid_evidence_ids)
+    cleaned = _CITATION.sub("", cleaned)  # evidence ids only: a "[low]" lab flag stays
+    prose = re.sub(r"[ \t]+([.,;:])", r"\1", " ".join(cleaned.split()))
+    return {"text": prose, "citations": cited} if prose.strip(" -") else None
+
+
+# Where a sentence ends: after . ! ? unless a citation follows ("... 11.5. [E1]"), after a
+# citation when a capital starts the next sentence, or at a line break. A boundary counts only
+# once a character follows it, so a citation still being written stays with its sentence.
+_BOUNDARY = re.compile(r"(?<=[.!?])\s+(?!\[)|(?<=\])\s+(?=[A-Z])|\n+")
+
+
+def _split(text: str) -> List[str]:
+    return [p for p in _BOUNDARY.split(text) if p.strip()]
+
+
+def _complete_sentences(buffer: str) -> Tuple[List[str], str]:
+    """The finished sentences at the start of the buffer, and what is still being written."""
+    last = None
+    for m in _BOUNDARY.finditer(buffer):
+        if m.end() < len(buffer):
+            last = m
+    if last is None:
+        return [], buffer
+    return _split(buffer[:last.start()]), buffer[last.end():]
+
+
+def _history_messages(history: Optional[List[Dict[str, str]]]) -> List[Dict[str, str]]:
+    turns = [h for h in history or [] if h.get("role") in ("user", "assistant") and (h.get("content") or "").strip()]
+    return [{"role": h["role"], "content": h["content"].strip()[:HISTORY_CHARS]} for h in turns[-HISTORY_MESSAGES:]]
+
+
+def stream_answer(
     question: str,
     facts: List[Dict[str, Any]],
-    mode: str = "individual",
-    selected_patients: Optional[List[str]] = None,
-) -> Tuple[str, List[str]]:
+    history: Optional[List[Dict[str, str]]] = None,
+) -> Iterator[Sentence]:
     """
-    Generates a cited clinical answer from retrieved facts (SRS §8.2, FR-8.2.1–FR-8.2.3).
+    The answer, one checked sentence at a time (SRS §8.2, ENGINE_API_PLAN §6.4).
 
-    Args:
-        question: User clinical question.
-        facts: List of retrieved fact dicts (`[{"text": ..., "patient_id": ..., "evidence_id": ...}]`).
-        mode: "individual" or "group".
-        selected_patients: Optional list of patient IDs.
-
-    Returns:
-        Tuple of `(answer_text, citations_list)`.
+    The local model's reply is read as it is written and cut into sentences. Each finished
+    sentence is checked: every number in it must be in the evidence it cites (QUALITY_PLAN 5.4).
+    A sentence that passes is sent with its citations taken out of the text; one that fails is
+    dropped, because text already sent cannot be taken back. If every sentence was dropped, the
+    best-matching evidence is quoted instead. Template facts (labs, receptors, staging, cycle
+    counts) and the advice disclaimer are written by code.
     """
     if not facts:
-        return "Not documented in the available records.", []
-
-    # Collect valid evidence IDs for grounding check
-    valid_evidence_ids: Set[str] = {
-        f.get("evidence_id") for f in facts if f.get("evidence_id")
-    }
+        yield {"text": NOT_DOCUMENTED, "citations": []}
+        return
+    valid_evidence_ids: Set[str] = {f["evidence_id"] for f in facts if f.get("evidence_id")}
 
     core_facts = [f for f in facts if f.get("retrieval") not in ("bm25", "summary")]
     if core_facts and all(f.get("template") for f in core_facts):
-        return _template_answer(question, core_facts, mode, valid_evidence_ids)
-
-    facts_block, label_to_id = render_facts(facts, question=question)
-
-    # Distinct patient IDs in retrieved facts
-    patient_ids_in_facts = list({f.get("patient_id") for f in facts if f.get("patient_id")})
-    is_multi_patient = mode.lower() == "group" and len(patient_ids_in_facts) > 1
-
-    group_structure_instruction = ""
-    if is_multi_patient:
-        group_structure_instruction = (
-            "IMPORTANT: Because multiple patients are selected, structure your response clearly PER PATIENT "
-            "(e.g., separate sections or bullet points for Patient A and Patient B). "
-            "Never blend statements from different patients into one uncited sentence (SRS FR-8.2.3).\n"
-        )
-
-    precomputed_instruction = (
-        "5. PRE-COMPUTED DETERMINISTIC FACTS: When a retrieved fact contains a pre-computed numerical result, "
-        "cycle count, trend direction, or suggested/performed test list (e.g., 'Completed 4 of 8 cycles, 4 remaining' "
-        "or 'Trend: improving'), state that number, count, and trend EXACTLY as provided. "
-        "Do NOT recount, recompute, or verify the arithmetic — the computation has already been done deterministically.\n"
-    )
-
-    # Style by view (QUALITY_PLAN 5.5): individual mode is the patient reading their
-    # own records, group mode is hospital staff. Numbers are exact in both.
-    numbers_instruction = (
-        "6. NUMBERS: Copy every number, unit and date exactly as written in the evidence. "
-        "Do not round, convert or recompute them. If you use a fact marked 'low legibility', "
-        "say that its values may be misread.\n"
-    )
-    if mode.lower() == "group":
-        style_instruction = numbers_instruction + (
-            "7. STYLE: The reader is clinical staff. Be concise and clinical; do not explain terms.\n"
-        )
+        lines = dict.fromkeys(
+            "- " + _PROMPT_WORDING.sub("", f.get("fact_text") or f.get("text") or "").strip()
+            + (f" [{f['evidence_id']}]" if f.get("evidence_id") else "") for f in core_facts)
+        for line in lines:
+            sentence = _sentence(line, valid_evidence_ids)
+            if sentence:
+                yield sentence
     else:
-        style_instruction = numbers_instruction + (
-            "7. STYLE: The reader is the patient. Use plain language and explain each medical term, "
-            "staging code or abbreviation in a few simple words, without changing any fact.\n"
-        )
+        yield from _model_sentences(question, facts, history, valid_evidence_ids)
 
-    system_prompt = (
-        "You are an expert clinical documentation assistant. "
-        "Your task is to answer the user's clinical question using ONLY the provided facts.\n\n"
-        "STRICT REQUIREMENTS:\n"
-        "1. Answer ONLY based on the facts provided below. Do not invent, extrapolate, or assume facts not explicitly stated. "
-        "A drug or treatment named only in a protocol, plan or recommendation was planned, not given: say it was "
-        "planned or recommended, and say it was given only where the evidence records it as given or administered.\n"
-        "2. Answer every part of the question the evidence covers. For a part it does not cover, say "
-        "'Not documented in the available records' for that part. Only if nothing in the evidence answers "
-        "the question, reply just 'Not documented in the available records.' If the question names a "
-        "test, scan, drug or procedure, answer only from evidence that names that same one; never give "
-        "the result of a different test in its place.\n"
-        "3. Ground every factual claim with an inline citation: the label of the evidence it comes from, "
-        "in square brackets, e.g. [E2] or [E1, E4]. Place it directly after the claim.\n"
-        "4. If the question appears to ask for clinical advice, disease prognosis, or treatment recommendations, "
-        "answer strictly with what is documented in the records; do not give advice.\n"
-        f"{precomputed_instruction}"
-        f"{style_instruction}"
-        f"{group_structure_instruction}"
-    )
+    if _ADVICE.search(question):
+        yield {"text": MEDICAL_DISCLAIMER, "citations": []}
 
+
+def _model_sentences(question, facts, history, valid_evidence_ids) -> Iterator[Sentence]:
+    facts_block, label_to_id = render_facts(facts, question=question)
+    evidence_text: Dict[str, str] = {}
+    for f in facts:
+        if f.get("evidence_id"):
+            evidence_text[f["evidence_id"]] = evidence_text.get(f["evidence_id"], "") + "\n" + (f.get("text") or "")
     user_prompt = (
         f"Clinical Question: \"{question}\"\n\n"
         f"--- RETRIEVED EVIDENCE FACTS ---\n"
@@ -295,55 +323,62 @@ def generate_answer(
         f"--------------------------------\n\n"
         "Provide a concise, cited clinical answer:"
     )
+    messages = _history_messages(history) + [{"role": "user", "content": user_prompt}]
 
-    messages = [{"role": "user", "content": user_prompt}]
-    try:
-        raw_answer = _ask(messages, system_prompt)
-    except Exception as exc:
-        print(f"Warning: generate_answer LLM call failed: {exc}")
-        return (
-            f"An error occurred during answer generation ({exc}). Retrieved facts are available in evidence store.",
-            list(valid_evidence_ids),
-        )
+    sent, dropped = 0, []
 
-    # Check every number against the evidence its sentence cites (QUALITY_PLAN 5.4);
-    # one retry with the errors pointed out, then drop what still fails.
-    evidence_text: Dict[str, str] = {}
-    for f in facts:
-        if f.get("evidence_id"):
-            evidence_text[f["evidence_id"]] = evidence_text.get(f["evidence_id"], "") + "\n" + (f.get("text") or "")
-    answer = resolve_labels(raw_answer, label_to_id)
-    problems = unsupported_numbers(answer, evidence_text, question)
-    if problems:
-        id_to_label = {v: k for k, v in label_to_id.items()}
-        listed = "\n".join(
-            f"- \"{_relabel(' '.join(p['sentence'].split()), id_to_label)}\" (not in its evidence: {', '.join(p['numbers'])})"
-            for p in problems)
-        retry = messages + [
-            {"role": "assistant", "content": raw_answer},
-            {"role": "user", "content": (
-                "These sentences state numbers or dates that do not appear in the evidence they cite:\n"
-                f"{listed}\n\nRewrite the whole answer. Copy every number and date exactly from the evidence, "
-                "and cite each claim with its [E] label.")},
-        ]
-        try:
-            answer = resolve_labels(_ask(retry, system_prompt), label_to_id)
-            problems = unsupported_numbers(answer, evidence_text, question)
-        except Exception as exc:
-            print(f"Warning: answer retry failed: {exc}")
-        for p in problems:
-            answer = answer.replace(p["sentence"], "")
-        # Dropping the sentences that held the evidence can leave a bare, uncited claim.
-        if problems and (len(strip_citations(answer).strip()) < 20 or not _cites_any(answer, valid_evidence_ids)):
-            answer = _quoted_evidence(facts, label_to_id, question)
+    def check(raw: str) -> Optional[Sentence]:
+        resolved = resolve_labels(raw, label_to_id)
+        if unsupported_numbers(resolved, evidence_text, question):
+            dropped.append(resolved)
+            return None
+        return _sentence(resolved, valid_evidence_ids)
 
-    if _ADVICE.search(question) and MEDICAL_DISCLAIMER not in answer:
-        answer = f"{answer.rstrip()}\n\n{MEDICAL_DISCLAIMER}"
+    buffer = ""
+    for piece in _ask_stream(messages, SYSTEM_PROMPT):
+        buffer += piece
+        finished, buffer = _complete_sentences(buffer)
+        for raw in finished:
+            sentence = check(raw)
+            if sentence:
+                sent += 1
+                yield sentence
+    for raw in _split(buffer):
+        sentence = check(raw)
+        if sentence:
+            sent += 1
+            yield sentence
 
-    # Perform grounding check on citations (SRS FR-8.2.2)
-    cleaned_answer, valid_citations = extract_and_filter_citations(answer.strip(), valid_evidence_ids)
+    if dropped:
+        print(f"[answer] dropped {len(dropped)} sentence(s) whose numbers are not in their evidence: {dropped}")
+    if dropped and not sent:
+        for line in _quoted_evidence(facts, label_to_id, question).splitlines():
+            sentence = _sentence(line, valid_evidence_ids)
+            if sentence:
+                yield sentence
 
-    return cleaned_answer, valid_citations
+
+def _ask_stream(messages: List[Dict[str, str]], system_prompt: str) -> Iterator[str]:
+    return chat(messages=messages, system=system_prompt, task="inference", stream=True)
+
+
+def join_sentences(sentences: List[Sentence]) -> str:
+    """The sentences as one text: a list item starts its own line."""
+    out = ""
+    for s in sentences:
+        sep = "" if not out else ("\n" if s["text"].startswith("- ") or out.endswith(":") else " ")
+        out += sep + s["text"]
+    return out
+
+
+def generate_answer(
+    question: str,
+    facts: List[Dict[str, Any]],
+    history: Optional[List[Dict[str, str]]] = None,
+) -> Tuple[str, List[str]]:
+    """The whole answer and its citations, for the eval and scripts: the stream, collected."""
+    sentences = list(stream_answer(question, facts, history))
+    return join_sentences(sentences), list(dict.fromkeys(c for s in sentences for c in s["citations"]))
 
 
 # Questions asking for advice or prognosis get the disclaimer, added in code so it
@@ -354,62 +389,6 @@ _ADVICE = re.compile(
 
 
 _PROMPT_WORDING = re.compile(r"\[PRE-COMPUTED\]\s*|\s*Value\(s\) quoted exactly as documented\.")
-
-
-def _template_answer(
-    question: str,
-    facts: List[Dict[str, Any]],
-    mode: str,
-    valid_evidence_ids: Set[str],
-) -> Tuple[str, List[str]]:
-    """Biomarkers, staging and cycle counts (QUALITY_PLAN 5.3): the facts are stated
-    by code, exactly as stored, with citations attached by code. The model only adds
-    a short plain-language explanation for the patient view, and that explanation
-    may not state a number the facts do not hold."""
-    group = mode.lower() == "group"
-    lines: List[str] = []
-    last_patient = None
-    for f in facts:
-        pid = f.get("patient_id") or ""
-        if group and pid != last_patient:
-            lines.append(f"{get_display_label(pid)}:")
-            last_patient = pid
-        text = _PROMPT_WORDING.sub("", f.get("fact_text") or f.get("text") or "").strip()
-        lines.append(f"- {text}" + (f" [{f['evidence_id']}]" if f.get("evidence_id") else ""))
-    answer = "\n".join(dict.fromkeys(lines))
-
-    if not group:
-        listed = strip_citations(answer)
-        try:
-            note = _ask([{"role": "user", "content": (
-                f"Question: \"{question}\"\nRecorded facts:\n{listed}\n\n"
-                "In one or two short sentences of plain language, explain what these recorded facts mean. "
-                "Do not repeat or add any number or date, and give no advice.")}],
-                "You explain medical records to patients in simple words.")
-            ev = {"facts": listed}
-            if note and not unsupported_numbers(note, ev, question):
-                answer = f"{answer}\n\n{' '.join(note.split())}"
-        except Exception as exc:
-            print(f"Warning: template explanation failed: {exc}")
-
-    if _ADVICE.search(question):
-        answer = f"{answer}\n\n{MEDICAL_DISCLAIMER}"
-    return extract_and_filter_citations(answer, valid_evidence_ids)
-
-
-def _ask(messages: List[Dict[str, str]], system_prompt: str) -> str:
-    return chat(messages=messages, system=system_prompt, task="inference",
-                max_retries=2, retry_delay_seconds=4.0).strip()
-
-
-def _cites_any(answer: str, valid_evidence_ids: Set[str]) -> bool:
-    return bool(extract_and_filter_citations(answer, valid_evidence_ids)[1])
-
-
-def _relabel(text: str, id_to_label: Dict[str, str]) -> str:
-    for ev_id, label in id_to_label.items():
-        text = text.replace(ev_id, label)
-    return text
 
 
 def _quoted_evidence(facts: List[Dict[str, Any]], label_to_id: Dict[str, str], question: str) -> str:
@@ -431,81 +410,46 @@ def _quoted_evidence(facts: List[Dict[str, Any]], label_to_id: Dict[str, str], q
     return "The records state:\n" + "\n".join(quotes)
 
 
+def retrieve_facts(
+    question: str,
+    patient_id: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    backend: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """The deployment's engine retrieves for one patient (SRS FR-8.1.2). A follow-up is searched
+    with the previous question in front of it, so "and the dose?" still finds the drug."""
+    backend = (backend or get_engine()).strip().lower()
+    if backend not in ("graph", "pageindex"):
+        raise ValueError(f"Invalid backend '{backend}'. Backend must be either 'graph' or 'pageindex'.")
+    previous = next((h.get("content") or "" for h in reversed(history or []) if h.get("role") == "user"), "")
+    query = f"{previous.strip()[:HISTORY_CHARS]} {question}".strip()
+    retriever = graph_retriever if backend == "graph" else pageindex_retriever
+    return retriever.retrieve(query, [patient_id])
+
+
+def stream_patient_answer(
+    question: str,
+    patient_id: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    backend: Optional[str] = None,
+) -> Iterator[Sentence]:
+    """Retrieve, then stream the checked answer (the chat endpoint)."""
+    yield from stream_answer(question, retrieve_facts(question, patient_id, history, backend), history)
+
+
 def answer_question(
     question: str,
-    mode: str,
-    selected_patients: List[str],
-    backend: str,
+    patient_id: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    backend: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """
-    Main orchestration entry point (SRS §8.1, FR-8.1.1).
-
-    Args:
-        question: User's clinical query.
-        mode: 'individual' or 'group'.
-        selected_patients: List of patient IDs (e.g. ['patient_a'] or ['patient_a', 'patient_b']).
-        backend: 'graph' or 'pageindex'.
-
-    Returns:
-        Dict matching SRS FR-8.1.1 return contract:
-        `{"answer": str, "citations": list[str], "backend_used": str}`
-
-    Raises:
-        ValueError: If mode or backend is invalid, or selected_patients is empty.
-    """
-    norm_mode = (mode or "").strip().lower()
-    norm_backend = (backend or "").strip().lower()
-
-    if norm_mode not in ("individual", "group"):
-        raise ValueError(
-            f"Invalid mode '{mode}'. Mode must be either 'individual' or 'group'."
-        )
-
-    if norm_backend not in ("graph", "pageindex"):
-        raise ValueError(
-            f"Invalid backend '{backend}'. Backend must be either 'graph' or 'pageindex'."
-        )
-
-    if not selected_patients:
-        return {
-            "answer": "No patient selected.",
-            "citations": [],
-            "backend_used": backend,
-        }
-
-    # Dispatch to appropriate backend (SRS FR-8.1.2)
-    if norm_backend == "graph":
-        facts = graph_retriever.retrieve(question, selected_patients)
-    else:  # pageindex
-        facts = pageindex_retriever.retrieve(question, selected_patients)
-
-    # Generate grounded, cited answer (SRS FR-8.2.1–FR-8.2.3)
-    answer_text, citations = generate_answer(
-        question=question,
-        facts=facts,
-        mode=norm_mode,
-        selected_patients=selected_patients,
-    )
-
-    return {
-        "answer": answer_text,
-        "citations": citations,
-        "backend_used": backend,
-    }
+    """The whole answer for one patient: {"answer", "citations", "backend_used"} (eval, scripts)."""
+    backend = backend or get_engine()
+    answer, citations = generate_answer(question, retrieve_facts(question, patient_id, history, backend), history)
+    return {"answer": answer, "citations": citations, "backend_used": backend}
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        test_q = sys.argv[1]
-    else:
-        test_q = "What is my diagnosis and treatment history?"
-
-    result = answer_question(
-        question=test_q,
-        mode="individual",
-        selected_patients=["patient_a"],
-        backend="pageindex",
-    )
-    print(f"Backend Used: {result['backend_used']}")
-    print(f"Answer:\n{result['answer']}")
-    print(f"Citations: {result['citations']}")
+    for s in stream_patient_answer(sys.argv[1] if len(sys.argv) > 1 else "What is the diagnosis and treatment history?",
+                                   sys.argv[2] if len(sys.argv) > 2 else "patient_a", backend="pageindex"):
+        print(s["text"], s["citations"])

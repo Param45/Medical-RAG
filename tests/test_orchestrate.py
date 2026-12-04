@@ -1,202 +1,131 @@
 """
-Tests for Orchestration Layer & Answer Generation (SRS §8, BUILD_GUIDE Task 4.1).
-All retrieval and LLM calls are mocked.
+Tests for Orchestration Layer & Answer Generation (SRS §8, ENGINE_API_PLAN §6.4).
+All retrieval and LLM calls are mocked. A mocked chat() returns a string; streamed, it arrives
+one character at a time, which exercises the sentence buffer harder than real tokens do.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import pytest
 
 from services.orchestrate import (
     MEDICAL_DISCLAIMER,
+    _complete_sentences,
     answer_question,
     extract_and_filter_citations,
     generate_answer,
+    stream_answer,
 )
 
+EV = "patient_a__report_0001__page_21__chunk_0"
+FACTS = [{"patient_id": "patient_a", "evidence_id": EV, "text": "Sample date 03-Dec-16. HEMOGLOBIN 11.5 gm/dl 12.0-15.0"}]
 
-class TestValidationAndDispatch:
-    """Tests for parameter validation and backend routing (SRS §8.1)."""
 
-    def test_invalid_mode_raises_value_error(self):
-        with pytest.raises(ValueError, match="Invalid mode"):
-            answer_question(
-                question="What is my diagnosis?",
-                mode="super_admin",
-                selected_patients=["patient_a"],
-                backend="graph",
-            )
-
+class TestDispatch:
     def test_invalid_backend_raises_value_error(self):
         with pytest.raises(ValueError, match="Invalid backend"):
-            answer_question(
-                question="What is my diagnosis?",
-                mode="individual",
-                selected_patients=["patient_a"],
-                backend="sql_db",
-            )
+            answer_question("What is my diagnosis?", "patient_a", backend="sql_db")
 
-    @patch("services.orchestrate.graph_retriever.retrieve")
-    @patch("services.orchestrate.generate_answer")
-    def test_dispatch_to_graph_backend(self, mock_generate, mock_retrieve):
-        mock_retrieve.return_value = [{"text": "Fact 1", "patient_id": "patient_a", "evidence_id": "ev_1"}]
-        mock_generate.return_value = ("Answer from graph [ev_1]", ["ev_1"])
+    @pytest.mark.parametrize("backend, target", [("graph", "graph_retriever"), ("pageindex", "pageindex_retriever")])
+    def test_the_engine_retrieves_for_one_patient(self, backend, target):
+        with patch(f"services.orchestrate.{target}.retrieve", return_value=[]) as retrieve:
+            res = answer_question("What is my diagnosis?", "patient_a", backend=backend)
+        retrieve.assert_called_once_with("What is my diagnosis?", ["patient_a"])
+        assert res == {"answer": "Not documented in the available records.", "citations": [], "backend_used": backend}
 
-        res = answer_question(
-            question="What is my diagnosis?",
-            mode="individual",
-            selected_patients=["patient_a"],
-            backend="graph",
-        )
+    def test_the_deployment_engine_is_the_default(self, monkeypatch):
+        monkeypatch.setenv("RAG_ENGINE", "pageindex")
+        with patch("services.orchestrate.pageindex_retriever.retrieve", return_value=[]) as retrieve:
+            assert answer_question("Diagnosis?", "patient_a")["backend_used"] == "pageindex"
+        retrieve.assert_called_once()
 
-        mock_retrieve.assert_called_once_with("What is my diagnosis?", ["patient_a"])
-        assert res["backend_used"] == "graph"
-        assert res["answer"] == "Answer from graph [ev_1]"
-        assert res["citations"] == ["ev_1"]
-
-    @patch("services.orchestrate.pageindex_retriever.retrieve")
-    @patch("services.orchestrate.generate_answer")
-    def test_dispatch_to_pageindex_backend(self, mock_generate, mock_retrieve):
-        mock_retrieve.return_value = [{"text": "Fact 2", "patient_id": "patient_b", "evidence_id": "ev_2"}]
-        mock_generate.return_value = ("Answer from pageindex [ev_2]", ["ev_2"])
-
-        res = answer_question(
-            question="What medications were given?",
-            mode="individual",
-            selected_patients=["patient_b"],
-            backend="pageindex",
-        )
-
-        mock_retrieve.assert_called_once_with("What medications were given?", ["patient_b"])
-        assert res["backend_used"] == "pageindex"
-        assert res["answer"] == "Answer from pageindex [ev_2]"
-        assert res["citations"] == ["ev_2"]
-
-    def test_empty_selected_patients_returns_clean_response(self):
-        res = answer_question(
-            question="Any questions?",
-            mode="individual",
-            selected_patients=[],
-            backend="graph",
-        )
-        assert res["citations"] == []
-        assert "No patient selected" in res["answer"]
+    @patch("services.orchestrate.chat", return_value="It was paclitaxel 80 mg [E1].")
+    def test_a_follow_up_is_retrieved_with_the_previous_question(self, mock_chat):
+        history = [{"role": "user", "content": "What chemotherapy was given?"},
+                   {"role": "assistant", "content": "Paclitaxel was given."},
+                   {"role": "user", "content": "x" * 5000}, {"role": "assistant", "content": "ok"},
+                   {"role": "user", "content": "What chemotherapy was given?"}, {"role": "assistant", "content": "Paclitaxel."}]
+        facts = [{"patient_id": "patient_a", "evidence_id": EV, "text": "Paclitaxel 80 mg given."}]
+        with patch("services.orchestrate.pageindex_retriever.retrieve", return_value=facts) as retrieve:
+            res = answer_question("And the dose?", "patient_a", history=history, backend="pageindex")
+        assert retrieve.call_args.args[0] == "What chemotherapy was given? And the dose?"
+        assert res["answer"] == "It was paclitaxel 80 mg." and res["citations"] == [EV]
+        # The prompt carries the last two exchanges, each cut to a length, then the question.
+        messages = mock_chat.call_args.kwargs["messages"]
+        assert [m["role"] for m in messages] == ["user", "assistant", "user", "assistant", "user"]
+        assert len(messages[0]["content"]) == 600 and "And the dose?" in messages[-1]["content"]
 
 
-class TestGroundingAndAnswerGeneration:
-    """Tests for citation filtering and prompt construction (SRS §8.2)."""
+class TestCitations:
+    def test_extract_and_filter_citations_strips_hallucinations(self):
+        valid = {"patient_a__report_0001__page_1__chunk_0", "patient_a__report_0002__page_2__chunk_0"}
+        raw = ("The patient was diagnosed with metastatic breast cancer [patient_a__report_0001__page_1__chunk_0]. "
+               "She also had high blood pressure [hallucinated__citation_9999]. "
+               "Her hemoglobin was 9.9 [patient_a__report_0002__page_2__chunk_0].")
+        cleaned, cites = extract_and_filter_citations(raw, valid)
+        assert cites == ["patient_a__report_0001__page_1__chunk_0", "patient_a__report_0002__page_2__chunk_0"]
+        assert "hallucinated" not in cleaned
 
     def test_empty_facts_returns_not_documented(self):
-        ans, cites = generate_answer("What is my diagnosis?", facts=[], mode="individual")
-        assert "Not documented" in ans
-        assert cites == []
-
-    def test_extract_and_filter_citations_strips_hallucinations(self):
-        valid_evidence = {
-            "patient_a__report_0001__page_1__chunk_0",
-            "patient_a__report_0002__page_2__chunk_0",
-        }
-        raw_llm_text = (
-            "The patient was diagnosed with metastatic breast cancer [patient_a__report_0001__page_1__chunk_0]. "
-            "She also had high blood pressure [hallucinated_citation_9999]. "
-            "Her hemoglobin was 9.9 [patient_a__report_0002__page_2__chunk_0]."
-        )
-
-        cleaned, valid_cites = extract_and_filter_citations(raw_llm_text, valid_evidence)
-        assert len(valid_cites) == 2
-        assert "patient_a__report_0001__page_1__chunk_0" in valid_cites
-        assert "patient_a__report_0002__page_2__chunk_0" in valid_cites
-        assert "hallucinated_citation_9999" not in valid_cites
+        assert generate_answer("What is my diagnosis?", facts=[]) == ("Not documented in the available records.", [])
 
     @patch("services.orchestrate.chat")
-    def test_generate_answer_individual_mode(self, mock_chat):
-        mock_chat.return_value = (
-            "Patient was diagnosed with invasive ductal carcinoma [patient_a__report_0001__page_1__chunk_0]."
-        )
-        facts = [
-            {
-                "text": "Histopathology confirms IDC Grade 3.",
-                "patient_id": "patient_a",
-                "evidence_id": "patient_a__report_0001__page_1__chunk_0",
-            }
-        ]
-
-        ans, cites = generate_answer("What is my cancer diagnosis?", facts, mode="individual")
-        assert "invasive ductal carcinoma" in ans
-        assert cites == ["patient_a__report_0001__page_1__chunk_0"]
-
-    @patch("services.orchestrate.chat")
-    def test_generate_answer_group_mode_multi_patient_prompt(self, mock_chat):
-        mock_chat.return_value = (
-            "Patient A had ER+ disease [ev_a]. Patient B had HER2+ disease [ev_b]."
-        )
-        facts = [
-            {"text": "Patient A findings", "patient_id": "patient_a", "evidence_id": "ev_a"},
-            {"text": "Patient B findings", "patient_id": "patient_b", "evidence_id": "ev_b"},
-        ]
-
-        ans, cites = generate_answer("Compare patients", facts, mode="group")
-        # Ensure system prompt instructed per-patient structuring
-        args, kwargs = mock_chat.call_args
-        system_arg = kwargs.get("system", "")
-        assert "PER PATIENT" in system_arg
-        assert cites == ["ev_a", "ev_b"]
+    def test_one_clinical_view_and_no_citations_in_the_text(self, mock_chat):
+        mock_chat.return_value = "Invasive ductal carcinoma, grade 3 [E1]. Hb 11.5 [E1] [low]."
+        facts = FACTS + [{"patient_id": "patient_a", "evidence_id": "patient_a__report_0002__page_2__chunk_0",
+                          "text": "Histopathology: IDC grade 3."}]
+        sentences = list(stream_answer("What is the diagnosis?", facts))
+        assert [s["text"] for s in sentences] == ["Invasive ductal carcinoma, grade 3.", "Hb 11.5 [low]."]
+        assert sentences[0]["citations"] == [EV]
+        system = mock_chat.call_args.kwargs["system"]
+        assert "clinical staff" in system and "PER PATIENT" not in system and "The reader is the patient" not in system
+        assert mock_chat.call_args.kwargs["stream"] is True
 
 
-class TestAnswerChecks:
-    """QUALITY_PLAN 5.4: numbers are checked against the evidence each sentence cites."""
-    FACTS = [{"patient_id": "patient_a", "evidence_id": "patient_a__report_0001__page_21__chunk_0",
-              "text": "Sample date 03-Dec-16. HEMOGLOBIN 11.5 gm/dl 12.0-15.0"}]
-    EV = FACTS[0]["evidence_id"]
+class TestSentenceChecks:
+    """QUALITY_PLAN 5.4 per sentence: a sentence whose numbers are not in its evidence is dropped."""
+
+    def test_a_sentence_ends_only_once_the_next_one_starts(self):
+        assert _complete_sentences("Hb was 11.5. [E1] It fell [E2]. Then") == (["Hb was 11.5. [E1]", "It fell [E2]."], "Then")
+        assert _complete_sentences("Hb was 11.5. ") == ([], "Hb was 11.5. ")  # a citation may follow
+        assert _complete_sentences("- Hb 11.5 [E1]\n- ") == (["- Hb 11.5 [E1]"], "- ")
 
     @patch("services.orchestrate.chat")
-    def test_wrong_number_is_retried_with_the_error_pointed_out(self, mock_chat):
-        mock_chat.side_effect = ["Hb was 12.5 on 2016-12-03 [E1].", "Hb was 11.5 on 2016-12-03 [E1]."]
-        ans, cites = generate_answer("What was my hemoglobin?", self.FACTS)
-        assert ans == f"Hb was 11.5 on 2016-12-03 [{self.EV}]." and cites == [self.EV]
-        feedback = mock_chat.call_args.kwargs["messages"][-1]["content"]
-        assert "12.5" in feedback and "[E1]" in feedback
+    def test_wrong_number_is_dropped_and_the_rest_is_sent(self, mock_chat):
+        mock_chat.return_value = "Hb was 12.5 on 2016-12-03 [E1]. It was below the normal range [E1]. Hb was 11.5 [E1]."
+        assert [s["text"] for s in stream_answer("What was my hemoglobin?", FACTS)] == [
+            "It was below the normal range.", "Hb was 11.5."]
+        assert mock_chat.call_count == 1  # no retry: text already sent cannot be taken back
 
     @patch("services.orchestrate.chat")
-    def test_number_still_wrong_after_retry_is_dropped_or_quoted(self, mock_chat):
-        mock_chat.side_effect = ["Hb was 12.5 [E1]. It is below the normal range [E1].", "Hb was 12.5 [E1]. It is below the normal range [E1]."]
-        ans, _ = generate_answer("What was my hemoglobin?", self.FACTS)
-        assert "12.5" not in ans and "below the normal range" in ans
-
-        mock_chat.side_effect = ["Hb was 12.5 [E1].", "Hb was 13 [E1]."]
-        ans, cites = generate_answer("What was my hemoglobin?", self.FACTS)
-        assert ans.startswith("The records state:") and "11.5" in ans and cites == [self.EV]
+    def test_when_every_sentence_fails_the_evidence_is_quoted(self, mock_chat):
+        mock_chat.return_value = "Hb was 12.5 [E1]."
+        ans, cites = generate_answer("What was my hemoglobin?", FACTS)
+        assert ans.startswith("The records state:") and "11.5" in ans and cites == [EV]
+        assert EV not in ans
 
         # A page that does not mention what was asked is not quoted as an answer.
-        mock_chat.side_effect = ["BRCA was 12.5 [E1].", "BRCA was 13 [E1]."]
-        ans, cites = generate_answer("What is my BRCA status?", self.FACTS)
-        assert ans == "Not documented in the available records." and cites == []
-
-        # Dropping the cited sentence must not leave an uncited claim standing alone.
-        mock_chat.side_effect = ["Your hemoglobin is low. It was 12.5 [E1].", "Your hemoglobin is low. It was 13 [E1]."]
-        ans, cites = generate_answer("What was my hemoglobin?", self.FACTS)
-        assert ans.startswith("The records state:") and cites == [self.EV]
+        mock_chat.return_value = "BRCA was 12.5 [E1]."
+        assert generate_answer("What is my BRCA status?", FACTS) == ("Not documented in the available records.", [])
 
     @patch("services.orchestrate.chat")
     def test_long_citation_list_is_not_read_as_numbers(self, mock_chat):
-        # 15 full ids in one bracket run past 600 chars; their digits are not claims.
         facts = [{"patient_id": "patient_b", "evidence_id": f"patient_b__report_00{i:02d}__page_{i}__chunk_0",
                   "text": f"page {i} text"} for i in range(1, 16)]
         labels = ", ".join(f"E{i}" for i in range(1, 16))
         mock_chat.return_value = f"Not documented in the available records [{labels}]."
         ans, cites = generate_answer("What is my BRCA status?", facts)
-        assert ans.startswith("Not documented in the available records") and len(cites) == 15
-        assert mock_chat.call_count == 1
+        assert ans == "Not documented in the available records." and len(cites) == 15
 
     @patch("services.orchestrate.chat")
     def test_invented_ids_are_removed_and_advice_gets_the_disclaimer(self, mock_chat):
         mock_chat.return_value = "Hb is 11.5 [E1] [patient_a__report_0009__page_9__chunk_0]."
-        ans, cites = generate_answer("Should I worry about my hemoglobin?", self.FACTS)
-        assert "report_0009" not in ans and cites == [self.EV]
-        assert ans.endswith(MEDICAL_DISCLAIMER) and mock_chat.call_count == 1
+        sentences = list(stream_answer("Should I worry about my hemoglobin?", FACTS))
+        assert sentences[0] == {"text": "Hb is 11.5.", "citations": [EV]}
+        assert sentences[-1] == {"text": MEDICAL_DISCLAIMER, "citations": []}
 
 
 class TestTemplateAnswers:
-    """QUALITY_PLAN 5.3: biomarker/staging/cycle facts are stated by code, not paraphrased."""
+    """QUALITY_PLAN 5.3: biomarker/staging/cycle facts are stated by code, sent at once, no model call."""
     FACTS = [
         {"patient_id": "patient_a", "evidence_id": "patient_a__report_0008__page_8__chunk_0",
          "text": "HER2/neu: recorded as Negative (1+) (2017-01-12). Value(s) quoted exactly as documented.",
@@ -206,23 +135,14 @@ class TestTemplateAnswers:
     ]
 
     @patch("services.orchestrate.chat")
-    def test_staff_view_is_code_only(self, mock_chat):
-        ans, cites = generate_answer("HER2 status?", self.FACTS, mode="group")
+    def test_template_facts_are_code_only(self, mock_chat):
+        ans, cites = generate_answer("HER2 status?", self.FACTS)
         mock_chat.assert_not_called()
-        assert "Negative (1+) (2017-01-12)" in ans and "quoted exactly" not in ans
+        assert ans == "- HER2/neu: recorded as Negative (1+) (2017-01-12)."
         assert cites == ["patient_a__report_0008__page_8__chunk_0"]
-
-    @patch("services.orchestrate.chat")
-    def test_patient_explanation_is_kept_only_without_new_numbers(self, mock_chat):
-        mock_chat.return_value = "HER2 negative means a protein is not over-produced."
-        ans, _ = generate_answer("What is my HER2 status?", self.FACTS)
-        assert ans.endswith("not over-produced.")
-        mock_chat.return_value = "Your HER2 score is 3, which is high."
-        ans, _ = generate_answer("What is my HER2 status?", self.FACTS)
-        assert "score is 3" not in ans and "Negative (1+)" in ans
 
     @patch("services.orchestrate.chat")
     def test_a_non_template_fact_uses_the_normal_path(self, mock_chat):
         mock_chat.return_value = "Not documented in the available records."
-        generate_answer("HER2 status?", self.FACTS + [{"patient_id": "patient_a", "evidence_id": "x", "text": "y"}])
-        assert "RETRIEVED EVIDENCE" in mock_chat.call_args.kwargs["messages"][0]["content"]
+        generate_answer("HER2 status?", self.FACTS + [{"patient_id": "patient_a", "evidence_id": "x__y", "text": "y"}])
+        assert "RETRIEVED EVIDENCE" in mock_chat.call_args.kwargs["messages"][-1]["content"]

@@ -333,7 +333,7 @@ Each phase ends with the test suite green.
 | 1 | `DATA_DIR`, ID validation, manifest, page offset, per-document split, atomic writes | Two PDFs for one patient give one continuous patient with stable report IDs. **Done 2026-12-04** (§7.1) |
 | 2 | Job runner, `services/documents.py`, temp logic removed, incremental graph and tree, single Neo4j | A second upload for the same patient extracts only its own pages. **Done 2026-12-04** (§7.2) |
 | 3 | Local per-report summary and gaps | Summary JSON as in §5.5 for A and B. **Done 2026-12-04** (§7.3) |
-| 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence |
+| 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence. **Done 2026-12-04** (§7.4) |
 | 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out" |
 | 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) |
 | 7 | Measurement on both engines | Numbers in §8.4 recorded |
@@ -377,6 +377,17 @@ Each phase ends with the test suite green.
   - The same fact worded differently stays twice (only exact repeats are dropped).
   - Prompt changes wait for that eval.
 - **Not changed yet:** the job's `pages_done` does not count reports during the summary step. `scripts/rebuild_backends.py` still writes A/B summaries with the cloud, now one call per report.
+
+### 7.4 Phase 4 record (2026-12-04)
+- **One patient, one view (`services/orchestrate.py`):** `mode`, `selected_patients`, the patient-view style and its explanation call, and the group prompt are gone. The prompt is written for clinical staff. `answer_question(question, patient_id, history, backend)` defaults to the deployment's engine.
+- **Follow-ups:** retrieval searches the previous user question plus the new one. The answer prompt carries the last two exchanges of `history` (4 messages, each cut to 600 characters) before the evidence and the question.
+- **Streaming (`stream_answer`):** `chat(stream=True)` yields the local model's reply as it is written (`create_chat_completion(stream=True)`), and the model lock is held for that one call only. The reply is cut into sentences: after `. ! ?` unless a citation follows, after a citation when a capital starts the next sentence, or at a line break. A boundary counts once the next character has arrived, so a citation written after the full stop stays with its sentence. Each finished sentence goes through the 5.4 number check. One that passes is sent with its citations taken out of the text (D16; a non-citation bracket such as a `[low]` lab flag stays). One that fails is dropped. If every sentence was dropped, the best-matching evidence is quoted. Template facts are sent at once, written by code, with no model call. The advice disclaimer is added by code. The whole-answer retry is gone. `generate_answer` and `answer_question` collect the same stream, with the citations alongside, for the eval.
+- **API:** `POST /patients/{patient_id}/chat` returns `text/event-stream`: `sentence` events, a `notice` when a document is queued or processing, then `done` with the seconds taken, or an `error` event if the answer fails mid-stream. It returns 409 `no_documents` when no document is processed (including when every document is still queued or running), 400 for a bad id, and 422 for an empty question. `/query` was removed here, because it was built on `mode` and `selected_patients`. `/patients` and `/evidence` stay until phase 5.
+- **Eval:** `eval/run_answer_eval.py` asks the one-patient questions and lists the 5 two-patient questions as skipped.
+- **Checked:** suite 423 passed (the 2 `/query` tests replaced by 4 chat tests; orchestrate tests rewritten for the stream).
+  - **End to end on PageIndex, HTTP, local models:** B pages 33–34 and 36 as two documents. The jobs took 87 s and 123 s, including the summary step, and `/summary` gave the §5.5 shape with 2 gaps. Chat before any upload gave 409. Three chat turns with history gave `sentence` and `done` events; the "Not documented" answers took 9–11 s. Local OCR of these handwritten pages lost "CECT" and read "Bone scan" as "Bonc Scar", so the CT and bone-scan questions were answered "Not documented".
+  - **Sentence by sentence, Patient A** (in process; A's id is not a UUID). First question, cold model: first token 54.8 s, sentences released at 62.0 and 65.6 s. Follow-up "What was the dose?": first token 19.4 s, sentences at 23.7, 28.1 and 33.5 s, each released as the next began. Each passed the number check, and retrieval through the previous question found paclitaxel 250 mg on 12/5/2017.
+- **Not changed yet:** the model is still loaded on the first question (phase 5 warm-up). An uncited sentence is checked against all retrieved evidence, as before. A sentence already sent cannot be withdrawn when a later one is dropped, so an answer can end shorter (measured in phase 7).
 
 ---
 

@@ -178,6 +178,11 @@ def main() -> None:
         wanted = {i.strip() for i in args.ids.split(",") if i.strip()}
         questions = [q for q in questions if q["id"] in wanted]
 
+    # The engine answers about one patient at a time (ENGINE_API_PLAN §6.4): comparisons are not asked.
+    skipped = [q["id"] for q in questions if len(q["patients"]) != 1]
+    questions = [q for q in questions if len(q["patients"]) == 1]
+    if skipped:
+        print(f"Skipped (more than one patient): {', '.join(skipped)}")
     evidence_text = load_evidence_text(sorted({temp.get(p, p) for q in questions for p in q["patients"]}))
     evidence_text = {_as_dataset_id(k, back): v for k, v in evidence_text.items()}
     rows: List[Dict[str, Any]] = []
@@ -198,7 +203,7 @@ def main() -> None:
         row: Dict[str, Any] = {"id": q["id"], "uc": q["uc"], "mode": q["mode"], "patients": q["patients"],
                                "question": q["question"], "not_documented": bool(q.get("not_documented"))}
         try:
-            result = answer_question(q["question"], q["mode"], [temp.get(p, p) for p in q["patients"]], args.backend)
+            result = answer_question(q["question"], temp.get(q["patients"][0], q["patients"][0]), backend=args.backend)
             row["answer"] = _as_dataset_id(result.get("answer", ""), back)
             row["citations"] = [_as_dataset_id(c, back) for c in result.get("citations", [])]
             row["score"] = score_question(q, row["answer"], row["citations"], evidence_text)
