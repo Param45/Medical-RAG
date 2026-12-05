@@ -53,6 +53,7 @@ class TestDispatch:
         messages = mock_chat.call_args.kwargs["messages"]
         assert [m["role"] for m in messages] == ["user", "assistant", "user", "assistant", "user"]
         assert len(messages[0]["content"]) == 600 and "And the dose?" in messages[-1]["content"]
+        assert "8. Earlier turns" in mock_chat.call_args.kwargs["system"]  # the history rule, only with history
 
 
 class TestCitations:
@@ -69,7 +70,7 @@ class TestCitations:
         assert generate_answer("What is my diagnosis?", facts=[]) == ("Not documented in the available records.", [])
 
     @patch("services.orchestrate.chat")
-    def test_one_clinical_view_and_no_citations_in_the_text(self, mock_chat):
+    def test_one_view_and_no_citations_in_the_text(self, mock_chat):
         mock_chat.return_value = "Invasive ductal carcinoma, grade 3 [E1]. Hb 11.5 [E1] [low]."
         facts = FACTS + [{"patient_id": "patient_a", "evidence_id": "patient_a__report_0002__page_2__chunk_0",
                           "text": "Histopathology: IDC grade 3."}]
@@ -77,7 +78,9 @@ class TestCitations:
         assert [s["text"] for s in sentences] == ["Invasive ductal carcinoma, grade 3.", "Hb 11.5 [low]."]
         assert sentences[0]["citations"] == [EV]
         system = mock_chat.call_args.kwargs["system"]
-        assert "clinical staff" in system and "PER PATIENT" not in system and "The reader is the patient" not in system
+        # Phase 7: the plain-language style; "clinical staff, be concise" made the 7B refuse (ENGINE_API_PLAN §7.7)
+        assert "The reader is the patient" in system and "clinical staff" not in system and "PER PATIENT" not in system
+        assert "Earlier turns" not in system  # no history, no history rule
         assert mock_chat.call_args.kwargs["stream"] is True
 
 

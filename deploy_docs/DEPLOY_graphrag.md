@@ -47,7 +47,7 @@ Then open http://localhost:8000/docs, click **Authorize** and enter the same key
   - Nothing else. Neo4j's password is generated inside the container on first start, because Neo4j listens on 127.0.0.1 only. Setting `NEO4J_PASSWORD` overrides it on a fresh container.
   - Give the container no `LLM_API_KEY` or `AZURE_OCR_*`. The image refuses external calls anyway.
 - **Port:** 8000. **Health check:** `GET /health`. Ready in about 15 seconds (Neo4j starts first); the model loads in the background after that, and `/health` shows `model_loaded`.
-- **Memory:** plan for about 8 GB: the 7B model takes about 5 GB, Neo4j about 1 GB, and OCR about 1-2 GB while a document is read.
+- **Memory:** plan for about 8 GB: the 7B model takes about 5 GB, Neo4j about 1 GB, and OCR about 1-2 GB while a document is read. The measured peak was 6.2 GiB.
 - **Storage is ephemeral.** A restart or redeploy loses every processed document. `GET /patients/{patient_id}/documents` then returns an empty list and chat answers 409 `no_documents`: the backend sends the PDFs again. Store the summaries on the backend's side.
-- **Speed on CPU (16 threads):** a 40-page record took 43-57 minutes to index, plus about 50 seconds per report for the summary. Answers take about 10-60 seconds to the first sentence.
+- **Speed on CPU (16 threads):** a 36-40 page record, sent as 4 documents, took 56-65 minutes end to end: OCR about 5, the graph 31-38, the summary 19-21 (about 50 seconds per report). Answers took 1.5-2 minutes, with a median of 107 seconds to the first sentence.
 - **Check a deployment** with the mock backend from the main project: `python scripts/mock_backend.py --url <engine URL> --key <key>`.

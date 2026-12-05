@@ -259,9 +259,9 @@ async def upload_document(
     the index (graph or tree) with the new pages only, write the patient's summary, then delete
     the PDF and page images. A new document's pages follow the patient's earlier ones.
 
-    **Time on CPU** (dev machine): OCR and indexing take an estimated 20-60 minutes for a
-    40-page record; the summary adds about 50 seconds per report (23 minutes for a 40-page
-    record). A 3-page document took 1.5-2 minutes."""
+    **Time on CPU** (dev machine, measured): a 36-40 page record sent as 4 documents took 39-44
+    minutes on PageIndex and 56-65 minutes on GraphRAG, of which the summary is about 20 minutes
+    (about 50 seconds per report). A 3-page document took 1.5-2 minutes."""
     pdf_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(pdf_bytes) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -349,9 +349,9 @@ def chat_about_patient(patient_id: str, req: ChatRequest) -> StreamingResponse:
     still being processed (the answer covers the processed ones); `done` `{"seconds"}`; or `error`
     `{"code", "message"}` if the answer fails part-way.
 
-    **Time on CPU** (dev machine, model loaded): about 10-60 s to the first sentence, up to a few
-    minutes in all. Swagger shows the
-    stream only once it has finished; `curl -N` shows it live.
+    **Time on CPU** (dev machine, model loaded): a median of about 2 minutes (GraphRAG) to 3
+    minutes (PageIndex) to the first sentence; a lab-value question answered by code is instant.
+    Swagger shows the stream only once it has finished; `curl -N` shows it live.
 
     **409** `no_documents` if no document of the patient is processed yet."""
     try:

@@ -32,6 +32,14 @@ def test_score_question_flags_polarity_refusal_and_unsupported_numbers():
     assert bad["forbidden_hits"] and bad["invalid_markers"] and bad["unsupported_numbers"] == ["3"]
 
 
+def test_api_answers_have_no_citations_so_numbers_check_against_the_patients_evidence():
+    q = {"question": "What was the ER score?", "expect": ["8/8"], "source_pages": {"patient_a": [8]}}
+    evidence = {"patient_a__report_0008__page_8__chunk_0": "Estrogen receptor-positive(8/8)"}
+    s = score_question(q, "ER positive, 8/8; PR 6/8.", [], evidence, api=True)
+    assert s["recall"] == 1.0 and s["unsupported_numbers"] == ["6"]
+    assert s["n_citations"] is None and s["right_page"] is None
+
+
 def test_question_file_regexes_compile_and_pages_exist():
     spec = json.loads((ROOT / "eval" / "answer_questions.json").read_text(encoding="utf-8"))
     pages = {pid: {p["page"] for p in json.loads((ROOT / "eval" / "facts" / f"{pid}.json")

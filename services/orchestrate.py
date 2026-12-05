@@ -205,7 +205,7 @@ NOT_DOCUMENTED = "Not documented in the available records."
 
 SYSTEM_PROMPT = (
     "You are an expert clinical documentation assistant. "
-    "Your task is to answer the clinician's question about one patient using ONLY the provided facts.\n\n"
+    "Your task is to answer the user's question about one patient using ONLY the provided facts.\n\n"
     "STRICT REQUIREMENTS:\n"
     "1. Answer ONLY based on the facts provided below. Do not invent, extrapolate, or assume facts not explicitly stated. "
     "A drug or treatment named only in a protocol, plan or recommendation was planned, not given: say it was "
@@ -226,10 +226,14 @@ SYSTEM_PROMPT = (
     "6. NUMBERS: Copy every number, unit and date exactly as written in the evidence. "
     "Do not round, convert or recompute them. If you use a fact marked 'low legibility', "
     "say that its values may be misread.\n"
-    "7. STYLE: The reader is clinical staff. Be concise and clinical; do not explain terms.\n"
-    "8. Earlier turns of the conversation are context for what the latest question refers to; "
-    "every claim still comes from the evidence below.\n"
+    # Phase 7 (ENGINE_API_PLAN §7.7): "The reader is clinical staff. Be concise" made the local 7B reply
+    # "Not documented" over evidence that answered (recall 0.38); this wording measured 0.59-0.62.
+    "7. STYLE: The reader is the patient. Use plain language and explain each medical term, "
+    "staging code or abbreviation in a few simple words, without changing any fact.\n"
 )
+# Only with history: present on every question, it too pushed the 7B to refuse (§7.7).
+HISTORY_RULE = ("8. Earlier turns of the conversation are context for what the latest question refers to; "
+                "every claim still comes from the evidence below.\n")
 
 # The answer prompt carries the last two exchanges of the conversation (ENGINE_API_PLAN §6.4);
 # more would slow every answer on CPU.
@@ -323,7 +327,9 @@ def _model_sentences(question, facts, history, valid_evidence_ids) -> Iterator[S
         f"--------------------------------\n\n"
         "Provide a concise, cited clinical answer:"
     )
-    messages = _history_messages(history) + [{"role": "user", "content": user_prompt}]
+    earlier = _history_messages(history)
+    messages = earlier + [{"role": "user", "content": user_prompt}]
+    system_prompt = SYSTEM_PROMPT + (HISTORY_RULE if earlier else "")
 
     sent, dropped = 0, []
 
@@ -335,7 +341,7 @@ def _model_sentences(question, facts, history, valid_evidence_ids) -> Iterator[S
         return _sentence(resolved, valid_evidence_ids)
 
     buffer = ""
-    for piece in _ask_stream(messages, SYSTEM_PROMPT):
+    for piece in _ask_stream(messages, system_prompt):
         buffer += piece
         finished, buffer = _complete_sentences(buffer)
         for raw in finished:

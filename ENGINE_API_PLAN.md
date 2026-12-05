@@ -279,7 +279,7 @@ Both engines expose the same contract. Each deployment reports its engine in `/h
 - Both engines use **the same summary builder**, so the comparison between them is about chat.
 
 ### 6.4 Chat
-1. **One patient and one view.** Remove `mode` and `selected_patients`. Always use the clinical-staff style. Drop the group-comparison prompt.
+1. **One patient and one view.** Remove `mode` and `selected_patients`. Always use the clinical-staff style. Drop the group-comparison prompt. *(Changed in phase 7, §7.7: the clinical-staff style made the local model refuse; the chat uses the plain-language style.)*
 2. **Follow-ups:**
    - Retrieval uses the previous question plus the new one. This is cheap, with no extra model call, and lets "and the dose?" still find the drug.
    - The answer prompt includes the last two turns of `history`. More turns would slow the prompt.
@@ -336,7 +336,7 @@ Each phase ends with the test suite green.
 | 4 | Chat: one view, history, follow-up retrieval, sentence streaming | A streamed answer passes the number check sentence by sentence. **Done 2026-12-04** (§7.4) |
 | 5 | New API, Swagger descriptions and examples, API key required, model warm-up | `/docs` shows the full contract, and every call works from "Try it out". **Done 2026-12-04** (§7.5) |
 | 6 | Docker, entrypoint, `check_image`, `split_engines`, deploy docs, frontend deleted | Both images build, start empty and pass the mock-backend run (§8) **Done 2026-12-04** (§7.6) |
-| 7 | Measurement on both engines | Numbers in §8.4 recorded |
+| 7 | Measurement on both engines | Numbers in §8.4 recorded **Done 2026-12-05** (§7.7) |
 
 ### 7.1 Phase 1 record (2026-12-04)
 - **Where:** `core/storage.py` holds `data_dir()` (`DATA_DIR`, default `./data`), the id checks, atomic writes and the manifest (`DATA_DIR/manifests/{patient_id}.json`). `services/documents.py` `process_document` adds one PDF to a patient: save it as `raw/{patient_id}/{document_id}.pdf`, render at the next page numbers, OCR the new pages, split them, rebuild the evidence, record the result in the manifest. Phase 2 adds the job runner, the index update, the summary and the clean-up.
@@ -379,7 +379,7 @@ Each phase ends with the test suite green.
 - **Not changed yet:** the job's `pages_done` does not count reports during the summary step. `scripts/rebuild_backends.py` still writes A/B summaries with the cloud, now one call per report.
 
 ### 7.4 Phase 4 record (2026-12-04)
-- **One patient, one view (`services/orchestrate.py`):** `mode`, `selected_patients`, the patient-view style and its explanation call, and the group prompt are gone. The prompt is written for clinical staff. `answer_question(question, patient_id, history, backend)` defaults to the deployment's engine.
+- **One patient, one view (`services/orchestrate.py`):** `mode`, `selected_patients`, the patient-view style and its explanation call, and the group prompt are gone. The prompt is written for clinical staff (reverted to the plain-language style in phase 7, §7.7). `answer_question(question, patient_id, history, backend)` defaults to the deployment's engine.
 - **Follow-ups:** retrieval searches the previous user question plus the new one. The answer prompt carries the last two exchanges of `history` (4 messages, each cut to 600 characters) before the evidence and the question.
 - **Streaming (`stream_answer`):** `chat(stream=True)` yields the local model's reply as it is written (`create_chat_completion(stream=True)`), and the model lock is held for that one call only. The reply is cut into sentences: after `. ! ?` unless a citation follows, after a citation when a capital starts the next sentence, or at a line break. A boundary counts once the next character has arrived, so a citation written after the full stop stays with its sentence. Each finished sentence goes through the 5.4 number check. One that passes is sent with its citations taken out of the text (D16; a non-citation bracket such as a `[low]` lab flag stays). One that fails is dropped. If every sentence was dropped, the best-matching evidence is quoted. Template facts are sent at once, written by code, with no model call. The advice disclaimer is added by code. The whole-answer retry is gone. `generate_answer` and `answer_question` collect the same stream, with the citations alongside, for the eval.
 - **API:** `POST /patients/{patient_id}/chat` returns `text/event-stream`: `sentence` events, a `notice` when a document is queued or processing, then `done` with the seconds taken, or an `error` event if the answer fails mid-stream. It returns 409 `no_documents` when no document is processed (including when every document is still queued or running), 400 for a bad id, and 422 for an empty question. `/query` was removed here, because it was built on `mode` and `selected_patients`. `/patients` and `/evidence` stay until phase 5.
@@ -449,6 +449,99 @@ Each phase ends with the test suite green.
   - On these handwritten pages the summary lines quote the OCR nearly verbatim ("Tumour fixed node -bsetdh obl que fasure likely 1bongn"). Both engines answer the diagnosis "Not documented".
   - One GraphRAG sentence lost its subject most likely because the model wrote an evidence id as the subject ("…was given. [id] mentions a planned treatment…"). The id was stripped and the two sentences ran together.
   - PageIndex is slower to the first sentence here (45 s against 10–22 s), likely because its tree navigation is a model call of its own (not timed separately).
+
+### 7.7 Phase 7 record (2026-12-05)
+**Setup.**
+- Both images, local models only, on the dev machine (16 threads, Docker Desktop with 8 GB).
+- Each engine started empty. `mock_backend.py` uploaded A (36 pages) and B (40 pages) through the API, each cut at report boundaries into 4 documents: A `1-8, 9-14, 15-22, 23-36`, B `1-7, 8-17, 18-27, 28-40`. Every check passed.
+- The 34 single-patient questions were asked over `/chat` with `eval/run_answer_eval.py --url`. The 5 two-patient questions are not asked (§6.4).
+- The API sends no citations, so cited and right-page rates do not apply. Numbers are checked against all of the patient's evidence, copied out of the container.
+- Nothing was measured on Azure: there is no deployment yet.
+
+**First run: recall fell to 0.38–0.39.**
+
+| | PageIndex | GraphRAG |
+|---|---|---|
+| Recall | 0.381 | 0.390 |
+| False refusals | 12 | 11 |
+| Forbidden hits | 0 | 1 |
+| Correct refusals | 5/5 | 4/5 |
+
+**Cause, found by asking the same retrieved facts different ways** (`generate_answer` before phase 4 against now, then one change at a time):
+- Retrieval was not the cause. It brought the right pages (A11: page 1, which says "Free fluid: No ascites."), and the OCR text was clean.
+- The model replied "Not documented in the available records" over them. Neither the question's wording ("my" against "the patient's") nor streaming changed that.
+- The pre-phase-4 code answered B07 correctly in its patient view and refused in its clinical view. The difference is rule 7: "The reader is clinical staff. Be concise and clinical; do not explain terms."
+- Six other style rules (one of them no rule at all) and removing the "reply just 'Not documented'" sentence each fixed one of the tested questions at most.
+- The history rule (8) also tipped A11 into a refusal when no history was sent.
+- The upload baseline (0.59–0.62) had been measured in the patient view.
+
+**Fix (`services/orchestrate.py`), the user's choice:**
+- Rule 7 is again the plain-language style: "The reader is the patient. Use plain language and explain each medical term…".
+- The task line says "the user's question".
+- The history rule is added only when history is sent.
+- Answers therefore address the reader as the patient ("you do not have ascites").
+- Tests check the style and that the history rule is conditional.
+
+**Re-run with the fix:**
+- The images were rebuilt, and each engine's processed data was restored into a fresh container. GraphRAG's Neo4j was refilled from the saved triples with no model calls: A 136, B 104 written.
+- The questions were asked again. Rescored with the engine's evidence: `answers_p7b_*_rs`.
+
+| Through the API | PageIndex | GraphRAG | Upload baseline (in-process) |
+|---|---|---|---|
+| Recall | **0.659** | **0.592** | 0.594 / 0.621 |
+| Forbidden hits | 1 | 0 | 5 / 3 |
+| False refusals | 4 | 6 | 4 / 6 |
+| Correct refusals | 5/5 | 4/5 | 5/5 / – |
+| Number faithfulness | 1.00 | 0.981 | 1.00 / 0.983 |
+| Answer time, mean / median | 159 / 174 s | 97 / 112 s | 156 / 73 s mean |
+| First sentence, median | 167 s | 107 s | – |
+
+- **PageIndex:**
+  - False refusals: A06 (hemoglobin trend), A13 (stage; the OCR reads "T3NoMO"), B08 (echo) and B09 (counts of 9 April 2018).
+  - Its one forbidden hit, B02, states the 2014 HER2-negative result and that it later turned positive; the pattern cannot see the time.
+- **GraphRAG:**
+  - False refusals: A13, A14, A17, B06, B09 and B10.
+  - Its code-written biomarker answer lists junk entries extracted by the local model, such as "Biomarker 'Pleural Effusion'", dated 2004-06-29. The same list answers A19 (HbA1c, not documented), which is its failed refusal. It also holds the two numbers that are not on their pages (6.3 and 67).
+- **Both:** a sentence whose subject was an evidence id loses it when the id is stripped ("…as stated above. provides additional details…").
+
+**Summary eval (new: `eval/run_summary_eval.py`).**
+- Each line is scored against its page in the fact sheets, and the summary as a whole against the `expect`/`forbid` patterns of the diagnosis and treatment questions.
+- "Supported" is approximate: at least half the line's words are in its page's facts.
+- Both engines wrote identical summaries (same OCR, same per-report calls):
+
+| | A | B | Dev reference (cloud-built), A / B |
+|---|---|---|---|
+| Lines supported by their page | 37 / 63 | 64 / 84 | 35 / 41, 20 / 27 |
+| Lines asserting a negated finding | 0 | 1 | 0 / 0 |
+| Expected facts found | 16 / 21 | 12 / 15 | 18 / 21, 14 / 15 |
+| Forbidden (e.g. Herceptin as given) | 0 | 0 | 0 / 0 |
+| Gaps stated | 8 hard pages, 4 undated reports | 14 hard pages, 7 undated reports | – |
+
+- Missed facts:
+  - A: palbociclib, letrozole, EC/epirubicin, tamoxifen and T3N0M0.
+  - B: PR positive, the 2-cycle count and the chest-wall nodule excision.
+- Unsupported lines are mostly OCR fragments copied as written ("R Ca brast", "Plw Pailitaxel Rewineet 1 # 29-12-16") or abbreviations the fact sheet spells out ("MBC").
+- The one negated finding is B page 12, an anaesthesia checklist: "Cough/Hemoptysis", which the page marks absent.
+
+**Times, through the API (first run):**
+
+| | PageIndex A / B | GraphRAG A / B |
+|---|---|---|
+| Whole record (4 documents) | 44.1 / 39.3 min | 64.9 / 55.9 min |
+| Per page | 74 / 59 s | 108 / 84 s |
+| OCR | 5.1 / 4.3 min | 5.2 / 5.0 min |
+| Updating the index | 17.3 / 15.1 min | 38.2 / 31.0 min |
+| Writing the summary | 21.0 / 19.3 min | 20.7 / 19.2 min |
+| Peak container memory | 5.8 GiB | 6.2 GiB |
+
+- The summary step is about 50 s per report on both engines.
+- OCR in the container took about 7–9 s a page, against the 21–33 s noted in §2.2.
+- The deploy docs' speed and memory lines now use these numbers.
+
+**Eval tooling:**
+- `run_answer_eval.py --url/--key` asks a running engine over the API, and `--rescore` keeps that mode.
+- `run_summary_eval.py` is new.
+- Both have tests: suite 445 passed.
 
 ---
 
