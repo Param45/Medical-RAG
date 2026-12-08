@@ -48,7 +48,7 @@ Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KE
 │   ├── split_engines.py     one self-contained deploy folder per engine
 │   ├── check_image.py       the image build's own check (no patient data, local models only)
 │   ├── download_models.py   fetch OCR and GGUF weights
-│   └── run_pipeline_phase1.py, rebuild_backends.py   dev machine: the Patient A/B eval data
+│   └── rebuild_backends.py  dev machine: the Patient A/B eval data
 ├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); neo4j-dev.yml, postgres-dev.yml
 ├── deploy_docs/             DEPLOY_*.md and env examples copied into each deploy folder
 ├── eval/                    extraction and answer evals against hand-transcribed facts

@@ -24,8 +24,6 @@ The `forbidden` list is what makes hallucination measurable rather than assumed.
     python eval/run_extraction_eval.py --label mylabel --n 8
     python eval/run_extraction_eval.py --label qwen7b --model Qwen2.5-7B-Instruct-Q4_K_M.gguf
 
-    bash eval/run_matrix.sh      # the full model comparison, sequentially
-
 Results land in `eval/results/<label>.json`. Each file records the model,
 thread count, context size, grammar and few-shot flags, sampling temperature and
 a **SHA of the exact prompt used**, so a result reconstructs its own conditions
