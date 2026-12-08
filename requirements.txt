@@ -13,3 +13,7 @@
 
 -r requirements-backend.txt
 -r requirements-build.txt
+
+# Dev machine only: scripts/backend_sim.py, the stand-in for the mentor's backend, keeps its
+# patients, PDFs, summaries and chats in PostgreSQL (docker/postgres-dev.yml).
+psycopg[binary]>=3.2

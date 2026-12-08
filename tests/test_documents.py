@@ -187,6 +187,24 @@ def test_jobs_run_one_at_a_time_in_order(data, monkeypatch):
     assert get_job("unknown") is None
 
 
+def test_a_document_sent_while_another_is_processing_is_kept(data, monkeypatch):
+    """A backend sends a patient's documents together: the running job must not write back an old
+    copy of the manifest over the pages reserved meanwhile (found by scripts/backend_sim.py)."""
+    sent = []
+
+    def summarise_and_receive_another(chunks):
+        if not sent:  # doc-2 arrives while doc-1 is in its summary step
+            sent.append(documents._accept(PID, "doc-2", make_pdf(DOC2), "b.pdf"))
+        return _fake_report_summary(chunks)
+
+    monkeypatch.setattr("pipeline.summaries.summarise_report", summarise_and_receive_another)
+    process_document(PID, "doc-1", make_pdf(DOC1), "a.pdf")
+
+    docs = load_manifest(PID)["documents"]
+    assert docs["doc-1"]["status"] == "done"
+    assert docs["doc-2"]["status"] == "queued" and docs["doc-2"]["page_start"] == 4
+
+
 def test_submitting_a_processed_document_makes_no_job(data):
     process_document(PID, "doc-1", make_pdf(DOC1))
     assert submit_document(PID, "doc-1", make_pdf(DOC1))["status"] == "already_processed"

@@ -60,6 +60,27 @@ def _accept(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str) 
     validate_document_id(document_id)
     if not pdf_bytes.startswith(b"%PDF"):
         raise ValueError("The file is not a PDF")
+    with _MANIFEST_LOCK:
+        return _reserve(patient_id, document_id, pdf_bytes, filename)
+
+
+# A manifest is read, changed and written whole, by uploads (request threads) and by the job
+# worker: one writer at a time, each re-reading it, or a running job's old copy would overwrite
+# the documents reserved while it ran.
+_MANIFEST_LOCK = threading.Lock()
+
+
+def _set_doc(patient_id: str, document_id: str, **fields: Any) -> Dict[str, Any]:
+    """Change one document's manifest entry; returns a copy of the entry."""
+    with _MANIFEST_LOCK:
+        manifest = load_manifest(patient_id)
+        doc = manifest["documents"][document_id]
+        doc.update(fields)
+        save_manifest(manifest)
+        return dict(doc)
+
+
+def _reserve(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str) -> Optional[Dict[str, Any]]:
     manifest = load_manifest(patient_id)
     doc = manifest["documents"].get(document_id)
     if doc is not None and doc["status"] == "done":
@@ -109,10 +130,7 @@ def _update_index(patient_id: str) -> Dict[str, Any]:
 def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any]:
     """Process an accepted document, on local models only."""
     with local_only():
-        manifest = load_manifest(patient_id)
-        doc = manifest["documents"][document_id]
-        doc.update(status="processing", error=None)
-        save_manifest(manifest)
+        doc = _set_doc(patient_id, document_id, status="processing", error=None)
         first, last = doc["page_start"], doc["page_end"]
         raw_pdf = _raw_pdf(patient_id, document_id)
         try:
@@ -136,8 +154,7 @@ def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any
             save_patient_summary(build_patient_summary(patient_id, chunks, previous=load_patient_summary(patient_id)))
             progress(_step(7))
         except Exception as e:
-            doc.update(status="failed", error=f"{type(e).__name__}: {e}")
-            save_manifest(manifest)
+            _set_doc(patient_id, document_id, status="failed", error=f"{type(e).__name__}: {e}")
             raise
         finally:
             # D17: page images and the PDF are not kept, whatever happened; a retry is re-sent.
@@ -145,8 +162,8 @@ def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any
             for n in range(first, last + 1):
                 (data_dir() / "pages" / patient_id / f"page_{n}.png").unlink(missing_ok=True)
 
-        doc.update(status="done", reports=[r.report_id for r in reports], processed_at=utc_now())
-        save_manifest(manifest)
+        doc = _set_doc(patient_id, document_id, status="done", reports=[r.report_id for r in reports],
+                       processed_at=utc_now())
         return {**doc, "patient_id": patient_id, "document_id": document_id, "evidence_count": evidence, "index": index}
 
 

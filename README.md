@@ -44,11 +44,12 @@ Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KE
 │   └── orchestrate.py       question → retrieval → answer streamed and checked sentence by sentence
 ├── scripts/
 │   ├── mock_backend.py      plays the backend against a running engine (upload, summary, chat, restart)
+│   ├── backend_sim.py       the mentor's backend with PostgreSQL: every feature of the contract, recovery
 │   ├── split_engines.py     one self-contained deploy folder per engine
 │   ├── check_image.py       the image build's own check (no patient data, local models only)
 │   ├── download_models.py   fetch OCR and GGUF weights
 │   └── run_pipeline_phase1.py, rebuild_backends.py   dev machine: the Patient A/B eval data
-├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); neo4j-dev.yml
+├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); neo4j-dev.yml, postgres-dev.yml
 ├── deploy_docs/             DEPLOY_*.md and env examples copied into each deploy folder
 ├── eval/                    extraction and answer evals against hand-transcribed facts
 ├── tests/                   pytest suite
@@ -84,6 +85,15 @@ Open http://localhost:8000/docs, click **Authorize**, enter the key, then send a
 
 ```bash
 python scripts/mock_backend.py --url http://localhost:8000 --key <key> --pdf data/raw/patient_b.pdf --docs 33-34,36
+```
+
+To test every feature of the contract the way the mentor's backend will use it, `scripts/backend_sim.py` keeps the patients, their PDFs, the summaries and the chats in a local PostgreSQL. It sends a patient's documents together, and re-sends them from the database when the engine has lost them after a restart. Start it on an engine that holds nothing yet:
+
+```bash
+docker compose -f docker/postgres-dev.yml --env-file .env up -d
+python scripts/backend_sim.py setup --quick       # without --quick: A and B in full, 4 PDFs each (2-3 h per engine)
+python scripts/backend_sim.py test --quick --url http://localhost:8000 --key <key> \
+    --restart "docker rm -f medrag && docker run -d --name medrag -p 8000:8000 -e BACKEND_API_KEY=<key> medrag-graph"
 ```
 
 ---

@@ -543,6 +543,61 @@ Each phase ends with the test suite green.
 - `run_summary_eval.py` is new.
 - Both have tests: suite 445 passed.
 
+### 7.8 Backend simulator with PostgreSQL (2026-12-08)
+
+**What was added:**
+- `docker/postgres-dev.yml`: PostgreSQL 17 on `127.0.0.1:5432` (user `medrag`, password `POSTGRES_PASSWORD`, default `medrag-dev`).
+- `scripts/backend_sim.py` plays the mentor's backend:
+  - It keeps patients, their PDFs (bytea), engine jobs, summaries and chat messages in PostgreSQL.
+  - `setup` cuts A and B into documents and stores them. `--quick` uses a separate `mentor_quick` database: A pages 1, 3, 4 as three documents, and B page 36.
+  - `test` sends a patient's documents together, follows the jobs, stores the summaries and chats with history taken from the database. On a 409 it re-sends the documents from PostgreSQL and asks again.
+- `tests/test_backend_sim.py` checks that the demo cuts cover every page once and checks the summary shape. `psycopg[binary]` is added to `requirements.txt`.
+
+**Engine bug found and fixed:**
+- **The bug:** the job worker wrote back its own old copy of the manifest. A document uploaded while another was processing was then lost (KeyError at its job).
+- **The fix:** `services/documents.py` now changes the manifest under one lock, re-reading it each time (`_set_doc`).
+- **Regression test:** `test_a_document_sent_while_another_is_processing_is_kept`.
+- Both images were rebuilt with the fix.
+
+**What the test checks:**
+1. Health.
+2. Requests with no key or a wrong key get 401.
+3. A bad id or a non-PDF gets 400, and over 50 MB gets 413.
+4. An unknown job gets 404, and an empty question gets 422.
+5. The engine starts empty: no documents, summary 404, chat 409.
+6. During processing:
+   - the summary is `processing`;
+   - chat answers with a `notice`;
+   - re-sending a document gets `already_processed`.
+7. The summary is `ready` over the patient's own documents only.
+8. Chat on A:
+   - three follow-up turns with history;
+   - an unanswerable question gets "Not documented";
+   - an advice question gets the disclaimer.
+9. No answer contains a report id or citation.
+10. After a restart:
+    - both patients hold nothing;
+    - the backend re-sends from PostgreSQL;
+    - the summary is rebuilt with the same lines.
+
+**Results (quick set, Docker images, 54 checks each):**
+
+| | GraphRAG | PageIndex |
+|---|---|---|
+| Checks | 54 ok, 0 failed | 54 ok, 0 failed |
+| Whole run | 23.6 min | 17.8 min |
+| Job time per one-page document | 139–254 s | 106–139 s |
+| First chat sentence | 9–95 s | 40–56 s |
+| Restart until healthy | 18 s | 5 s |
+| Summary lines the same after recovery | 7/7 | 7/7 |
+| Container memory at the end | 5.5 GiB | 4.9 GiB |
+
+**Answer quality on the quick set:**
+- With only four pages, the follow-ups are weak:
+  - GraphRAG's "What treatment was given?" repeats the diagnosis.
+  - PageIndex's "When was it given?" gives the PET-CT date.
+- The full set (`setup` without `--quick`, 2–3 h per engine) was not run.
+
 ---
 
 ## 8. Testing without the mentor's backend (D26)
