@@ -1,6 +1,6 @@
 # Engine API Plan: from a Streamlit demo to an API-only engine
 
-Status: plan, 2026-12-04. Nothing in it is built yet. The architecture in §4 was reviewed and accepted by the mentor on 2026-12-04 ([docs/system_architecture.png](docs/system_architecture.png)).
+Status: built, 2026-12-08. Phases 1–7 are done (§7), and both engines pass the PostgreSQL backend simulator (§7.8). Not yet deployed on Azure. The architecture in §4 was reviewed and accepted by the mentor on 2026-12-04 ([docs/system_architecture.png](docs/system_architecture.png)).
 Companions: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) (history up to 2026-11-29; partly out of date, see §2.3) and [QUALITY_PLAN.md](QUALITY_PLAN.md) (quality work, stages 1–7, all done).
 
 ---
