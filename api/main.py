@@ -32,7 +32,7 @@ load_dotenv()
 from core.engine import ENGINE_LABELS, get_engine
 from core.llm_client import local_model_loaded, warm_up_local_model
 from core.storage import load_manifest, validate_patient_id
-from services.documents import get_job, patient_summary, queue_length, submit_document
+from services.documents import combine_files, get_job, patient_summary, queue_length, submit_document
 from services.orchestrate import stream_patient_answer
 
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -241,12 +241,14 @@ def health_check() -> Dict[str, Any]:
 
 
 @api.post("/patients/{patient_id}/documents", tags=["Documents"], status_code=status.HTTP_202_ACCEPTED,
-          response_model=Job, summary="Send one PDF, JPEG or PNG for a patient",
+          response_model=Job, summary="Send one document (a PDF, or one or more JPEG/PNG pages) for a patient",
           responses={200: {"model": AlreadyProcessed, "description": "This document_id is already processed: nothing to do."},
                      **_errors(400, 401, 413)})
 async def upload_document(
     patient_id: str,
-    file: UploadFile = File(..., description="A PDF, or a JPEG or PNG taken as a one-page document; at most 50 MB."),
+    file: List[UploadFile] = File(..., description="A PDF, JPEG or PNG. Send the field several times for one "
+                                  "document made of several files (photos of a multi-page report): their pages "
+                                  "join in the order sent. At most 50 MB in all."),
     document_id: str = Form(..., description="The backend's id for this document, 1-64 characters of [A-Za-z0-9-].",
                             examples=["doc-17"]),
 ) -> Any:
@@ -262,12 +264,15 @@ async def upload_document(
     **Time on CPU** (dev machine, measured): a 36-40 page record sent as 4 documents took 39-44
     minutes on PageIndex and 56-65 minutes on GraphRAG, of which the summary is about 20 minutes
     (about 50 seconds per report). A 3-page document took 1.5-2 minutes."""
-    pdf_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
-    if len(pdf_bytes) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                            detail=f"Uploaded file exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
+    parts: List[bytes] = []
+    for f in file:
+        parts.append(await f.read(_MAX_UPLOAD_BYTES - sum(map(len, parts)) + 1))
+        if sum(map(len, parts)) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                                detail=f"Uploaded files exceed the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
     try:
-        result = submit_document(patient_id, document_id, pdf_bytes, file.filename or "document.pdf")
+        result = submit_document(patient_id, document_id, combine_files(parts),
+                                 ", ".join(f.filename or "document.pdf" for f in file))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if result["status"] == "already_processed":

@@ -159,7 +159,7 @@ Both engines expose the same contract. Each deployment reports its engine in `/h
 - Invalid IDs return 400. This also blocks path traversal, since the IDs become folder names.
 
 ### 5.2 `POST /patients/{patient_id}/documents`
-- **Request:** `multipart/form-data` with `file` (PDF, at most 50 MB, must start with `%PDF`) and `document_id`.
+- **Request:** `multipart/form-data` with `file` (a PDF, JPEG or PNG; repeat it to send several files as one document, their pages joined in the order sent; at most 50 MB in all) and `document_id`.
 - **Responses:**
   - `202 {job_id, patient_id, document_id, status: "queued"}`
   - `200 {status: "already_processed", ...}` if this `document_id` is already held; re-sending is harmless

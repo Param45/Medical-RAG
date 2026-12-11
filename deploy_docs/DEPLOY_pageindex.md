@@ -9,7 +9,7 @@ An API-only engine. The backend sends a patient's PDFs; the engine reads them wi
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | Liveness, engine, whether the model is loaded, queue length (no key needed) |
-| `POST /patients/{patient_id}/documents` | Send one PDF (multipart `file` + `document_id`); answers 202 with a job |
+| `POST /patients/{patient_id}/documents` | Send one document: a PDF, a JPEG or PNG, or several files joined in order by repeating `file` (multipart `file` + `document_id`); answers 202 with a job |
 | `GET /jobs/{job_id}` | Processing status of one document |
 | `GET /patients/{patient_id}/documents` | The documents the engine holds for the patient |
 | `GET /patients/{patient_id}/summary` | The patient's history summary over every processed document |

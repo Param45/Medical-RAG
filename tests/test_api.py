@@ -99,6 +99,20 @@ def test_upload_queues_a_job(mock_submit, engine):
 
 
 @patch("api.main.submit_document")
+def test_several_photos_make_one_document(mock_submit, engine):
+    import fitz
+    mock_submit.return_value = {"job_id": "j1", "patient_id": PID, "document_id": "doc-1", "status": "queued"}
+    photo = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 300, 500), False).tobytes("png")
+    response = client.post(f"/patients/{PID}/documents", data={"document_id": "doc-1"},
+                           files=[("file", ("p1.png", photo, "image/png")), ("file", ("p2.png", photo, "image/png"))])
+    assert response.status_code == 202
+    _, _, pdf, filename = mock_submit.call_args.args
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        assert doc.page_count == 2
+    assert filename == "p1.png, p2.png"
+
+
+@patch("api.main.submit_document")
 def test_resending_a_held_document_is_200(mock_submit):
     mock_submit.return_value = {"patient_id": PID, "document_id": "doc-1", "status": "already_processed"}
     response = client.post(f"/patients/{PID}/documents", files={"file": PDF}, data={"document_id": "doc-1"})
@@ -120,6 +134,10 @@ def test_upload_rejects_bad_ids_and_non_pdfs(patient_id, document_id, content, t
 def test_upload_rejects_oversized_files(mock_submit):
     response = client.post(f"/patients/{PID}/documents", files={"file": ("report.pdf", b"%PDF-1.4" + b"0" * 20)},
                            data={"document_id": "doc-1"})
+    assert response.status_code == 413
+    mock_submit.assert_not_called()
+    two = [("file", ("a.pdf", b"%PDF-1.4", "application/pdf"))] * 2  # 8 + 8 bytes: each fits, together they do not
+    response = client.post(f"/patients/{PID}/documents", files=two, data={"document_id": "doc-1"})
     assert response.status_code == 413
     mock_submit.assert_not_called()
 

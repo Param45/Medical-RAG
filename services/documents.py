@@ -21,7 +21,7 @@ import json
 import queue
 import threading
 import uuid
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core.engine import get_engine
 from core.external import local_only
@@ -86,6 +86,22 @@ def _as_pdf(data: bytes) -> bytes:
             return doc.tobytes()
     except Exception as e:
         raise ValueError(f"The image cannot be read: {e}") from e
+
+
+def combine_files(parts: List[bytes]) -> bytes:
+    """Several files sent as one document (say, photos of a multi-page report): their pages, in
+    the order sent, as one PDF. A single file is returned as is."""
+    if len(parts) == 1:
+        return parts[0]
+    import fitz
+    with fitz.open() as out:
+        for n, part in enumerate(parts, start=1):
+            try:
+                with fitz.open(stream=_as_pdf(part), filetype="pdf") as doc:
+                    out.insert_pdf(doc)
+            except Exception as e:
+                raise ValueError(f"File {n}: {e}") from e
+        return out.tobytes()
 
 
 def _accept(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str) -> Optional[Dict[str, Any]]:

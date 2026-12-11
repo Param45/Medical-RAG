@@ -17,7 +17,7 @@ Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KE
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | Liveness, engine, whether the model is loaded, queue length |
-| `POST /patients/{patient_id}/documents` | Send one PDF, or a JPEG or PNG as a one-page document (multipart `file` + `document_id`); 202 with a job, 200 if already processed |
+| `POST /patients/{patient_id}/documents` | Send one document: a PDF, a JPEG or PNG, or several files joined in order by repeating `file` (multipart `file` + `document_id`); 202 with a job, 200 if already processed |
 | `GET /jobs/{job_id}` | Processing status of one document: step `n/7`, pages read, error |
 | `GET /patients/{patient_id}/documents` | The documents the engine holds for the patient |
 | `GET /patients/{patient_id}/summary` | Diagnosis, treatments and timeline over every processed document, with gaps stated by code |

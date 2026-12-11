@@ -136,6 +136,17 @@ def test_an_image_becomes_a_one_page_pdf_at_its_own_size(fmt):
         documents._as_pdf(image[:8] + b"junk")
 
 
+def test_several_files_join_in_the_order_sent():
+    photo = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 300, 500), False).tobytes("jpg")
+    pdf = documents.combine_files([photo, make_pdf(["page two", "page three"]), photo])
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        assert [doc[i].get_text().strip() for i in range(4)] == ["", "page two", "page three", ""]
+    single = make_pdf(["only"])
+    assert documents.combine_files([single]) is single
+    with pytest.raises(ValueError, match="File 2: The file is not a PDF, JPEG or PNG"):
+        documents.combine_files([photo, b"hello"])
+
+
 @pytest.mark.parametrize("orientation, size, red_corner", [
     (1, (400, 200), (5, 5)),      # as stored: red strip on the left
     (6, (200, 400), (5, 5)),      # turned 90 degrees clockwise: the strip on top
