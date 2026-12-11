@@ -1,5 +1,6 @@
 """ENGINE_API_PLAN phase 1: several documents per patient, one continuous patient, stable report ids."""
 
+import io
 import json
 import threading
 
@@ -133,6 +134,27 @@ def test_an_image_becomes_a_one_page_pdf_at_its_own_size(fmt):
         assert (pix.width, pix.height) == (1200, 1600)
     with pytest.raises(ValueError, match="image cannot be read"):
         documents._as_pdf(image[:8] + b"junk")
+
+
+@pytest.mark.parametrize("orientation, size, red_corner", [
+    (1, (400, 200), (5, 5)),      # as stored: red strip on the left
+    (6, (200, 400), (5, 5)),      # turned 90 degrees clockwise: the strip on top
+    (3, (400, 200), (394, 194)),  # turned 180 degrees: the strip on the right
+    (8, (200, 400), (194, 394)),  # turned 90 degrees anticlockwise: the strip at the bottom
+])
+def test_a_phone_photo_is_turned_upright(orientation, size, red_corner):
+    from PIL import Image
+    img = Image.new("RGB", (400, 200), "white")
+    img.paste((255, 0, 0), (0, 0, 100, 200))
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    out = io.BytesIO()
+    img.save(out, "JPEG", exif=exif)
+    with fitz.open(stream=documents._as_pdf(out.getvalue()), filetype="pdf") as pdf:
+        pix = pdf[0].get_pixmap(dpi=documents._RENDER_DPI)
+    assert (pix.width, pix.height) == size
+    r, g, _ = pix.pixel(*red_corner)
+    assert r > 200 and g < 80
 
 
 def test_a_failed_document_is_recorded(data, monkeypatch):

@@ -16,6 +16,7 @@ The job registry is in memory and the files are on the container's disk (D19): a
 restart, old job ids are unknown and the backend re-sends its PDFs.
 """
 
+import io
 import json
 import queue
 import threading
@@ -56,6 +57,18 @@ def _raw_pdf(patient_id: str, document_id: str):
 _RENDER_DPI = 250  # render_pdf_to_pages' default
 
 
+def _upright(image: bytes) -> bytes:
+    """A phone photo stored sideways with an EXIF orientation tag, turned the way it was taken:
+    PyMuPDF ignores the tag. Re-encoded losslessly, and only when the tag asks for a turn."""
+    from PIL import Image, ImageOps
+    with Image.open(io.BytesIO(image)) as img:
+        if img.getexif().get(0x0112, 1) == 1:
+            return image
+        out = io.BytesIO()
+        ImageOps.exif_transpose(img).save(out, "PNG")
+        return out.getvalue()
+
+
 def _as_pdf(data: bytes) -> bytes:
     """A PDF as is; a JPEG or PNG as a one-page PDF, sized so the render gives back its own pixels
     (PyMuPDF's own conversion assumes 96 dpi, which the render would blow up 2.6 times)."""
@@ -65,6 +78,7 @@ def _as_pdf(data: bytes) -> bytes:
         raise ValueError("The file is not a PDF, JPEG or PNG")
     import fitz
     try:
+        data = _upright(data)
         pix = fitz.Pixmap(data)
         with fitz.open() as doc:
             page = doc.new_page(width=pix.width * 72 / _RENDER_DPI, height=pix.height * 72 / _RENDER_DPI)
