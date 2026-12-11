@@ -241,12 +241,12 @@ def health_check() -> Dict[str, Any]:
 
 
 @api.post("/patients/{patient_id}/documents", tags=["Documents"], status_code=status.HTTP_202_ACCEPTED,
-          response_model=Job, summary="Send one PDF for a patient",
+          response_model=Job, summary="Send one PDF, JPEG or PNG for a patient",
           responses={200: {"model": AlreadyProcessed, "description": "This document_id is already processed: nothing to do."},
                      **_errors(400, 401, 413)})
 async def upload_document(
     patient_id: str,
-    file: UploadFile = File(..., description="The PDF, at most 50 MB."),
+    file: UploadFile = File(..., description="A PDF, or a JPEG or PNG taken as a one-page document; at most 50 MB."),
     document_id: str = Form(..., description="The backend's id for this document, 1-64 characters of [A-Za-z0-9-].",
                             examples=["doc-17"]),
 ) -> Any:
@@ -265,7 +265,7 @@ async def upload_document(
     pdf_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(pdf_bytes) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                            detail=f"Uploaded PDF exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
+                            detail=f"Uploaded file exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
     try:
         result = submit_document(patient_id, document_id, pdf_bytes, file.filename or "document.pdf")
     except ValueError as exc:

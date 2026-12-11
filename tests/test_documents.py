@@ -124,6 +124,17 @@ def test_not_a_pdf_is_refused(data):
         process_document(PID, "doc-1", b"hello")
 
 
+@pytest.mark.parametrize("fmt", ["png", "jpg"])
+def test_an_image_becomes_a_one_page_pdf_at_its_own_size(fmt):
+    image = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 1200, 1600), False).tobytes(fmt)
+    with fitz.open(stream=documents._as_pdf(image), filetype="pdf") as pdf:
+        assert pdf.page_count == 1
+        pix = pdf[0].get_pixmap(dpi=documents._RENDER_DPI)
+        assert (pix.width, pix.height) == (1200, 1600)
+    with pytest.raises(ValueError, match="image cannot be read"):
+        documents._as_pdf(image[:8] + b"junk")
+
+
 def test_a_failed_document_is_recorded(data, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("render failed")

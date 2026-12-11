@@ -53,13 +53,33 @@ def _raw_pdf(patient_id: str, document_id: str):
     return data_dir() / "raw" / patient_id / f"{document_id}.pdf"
 
 
+_RENDER_DPI = 250  # render_pdf_to_pages' default
+
+
+def _as_pdf(data: bytes) -> bytes:
+    """A PDF as is; a JPEG or PNG as a one-page PDF, sized so the render gives back its own pixels
+    (PyMuPDF's own conversion assumes 96 dpi, which the render would blow up 2.6 times)."""
+    if data.startswith(b"%PDF"):
+        return data
+    if not data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+        raise ValueError("The file is not a PDF, JPEG or PNG")
+    import fitz
+    try:
+        pix = fitz.Pixmap(data)
+        with fitz.open() as doc:
+            page = doc.new_page(width=pix.width * 72 / _RENDER_DPI, height=pix.height * 72 / _RENDER_DPI)
+            page.insert_image(page.rect, stream=data)
+            return doc.tobytes()
+    except Exception as e:
+        raise ValueError(f"The image cannot be read: {e}") from e
+
+
 def _accept(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str) -> Optional[Dict[str, Any]]:
     """Check the input, save the PDF and reserve its pages in the manifest (status queued).
     Returns the manifest entry if this document is already processed, else None."""
     validate_patient_id(patient_id)
     validate_document_id(document_id)
-    if not pdf_bytes.startswith(b"%PDF"):
-        raise ValueError("The file is not a PDF")
+    pdf_bytes = _as_pdf(pdf_bytes)
     with _MANIFEST_LOCK:
         return _reserve(patient_id, document_id, pdf_bytes, filename)
 
@@ -221,7 +241,8 @@ _WORKER: Optional[threading.Thread] = None
 def submit_document(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str = "document.pdf") -> Dict[str, Any]:
     """Queue one PDF and return its job. A processed document_id returns its manifest entry with
     status "already_processed" and no job; one already queued or running returns that job.
-    Raises ValueError for a bad id or a file that is not a readable PDF."""
+    A JPEG or PNG is taken as a one-page PDF.
+    Raises ValueError for a bad id or a file that is not a readable PDF, JPEG or PNG."""
     global _WORKER
     with _LOCK:
         for job in _JOBS.values():
