@@ -1,0 +1,28 @@
+# Model weights (4.6 GB): fetched with `python scripts/download_models.py --all`
+models/
+
+# No patient data: the engine starts empty and the backend sends the PDFs.
+# Only the normalization dictionaries are versioned.
+data/*
+!data/normalization/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python caches and environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Logs, editors, OS
+*.log
+*.tmp
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

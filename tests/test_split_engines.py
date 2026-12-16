@@ -22,6 +22,7 @@ def _project(root):
     for name in ("graphrag", "pageindex"):
         for doc in (f"DEPLOY_{name}.md", f"env_{name}.example"):
             (root / "deploy_docs" / doc).write_text(doc)
+    (root / "deploy_docs" / "gitignore").write_text("models/")
     (root / "Dockerfile").write_text("# x\nARG RAG_ENGINE\nFROM engine-${RAG_ENGINE}\n")
 
 
@@ -37,9 +38,13 @@ def test_each_folder_holds_its_engine_only(tmp_path):
         assert data == {"data/normalization/f.py"}  # no patient data
         assert not list(folder.rglob("__pycache__"))
     assert "ARG RAG_ENGINE=graph\n" in (g / "Dockerfile").read_text()
-    assert (p / "DEPLOY.md").read_text() == "DEPLOY_pageindex.md"
+    assert (p / "README.md").read_text() == "DEPLOY_pageindex.md"
+    assert (p / ".gitignore").exists()
 
-    # a re-run removes what the project no longer has
+    # a re-run removes what the project no longer has, and keeps the folder's own repository
+    (g / ".git").mkdir()
+    (g / ".git/HEAD").write_text("x")
     (tmp_path / "graph_backend/retrieve.py").unlink()
     build("graph", tmp_path)
     assert not (g / "graph_backend/retrieve.py").exists()
+    assert (g / ".git/HEAD").exists()

@@ -32,8 +32,7 @@ ENGINES = {"graph": ("graphrag", "graph_backend"), "pageindex": ("pageindex", "p
 COMMON = [
     "api", "core", "pipeline", "services", "config",
     "docker/entrypoint.sh", "scripts/install_ocr_resources.py", "scripts/check_image.py",
-    "scripts/download_models.py", "requirements-backend.txt", ".dockerignore",
-    "README.md",
+    "scripts/download_models.py", "requirements-backend.txt", ".dockerignore", ".gitattributes",
     "models/Qwen2.5-7B-Instruct-Q4_K_M.gguf", "models/OCR", "models/Layout",
     "data/normalization",
 ]
@@ -71,7 +70,8 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
     target = out or root / "deploy" / folder
     docs = root / "deploy_docs"
     files = _files(root, COMMON + [backend])
-    files[Path("DEPLOY.md")] = docs / f"DEPLOY_{folder}.md"
+    files[Path("README.md")] = docs / f"DEPLOY_{folder}.md"
+    files[Path(".gitignore")] = docs / "gitignore"
     files[Path(".env.example")] = docs / f"env_{folder}.example"
 
     for rel, src in files.items():
@@ -94,6 +94,8 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
     # Remove what the project no longer has (an old model, a deleted module).
     for f in sorted(target.rglob("*"), reverse=True):
         rel = f.relative_to(target)
+        if rel.parts[0] == ".git":  # the folder may be its own repository
+            continue
         if f.is_file() and rel not in keep:
             f.unlink()
         elif f.is_dir() and not any(f.iterdir()):
