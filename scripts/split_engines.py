@@ -33,7 +33,7 @@ COMMON = [
     "api", "core", "pipeline", "services", "config",
     "docker/entrypoint.sh", "scripts/install_ocr_resources.py", "scripts/check_image.py",
     "scripts/download_models.py", "requirements-backend.txt", ".dockerignore",
-    "README.md", "PROJECT_OVERVIEW.md",
+    "README.md",
     "models/Qwen2.5-7B-Instruct-Q4_K_M.gguf", "models/OCR", "models/Layout",
     "data/normalization",
 ]

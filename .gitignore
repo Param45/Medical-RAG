@@ -50,3 +50,12 @@ data/eval_runs/
 
 # Generated per-engine deploy folders (scripts/split_engines.py)
 deploy/
+
+# Internal work notes and evals: kept locally, not shipped to the company repository
+ENGINE_API_PLAN.md
+PROJECT_OVERVIEW.md
+QUALITY_PLAN.md
+eval/
+tests/test_answer_eval.py
+tests/test_ocr_eval.py
+tests/test_summary_eval.py

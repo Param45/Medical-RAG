@@ -6,7 +6,6 @@ It ships as two independent builds, one per retrieval engine, behind the same AP
 - **GraphRAG**: the local model extracts facts into a fixed Neo4j schema (bundled inside the image), answered by parameterized Cypher.
 - **PageIndex**: the local model navigates a per-patient tree of report summaries. No database, no embeddings.
 
-Design decisions, the API contract and the work record: [ENGINE_API_PLAN.md](ENGINE_API_PLAN.md). The project's history and earlier quality work: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md), [QUALITY_PLAN.md](QUALITY_PLAN.md).
 
 ---
 
@@ -51,7 +50,6 @@ Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KE
 │   └── rebuild_backends.py  dev machine: the Patient A/B eval data
 ├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); neo4j-dev.yml, postgres-dev.yml
 ├── deploy_docs/             DEPLOY_*.md and env examples copied into each deploy folder
-├── eval/                    extraction and answer evals against hand-transcribed facts
 ├── tests/                   pytest suite
 ├── data/                    patient data (gitignored except data/normalization/)
 ├── models/                  GGUF and OCR weights (gitignored)
@@ -139,5 +137,4 @@ docker build -t medrag-graph deploy/graphrag
 
 ```bash
 pytest -q                                                     # full suite, no network or model needed
-python eval/run_answer_eval.py --label mylabel --backend pageindex   # answer quality (local model, dev data)
 ```
