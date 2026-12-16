@@ -1,0 +1,41 @@
+# Git and version control
+.git
+.gitignore
+
+# Environment files & local secrets (Injected at runtime by Azure)
+.env
+.env.local
+
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+medical_rag/
+.pytest_cache/
+
+# IDE and editors
+.vscode/
+.idea/
+
+# Temporary test logs and caches
+tests/
+scratch/
+
+# No patient data in the image (ENGINE_API_PLAN §6.6): it starts empty and the backend sends
+# the PDFs. Only the normalization dictionaries ship.
+data/*
+!data/normalization/
+
+# Local models other than the one the image runs (e.g. QUALITY_PLAN stage 3 candidates).
+models/*.gguf
+!models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
+
+# Ground truth transcribed from the records: runtime never reads it.
+eval/
+
+# Generated per-engine deploy folders (scripts/split_engines.py): never part of an image
+deploy/
