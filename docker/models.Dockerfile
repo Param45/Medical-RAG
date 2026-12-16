@@ -8,14 +8,18 @@
 ARG DEVICE=cpu
 
 FROM python:3.11-slim AS device-cpu
-ENV TORCH_INDEX=https://download.pytorch.org/whl/cpu \
+# ponytail: pinned because torch 2.16 refuses MinerU's old-format OCR weights; re-test OCR before raising it.
+ENV TORCH_PKGS="torch==2.15.0 torchvision==0.29.2" \
+    TORCH_INDEX=https://download.pytorch.org/whl/cpu \
     LLAMA_INDEX=https://abetlen.github.io/llama-cpp-python/whl/cpu
 
 # CUDA 12.4 runtime; the host needs an NVIDIA driver and the NVIDIA Container Toolkit.
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04 AS device-cuda
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
-ENV TORCH_INDEX=https://download.pytorch.org/whl/cu124 \
+# The cu124 index stops at older torch releases, which still load those weights.
+ENV TORCH_PKGS="torch torchvision" \
+    TORCH_INDEX=https://download.pytorch.org/whl/cu124 \
     LLAMA_INDEX=https://abetlen.github.io/llama-cpp-python/whl/cu124
 
 FROM device-${DEVICE}
@@ -33,7 +37,7 @@ WORKDIR /app
 
 COPY requirements-models.txt .
 RUN pip install --no-cache-dir -U pip wheel && \
-    pip install --no-cache-dir torch torchvision --index-url ${TORCH_INDEX} && \
+    pip install --no-cache-dir ${TORCH_PKGS} --index-url ${TORCH_INDEX} && \
     pip install --no-cache-dir -r requirements-models.txt --extra-index-url ${LLAMA_INDEX}
 
 # magic-pdf's packaged OCR configs predate the PP-OCRv5 weights in models/OCR

@@ -18,14 +18,18 @@ ENGINES = {"graph": ("graphrag", "graph_backend"), "pageindex": ("pageindex", "p
 
 # What an engine image needs, besides the engine's backend and data. Matches the tested images.
 COMMON = [
-    "api", "core", "pipeline", "services", "config",
+    "api", "core", "pipeline", "services",
     "docker/entrypoint.sh", "scripts/check_image.py",
     "requirements-backend.txt", ".dockerignore", ".gitattributes",
     "data/normalization",
 ]
+# Only the GraphRAG build reads receptor status and TNM by code.
+ENGINE_SKIP = {"pageindex": {Path("pipeline/markers.py")}}
 # The models image (docker/models.Dockerfile): the model server, the code it imports and the weights.
 MODELS = [
-    "model_server", "core", "pipeline", "config",
+    "model_server", "config",
+    "core/__init__.py", "core/device_utils.py", "core/llm_client.py", "core/model_client.py", "core/storage.py",
+    "pipeline/__init__.py", "pipeline/ocr.py", "pipeline/scrub.py",
     "scripts/install_ocr_resources.py", "scripts/check_image.py", "scripts/download_models.py",
     "requirements-models.txt", ".gitattributes",
     "models/Qwen2.5-7B-Instruct-Q4_K_M.gguf", "models/OCR", "models/Layout",
@@ -64,6 +68,8 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
     target = out or root / "deploy" / folder
     docs = root / "deploy_docs"
     files = _files(root, COMMON + [backend] if backend else MODELS)
+    for rel in ENGINE_SKIP.get(engine, ()):
+        files.pop(rel, None)
     files[Path("README.md")] = docs / f"DEPLOY_{folder}.md"
     files[Path(".gitignore")] = docs / "gitignore"
     files[Path(".env.example")] = docs / f"env_{folder}.example"
