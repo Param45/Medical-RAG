@@ -6,17 +6,9 @@ import json
 from pathlib import Path
 import pytest
 
-from pipeline.chunk import (
-    Chunk,
-    chunk_all_patients,
-    chunk_patient,
-    chunk_report,
-    source_type_for_page,
-)
+from pipeline.chunk import chunk_report, source_type_for_page
 from pipeline.evidence_store import (
     EvidenceRecord,
-    append_evidence,
-    get_evidence_by_id,
     load_evidence,
     save_evidence_list,
 )
@@ -69,82 +61,6 @@ class TestEvidenceStore:
         loaded = load_evidence("patient_test", evidence_dir=tmp_path)
         assert len(loaded) == 3
         assert loaded[0].evidence_id == records[0].evidence_id
-
-    def test_append_evidence(self, tmp_path):
-        rec1 = EvidenceRecord(
-            evidence_id="patient_test__report_0001__page_1__chunk_0",
-            patient_id="patient_test",
-            report_id="report_0001",
-            report_type="HISTOPATHOLOGY",
-            report_date="2020-01-01",
-            page_number=1,
-            raw_text="Page 1 text",
-            source_type="typed",
-            confidence=0.95,
-            page_image_path="data/pages/patient_test/page_1.png",
-        )
-        append_evidence("patient_test", rec1, evidence_dir=tmp_path)
-        assert len(load_evidence("patient_test", evidence_dir=tmp_path)) == 1
-
-        # Append second record
-        rec2 = EvidenceRecord(
-            evidence_id="patient_test__report_0001__page_2__chunk_0",
-            patient_id="patient_test",
-            report_id="report_0001",
-            report_type="HISTOPATHOLOGY",
-            report_date="2020-01-01",
-            page_number=2,
-            raw_text="Page 2 text",
-            source_type="typed",
-            confidence=0.90,
-            page_image_path="data/pages/patient_test/page_2.png",
-        )
-        append_evidence("patient_test", rec2, evidence_dir=tmp_path)
-        assert len(load_evidence("patient_test", evidence_dir=tmp_path)) == 2
-
-        # Update existing record
-        rec1_updated = EvidenceRecord(
-            evidence_id="patient_test__report_0001__page_1__chunk_0",
-            patient_id="patient_test",
-            report_id="report_0001",
-            report_type="HISTOPATHOLOGY",
-            report_date="2020-01-01",
-            page_number=1,
-            raw_text="Page 1 updated text",
-            source_type="typed",
-            confidence=0.98,
-            page_image_path="data/pages/patient_test/page_1.png",
-        )
-        append_evidence("patient_test", rec1_updated, evidence_dir=tmp_path)
-        loaded = load_evidence("patient_test", evidence_dir=tmp_path)
-        assert len(loaded) == 2
-        assert loaded[0].raw_text == "Page 1 updated text"
-        assert loaded[0].confidence == 0.98
-
-    def test_get_evidence_by_id(self, tmp_path):
-        records = [
-            EvidenceRecord(
-                evidence_id="p1__r1__page_1__chunk_0",
-                patient_id="p1",
-                report_id="r1",
-                report_type="RADIOLOGY_PET_CT",
-                report_date="2019-05-10",
-                page_number=1,
-                raw_text="PET text",
-                source_type="typed",
-                confidence=0.95,
-                page_image_path="data/pages/p1/page_1.png",
-            )
-        ]
-        save_evidence_list("p1", records, evidence_dir=tmp_path)
-
-        res = get_evidence_by_id("p1", "p1__r1__page_1__chunk_0", evidence_dir=tmp_path)
-        assert res is not None
-        assert res.report_type == "RADIOLOGY_PET_CT"
-
-        non_existent = get_evidence_by_id("p1", "unknown__id", evidence_dir=tmp_path)
-        assert non_existent is None
-
 
 class TestSourceTypeHeuristics:
     """Tests for source_type_for_page mapping (SRS FR-5.5.4)."""
@@ -218,11 +134,6 @@ class TestChunking:
             assert "__chunk_" in rec.evidence_id
             assert rec.source_type in {"typed", "tabular_handwritten", "cursive_handwritten"}
             assert 0.0 <= rec.confidence <= 1.0
-
-            # Verify round-trip retrieval
-            retrieved = get_evidence_by_id(patient_id, rec.evidence_id)
-            assert retrieved is not None
-            assert retrieved.evidence_id == rec.evidence_id
 
         # Verify chunk file
         chunks_file = Path("data/reports") / f"{patient_id}_chunks.json"

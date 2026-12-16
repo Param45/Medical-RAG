@@ -1,19 +1,8 @@
-"""
-Medical Records RAG Demo — Retrieval Orchestration & Answer Generation (SRS §8)
+"""Retrieves with the deployment's engine and streams a checked, cited answer."""
 
-One patient, one clinical view: `stream_patient_answer(question, patient_id, history)` retrieves
-with the deployment's engine (GraphRAG or PageIndex) and streams the answer sentence by sentence,
-each checked against the evidence it cites before it is sent (SRS FR-8.1.1–FR-8.2.3,
-ENGINE_API_PLAN §6.4). `answer_question` collects the same stream for the eval.
-
-Maps to BUILD_GUIDE Task 4.1.
-"""
-
-import os
 from pathlib import Path
 import re
 import sys
-import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from dotenv import load_dotenv
 
@@ -57,7 +46,7 @@ def extract_and_filter_citations(
     valid_evidence_ids: Set[str],
 ) -> Tuple[str, List[str]]:
     """
-    Grounding check (SRS FR-8.2.2):
+    Grounding check:
     Extracts citation markers like `[patient_a__report_0001__page_1__chunk_0]` from answer text,
     verifies them against the set of evidence IDs present in retrieved facts,
     and returns the cleaned answer text and list of valid cited evidence IDs in appearance order.
@@ -65,13 +54,7 @@ def extract_and_filter_citations(
     if not answer_text:
         return "", []
 
-    # Bracketed evidence ids, e.g. [patient_a__report_0001__page_1__chunk_0].
-    # The evidence block labels each fact "[Citation ID: <id>]", and the model often
-    # copies that wording, so a bare-id-only pattern silently discarded valid
-    # citations: two answers reported 0 citations while quoting real ids. Optional
-    # label and multiple ids per bracket are both accepted.
-    # Scan each bracketed span and keep every token that is a known evidence id.
-    # This accepts a bare id, a labelled one, and several ids listed in one bracket.
+    # Keep every known evidence id in each bracket: bare, labelled ("Citation ID: ...") or several.
     bracket_pattern = re.compile(r"\[([^\[\]]*)\]")
 
     found_citations: List[str] = []
@@ -90,7 +73,7 @@ def extract_and_filter_citations(
                 found_citations.append(cid)
         if not any("__" in c for c in tokens):
             return bracket.group(0)  # not a citation, e.g. "[sic]"
-        # An invented id is removed rather than shown as a source (QUALITY_PLAN 5.4a).
+        # An invented id is removed rather than shown as a source.
         return f"[{', '.join(dict.fromkeys(valid))}]" if valid else ""
 
     cleaned = bracket_pattern.sub(keep_valid, answer_text)
@@ -107,14 +90,6 @@ FACT_CHARS = 1000
 # Questions about change over time read evidence in date order, not by relevance.
 _CHRONOLOGICAL = re.compile(
     r"trend|over time|improv|progress|timeline|history|chang|sequence|so far|when", re.IGNORECASE)
-
-
-def build_facts_block(
-    facts: List[Dict[str, Any]],
-    budget: int = FACTS_BLOCK_BUDGET,
-    question: str = "",
-) -> str:
-    return render_facts(facts, budget, question)[0]
 
 
 _LABEL = re.compile(r"\bE(\d+)\b")
@@ -226,16 +201,15 @@ SYSTEM_PROMPT = (
     "6. NUMBERS: Copy every number, unit and date exactly as written in the evidence. "
     "Do not round, convert or recompute them. If you use a fact marked 'low legibility', "
     "say that its values may be misread.\n"
-    # Phase 7 (ENGINE_API_PLAN §7.7): "The reader is clinical staff. Be concise" made the local 7B reply
-    # "Not documented" over evidence that answered (recall 0.38); this wording measured 0.59-0.62.
+    # "Be concise" made the 7B answer "Not documented" over evidence that answered.
     "7. STYLE: The reader is the patient. Use plain language and explain each medical term, "
     "staging code or abbreviation in a few simple words, without changing any fact.\n"
 )
-# Only with history: present on every question, it too pushed the 7B to refuse (§7.7).
+# Only with history: present on every question, it too pushed the 7B to refuse.
 HISTORY_RULE = ("8. Earlier turns of the conversation are context for what the latest question refers to; "
                 "every claim still comes from the evidence below.\n")
 
-# The answer prompt carries the last two exchanges of the conversation (ENGINE_API_PLAN §6.4);
+# The answer prompt carries the last two exchanges of the conversation;
 # more would slow every answer on CPU.
 HISTORY_MESSAGES = 4
 HISTORY_CHARS = 600
@@ -284,10 +258,10 @@ def stream_answer(
     history: Optional[List[Dict[str, str]]] = None,
 ) -> Iterator[Sentence]:
     """
-    The answer, one checked sentence at a time (SRS §8.2, ENGINE_API_PLAN §6.4).
+    The answer, one checked sentence at a time.
 
     The local model's reply is read as it is written and cut into sentences. Each finished
-    sentence is checked: every number in it must be in the evidence it cites (QUALITY_PLAN 5.4).
+    sentence is checked: every number in it must be in the evidence it cites.
     A sentence that passes is sent with its citations taken out of the text; one that fails is
     dropped, because text already sent cannot be taken back. If every sentence was dropped, the
     best-matching evidence is quoted instead. Template facts (labs, receptors, staging, cycle
@@ -422,7 +396,7 @@ def retrieve_facts(
     history: Optional[List[Dict[str, str]]] = None,
     backend: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """The deployment's engine retrieves for one patient (SRS FR-8.1.2). A follow-up is searched
+    """The deployment's engine retrieves for one patient. A follow-up is searched
     with the previous question in front of it, so "and the dose?" still finds the drug."""
     backend = (backend or get_engine()).strip().lower()
     if backend not in ("graph", "pageindex"):
@@ -453,9 +427,3 @@ def answer_question(
     backend = backend or get_engine()
     answer, citations = generate_answer(question, retrieve_facts(question, patient_id, history, backend), history)
     return {"answer": answer, "citations": citations, "backend_used": backend}
-
-
-if __name__ == "__main__":
-    for s in stream_patient_answer(sys.argv[1] if len(sys.argv) > 1 else "What is the diagnosis and treatment history?",
-                                   sys.argv[2] if len(sys.argv) > 2 else "patient_a", backend="pageindex"):
-        print(s["text"], s["citations"])

@@ -1,0 +1,13 @@
+# Container settings. Pass them to `docker run -e ...` or your host's settings.
+
+# Required: the key the engines send with every call (their MODEL_SERVER_API_KEY).
+MODEL_SERVER_API_KEY=
+
+# The GGUF in models/ (the image ships only this one).
+LLM_MODEL=Qwen2.5-7B-Instruct-Q4_K_M.gguf
+# Context window in tokens.
+LOCAL_LLM_N_CTX=8192
+# CPU threads. Empty: the container's CPU limit.
+LOCAL_LLM_N_THREADS=
+# Layers on the GPU: -1 all, 0 none. Empty: all when a GPU is found, else 0.
+LOCAL_LLM_N_GPU_LAYERS=

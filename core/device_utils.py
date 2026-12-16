@@ -1,10 +1,4 @@
-"""
-Medical Records RAG — Hardware & Device Utilities
-
-Auto-detects GPU availability (CUDA, NVIDIA, llama.cpp GPU offload) and dynamically
-routes heavy tasks (local LLM inference, MinerU OCR layout/recognition) to GPU
-when available, with seamless, crash-proof fallback to CPU when GPU is absent or disabled.
-"""
+"""GPU detection for the local LLM and OCR, falling back to CPU."""
 
 import json
 import os

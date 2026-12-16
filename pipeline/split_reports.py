@@ -1,14 +1,7 @@
-"""
-Medical Records RAG Demo — Report Boundary Splitting (SRS §5.3)
-
-Splits OCR'd page sequences into individual report sections using
-text-anchor heuristics tuned to the known sample PDFs.
-Maps to BUILD_GUIDE Task 1.5.
-"""
+"""Splits a patient's OCR'd pages into individual reports."""
 
 from dataclasses import asdict, dataclass
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -19,13 +12,12 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 from core.storage import atomic_write_json, data_dir
-from core.patients import all_patient_ids, get_display_label
 
 
 @dataclass
 class ReportSpan:
     """
-    Metadata for a detected report section (SRS §5.3.2).
+    Metadata for a detected report section.
     """
     report_id: str
     report_type: str
@@ -102,12 +94,12 @@ def _date_candidates(text: str) -> List[Tuple[int, str, Optional[int]]]:
 
 def extract_report_date(text: str) -> Optional[str]:
     """
-    The document date of a page (QUALITY_PLAN 2.4): the best-labelled date anywhere on the
+    The document date of a page: the best-labelled date anywhere on the
     page ("Reporting Date" over "Date of Examination" over "Date"), never a registration,
     receipt or admission date; otherwise the first unlabelled date in the opening 600
     characters. Earlier dates win ties, so a history year further down cannot.
 
-    Two-digit years are 20xx up to 79 and 19xx after (SRS §5.3.4). Returns ISO or None.
+    Two-digit years are 20xx up to 79 and 19xx after. Returns ISO or None.
     """
     if not text:
         return None
@@ -295,10 +287,8 @@ def match_report_anchor(text: str) -> Optional[str]:
     return None
 
 
-# Local OCR has no handwriting detector, so uploads never carry is_handwritten. Its
-# confidence stands in for splitting only (QUALITY_PLAN 8.6): below 0.90 marked 30 of the 31
-# handwritten pages and one printed flowsheet (A7); report types on the uploads went from
-# 0.54 to 0.89, against 0.92 with Azure's own handwriting labels.
+# Local OCR has no handwriting detector; for splitting, a page read below this confidence
+# counts as handwritten (it marked 30 of 31 handwritten pages).
 LOCAL_HANDWRITING_CONFIDENCE = 0.90
 
 
@@ -312,7 +302,7 @@ def looks_handwritten(page: Dict) -> bool:
 def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None,
                           pages: Optional[Tuple[int, int]] = None) -> List[ReportSpan]:
     """
-    Split a patient's OCR pages into ReportSpan sections (SRS §5.3.2).
+    Split a patient's OCR pages into ReportSpan sections.
     `pages` (first, last) splits one document only: a report never spans two PDFs, and an
     earlier document's reports, and their page-numbered ids, never change.
     
@@ -362,10 +352,8 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None,
                 reports.append(current_report)
             return ReportSpan(f"report_{page_num:04d}", report_type, page_num, page_num, date)
 
-        # A handwritten page is a clinic note: printed-report anchors would only match the
-        # tests it mentions. A note opening with its own new date is a new visit; one without
-        # a date continues the note (or form) before it.
-        # A table page right after a flowsheet is that flowsheet's next sheet, however poorly read.
+        # A handwritten note opening with a new date is a new visit; without one it continues
+        # the page before. A table page after a flowsheet is that flowsheet's next sheet.
         flowsheet_next = (bool(data.get("is_table")) and current_report is not None
                           and current_report.report_type == "ONCOLOGY_FLOWSHEET")
         if looks_handwritten(data) and not flowsheet_next:
@@ -433,39 +421,3 @@ def save_patient_reports(patient_id: str, reports: List[ReportSpan], output_dir:
     out_file = output_dir / f"{patient_id}.json"
 
     return atomic_write_json(out_file, [r.to_dict() for r in reports])
-
-
-def split_all_reports() -> Dict[str, List[ReportSpan]]:
-    """
-    Process all registered patients, detect report boundaries, and save reports JSON.
-    Prints a summary table to the console.
-    """
-    all_reports: Dict[str, List[ReportSpan]] = {}
-
-    print("\n" + "=" * 80)
-    print("Medical Records RAG Demo — Report Splitting Pipeline (Task 1.5)")
-    print("=" * 80)
-
-    for pid in all_patient_ids():
-        display_label = get_display_label(pid)
-        print(f"\nProcessing {pid} ({display_label})...")
-        reports = split_patient_reports(pid)
-        out_path = save_patient_reports(pid, reports)
-        all_reports[pid] = reports
-
-        print(f"Saved {len(reports)} detected reports to {out_path}")
-        print("-" * 80)
-        print(f"{'Report ID':<15} | {'Report Type':<26} | {'Pages':<10} | {'Date':<12}")
-        print("-" * 80)
-        for r in reports:
-            date_str = r.report_date or "N/A"
-            pages_str = f"{r.page_start} - {r.page_end}" if r.page_start != r.page_end else str(r.page_start)
-            print(f"{r.report_id:<15} | {r.report_type:<26} | {pages_str:<10} | {date_str:<12}")
-        print("-" * 80)
-
-    return all_reports
-
-
-if __name__ == "__main__":
-    split_all_reports()
-

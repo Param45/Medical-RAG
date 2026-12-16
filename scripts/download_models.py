@@ -1,9 +1,5 @@
-"""
-Download required MinerU / PDF-Extract-Kit models and local LLM GGUF models.
-Caches models under ./models directory (idempotent, skips if already downloaded).
-"""
+"""Downloads the OCR models and the LLM GGUF into ./models (skips what is there)."""
 
-import sys
 import argparse
 from pathlib import Path
 from huggingface_hub import hf_hub_download

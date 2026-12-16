@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from reportlab.pdfgen import canvas
 
-from pipeline.ingest import discover_patient_pdfs, render_pdf_to_pages, ingest_all
+from pipeline.ingest import render_pdf_to_pages
 
 
 def create_dummy_pdf(output_path: Path, text: str = "Test PDF Page") -> Path:
@@ -31,11 +31,6 @@ class TestIngest(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_discover_patient_pdfs(self):
-        discovered = discover_patient_pdfs(raw_dir=self.raw_dir)
-        self.assertIn("patient_test", discovered)
-        self.assertEqual(discovered["patient_test"], self.pdf_file)
-
     def test_render_pdf_to_pages(self):
         page_paths = render_pdf_to_pages(
             pdf_path=self.pdf_file,
@@ -59,15 +54,6 @@ class TestIngest(unittest.TestCase):
         self.assertEqual(len(page_paths_second), 1)
         self.assertEqual(expected_page.stat().st_mtime, mtime_before)
 
-    def test_ingest_all(self):
-        results = ingest_all(
-            raw_dir=self.raw_dir,
-            output_base_dir=self.pages_dir,
-            dpi=100,
-        )
-        self.assertIn("patient_test", results)
-        self.assertEqual(len(results["patient_test"]), 1)
-        self.assertTrue((self.pages_dir / "patient_test" / "page_1.png").exists())
 
 
 if __name__ == "__main__":

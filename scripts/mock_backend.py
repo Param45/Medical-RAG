@@ -1,16 +1,6 @@
-"""
-Play the mentor's backend against a running engine (ENGINE_API_PLAN §8.2):
+"""Plays the calling backend against a running engine: upload, poll, summary, chat.
 
-    python scripts/mock_backend.py --url http://localhost:8000 --key KEY \\
-        --pdf data/raw/patient_b.pdf --docs 33-34,36 \\
-        --restart "docker rm -f medrag && docker run -d --name medrag ..."
-
-1. Upload each document of a test patient (pages cut from --pdf), 2. poll each job until done,
-3. fetch the summary and save it to a local JSON file (standing in for PostgreSQL), 4. run a
-scripted chat with follow-ups (sending history), printing the stream as it arrives, and
-5. with --restart, restart the engine and check it holds nothing (documents empty, chat 409),
-re-send the PDFs and check it recovers. Times per step, time to first sentence and total
-answer time go to --out. Exits 1 if any check fails.
+    python scripts/mock_backend.py --url http://localhost:8000 --key KEY --pdf data/raw/patient_b.pdf --docs 33-34,36
 """
 
 from __future__ import annotations

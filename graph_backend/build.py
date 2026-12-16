@@ -1,13 +1,4 @@
-"""
-Medical Records RAG Demo — Graph Build & Knowledge Graph Construction (SRS §6.1, §12.1)
-
-Connects to online Neo4j instance, initializes schema constraints, extracts
-entity/relation triples from chunks via LLM, and MERGEs them into the knowledge graph.
-
-Tasks:
-- Task 2.2: Schema initialization (run_schema_init)
-- Task 2.3: Graph construction (extract_triples, write_triples_to_neo4j, build_graph_for_patient)
-"""
+"""Builds the Neo4j knowledge graph: schema, triple extraction by the LLM, and MERGE writes."""
 
 import json
 import os
@@ -15,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 
 # Ensure project root is in sys.path
@@ -31,9 +22,8 @@ if hasattr(sys.stdout, "reconfigure"):
 load_dotenv()
 
 from core.storage import atomic_write_json, data_dir as storage_data_dir
-from core.external import external_apis_allowed
-from core.patients import all_patient_ids, get_display_label
-from core.llm_client import chat, parse_json_list, parse_json_object
+from core.patients import get_display_label
+from core.llm_client import chat, parse_json_list
 from pipeline.labs import lab_row_triples, printed_range_flag
 from pipeline.markers import canonical_marker, marker_triples
 from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag, resolve_lab_test_name
@@ -75,8 +65,6 @@ def get_driver(
     return driver
 
 
-
-
 def parse_cypher_statements(cypher_text: str) -> List[str]:
     """
     Parses raw Cypher file content into individual executable statements,
@@ -103,14 +91,7 @@ def parse_cypher_statements(cypher_text: str) -> List[str]:
 
 def run_schema_init(driver=None, schema_path: Optional[Path | str] = None) -> List[str]:
     """
-    Executes schema constraints from schema.cypher against the Neo4j instance (SRS §6.1.2).
-
-    Args:
-        driver: Optional existing Neo4j driver instance. If None, creates a temporary one.
-        schema_path: Path to schema.cypher. Defaults to graph_backend/schema.cypher.
-
-    Returns:
-        List of executed Cypher statements.
+    Executes schema constraints from schema.cypher against the Neo4j instance.
     """
     if schema_path is None:
         schema_path = Path(__file__).parent / "schema.cypher"
@@ -164,81 +145,6 @@ VALID_RELATION_TYPES = {
 }
 
 
-# JSON schema used to constrain local decoding. The enums are the same sets above,
-# so a constrained model cannot emit an off-schema relation or label at all —
-# object_name is required and non-empty, which also rules out the placeholder
-# triples the local model used to pad its reply with until it was truncated.
-# Decomposed extraction. Measured failure: asked for everything at once, the local
-# model enumerates one or two items from a list and stops — Qwen-7B returned 1 fact
-# from a chemo record containing 7, MedGemma missed 4 of 5 premedications and 3 of 5
-# biomarkers. "List every drug given, including premedications" is a tractable
-# instruction where "extract all clinical triples" is not. One narrow pass per
-# category, each with its relation enum restricted so the model cannot drift.
-EXTRACTION_PASSES: List[Dict[str, Any]] = [
-    {
-        "name": "diagnoses",
-        "relations": ["STATES_DIAGNOSIS"],
-        "labels": ["Report", "Diagnosis"],
-        "ask": (
-            "EVERY condition, disease or finding this report states the patient HAS. "
-            "Skip anything the text negates or calls inconclusive."
-        ),
-    },
-    {
-        "name": "procedures",
-        "relations": ["UNDERWENT", "SUGGESTS_TEST"],
-        "labels": ["Patient", "Report", "Procedure", "LabTest"],
-        "ask": (
-            "EVERY procedure, scan, biopsy or operation the patient underwent "
-            "(relation UNDERWENT), and EVERY test advised or planned but not yet done "
-            "(relation SUGGESTS_TEST)."
-        ),
-    },
-    {
-        "name": "medications",
-        "relations": ["ADMINISTERED", "CONTAINS"],
-        "labels": ["Report", "Regimen", "Medication"],
-        "ask": (
-            "EVERY drug administered or prescribed, INCLUDING premedications and "
-            "supportive drugs such as antiemetics and steroids, plus the regimen or "
-            "protocol name if one is written. List each drug as its own triple."
-        ),
-    },
-    {
-        "name": "labs",
-        "relations": ["HAS_RESULT"],
-        "labels": ["Report", "LabResult", "LabTest"],
-        "ask": (
-            "EVERY laboratory test result. object_name is the TEST NAME; put the "
-            "number in properties.value. Where a line pairs two tests with two values "
-            "(\"Blood Urea/Creatinine 26/1.1\"), emit one triple per test. Skip any "
-            "figure whose test name you cannot identify."
-        ),
-    },
-    {
-        "name": "staging_biomarkers",
-        "relations": ["HAS_STAGING", "HAS_BIOMARKER"],
-        "labels": ["Report", "Staging", "Biomarker"],
-        "ask": (
-            "EVERY biomarker or receptor reported, each as its own triple, with its "
-            "polarity in properties.value (positive/negative) exactly as written. "
-            "Include a TNM stage ONLY if the text spells one out; never infer one."
-        ),
-    },
-]
-
-
-def build_pass_schema(pass_spec: Dict[str, Any], max_triples: int) -> Dict[str, Any]:
-    """Extraction schema narrowed to one category's relations and labels."""
-    schema = json.loads(json.dumps(EXTRACTION_JSON_SCHEMA))
-    item = schema["properties"]["triples"]["items"]
-    item["properties"]["relation"]["enum"] = sorted(pass_spec["relations"])
-    item["properties"]["subject_label"]["enum"] = sorted(pass_spec["labels"])
-    item["properties"]["object_label"]["enum"] = sorted(pass_spec["labels"])
-    schema["properties"]["triples"]["maxItems"] = max(1, int(max_triples))
-    return schema
-
-
 def build_extraction_schema(max_triples: int) -> Dict[str, Any]:
     """Extraction schema with the array bounded to `max_triples` items."""
     schema = json.loads(json.dumps(EXTRACTION_JSON_SCHEMA))
@@ -270,10 +176,7 @@ def triple_budget_for(ocr_confidence: Optional[float], text_length: int = 0) -> 
     else:
         budget = max(1, int(ceiling * 0.25))
 
-    # No length-based cap. Text length is a bad proxy for fact density: a flowsheet
-    # line like "Hb 11.0, WBC 10200, Plt 522000" is 30 characters and carries three
-    # facts, so any per-character divisor that constrains noise also truncates dense
-    # clean text. OCR confidence is the signal that actually distinguishes the two.
+    # No length-based cap: short flowsheet lines are dense with facts.
     return budget
 
 
@@ -282,11 +185,7 @@ EXTRACTION_JSON_SCHEMA = {
     "properties": {
         "triples": {
             "type": "array",
-            # An unbounded array is a repetition trap: under greedy sampling the model
-            # kept emitting items until max_tokens, producing 72 "facts" for a chunk
-            # containing 3 (68 of them invented) and taking 11 minutes. The bound makes
-            # the grammar close the array; minItems 0 keeps "nothing here" expressible,
-            # which chunk 6 of the gold set requires.
+            # Bounded: unbounded, greedy sampling repeated invented items until max_tokens.
             "minItems": 0,
             "maxItems": int(os.getenv("EXTRACTION_MAX_TRIPLES") or 12),
             "items": {
@@ -310,16 +209,7 @@ EXTRACTION_JSON_SCHEMA = {
 }
 
 
-# This prompt text is measured. eval/results/FINAL_shipping_config.json was produced
-# by SHA f6dfcb406d35 of this string; changing it invalidates that comparison, so run
-# eval/run_extraction_eval.py again after any edit here.
-#
-# Tried and reverted: scoping rule 5b to diagnoses only, so that a procedure performed
-# or a test advised in an inconclusive report would still be extracted. It read as an
-# obvious improvement and measured as a clear loss — recall 0.423 -> 0.231, F1
-# 0.400 -> 0.250 — for one negation error removed, and it did not recover the chunk it
-# was written for. Prompt edits here have non-local effects: that one also changed the
-# output of two chunks it had nothing to do with.
+# Measured prompt: re-run the extraction eval after any edit (small wording changes moved recall a lot).
 EXTRACTION_SYSTEM_PROMPT = """You are an expert clinical knowledge graph extraction assistant for general and specialized medical records.
 Your task is to extract structured medical entities and relationships from clinical report text into a strict knowledge graph schema.
 
@@ -391,44 +281,7 @@ patient does not have into their record.
 5e. Choose the relation that matches the fact, not the first plausible one. A condition
     the report states is STATES_DIAGNOSIS. A procedure the patient had is UNDERWENT. A
     drug given is ADMINISTERED. A test advised but not yet done is SUGGESTS_TEST.
-    HAS_TREATMENT_PLAN is only for an explicitly documented future plan.
-
-WORKED EXAMPLE
-Chunk text: "CECT Chest: Metastatic carcinoma right breast with ascites. Advised LFT."
-Correct reply:
-{"triples": [
-  {"subject_label": "Report", "subject_name": "report_0001", "relation": "STATES_DIAGNOSIS",
-   "object_label": "Diagnosis", "object_name": "Metastatic Breast Cancer", "properties": {}},
-  {"subject_label": "Report", "subject_name": "report_0001", "relation": "STATES_DIAGNOSIS",
-   "object_label": "Diagnosis", "object_name": "Ascites", "properties": {}},
-  {"subject_label": "Patient", "subject_name": "patient_a", "relation": "UNDERWENT",
-   "object_label": "Procedure", "object_name": "CECT Chest", "properties": {}},
-  {"subject_label": "Report", "subject_name": "report_0001", "relation": "SUGGESTS_TEST",
-   "object_label": "LabTest", "object_name": "Liver Function Test", "properties": {}}
-]}
-4. Output MUST be valid JSON: a list of objects with the exact schema:
-[
-  {
-    "subject_label": "Report" | "Patient" | "Regimen" | "LabResult",
-    "subject_name": "...",
-    "relation": "STATES_DIAGNOSIS" | "UNDERWENT" | "ADMINISTERED" | "CONTAINS" | "HAS_RESULT" | "HAS_STAGING" | "HAS_BIOMARKER" | "SUGGESTS_TEST" | "HAS_CHEMO_ADMIN" | "HAS_MED_ADMIN" | "HAS_TREATMENT_PLAN" | "COMPARED_TO",
-    "object_label": "Diagnosis" | "Procedure" | "Medication" | "Regimen" | "LabResult" | "Staging" | "Biomarker" | "ChemoAdministration" | "MedicationAdministration" | "TreatmentPlan" | "LabTest" | "Report",
-    "object_name": "...",
-    "properties": { ... }
-  }
-]
-"""
-
-
-def _extraction_system_prompt() -> str:
-    """System prompt for extraction, with the worked example optionally removed."""
-    prompt = EXTRACTION_SYSTEM_PROMPT
-    if os.getenv("EXTRACTION_FEW_SHOT", "false").strip().lower() not in ("1", "true", "yes"):
-        # Measured: the worked example cost recall rather than helping it
-        # (Qwen-7B recall 0.308 -> 0.423 with it removed). A short example anchors
-        # the model to a short answer. Off by default; the switch keeps it measurable.
-        prompt = prompt.split("WORKED EXAMPLE")[0].rstrip()
-    return prompt
+    HAS_TREATMENT_PLAN is only for an explicitly documented future plan."""
 
 
 def _unwrap_triples(items: List[Any]) -> List[Dict[str, Any]]:
@@ -449,7 +302,6 @@ def _validate_triples(
 ) -> List[Dict[str, Any]]:
     """
     Drop off-schema, empty and duplicate triples, then apply the evidence budget.
-    Shared by the single-pass and decomposed paths so both enforce one contract.
     """
     valid_triples: List[Dict[str, Any]] = []
     seen = set()
@@ -500,7 +352,7 @@ def extract_triples(
     report_meta: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
     """
-    Extracts structured knowledge graph triples from a chunk using the LLM (SRS §6.1.3).
+    Extracts structured knowledge graph triples from a chunk using the LLM.
     Constrained strictly to the fixed schema. Rejects any triple with off-schema labels/relations.
     """
     patient_id = report_meta.get("patient_id", "patient")
@@ -536,61 +388,11 @@ def extract_triples(
         "Extract all clinical triples matching the schema. Return ONLY valid JSON list of triples."
     )
 
-    # The dev machine's A/B build uses the cloud model; the engine's document jobs run in
-    # local_only(), where this is False, so an uploaded record never leaves the host.
-    use_cloud = external_apis_allowed()
-
-    # One narrow pass per category. MEASURED WORSE, so off by default; kept because
-    # the result is counter-intuitive enough to be worth re-testing on another model.
-    #
-    #                    single-pass F1   decomposed F1   unsupported facts
-    #   Qwen2.5-7B           0.400           0.339           2 -> 8
-    #   MedGemma-4B          0.364           0.194           5 -> 18
-    #
-    # Asking "extract EVERY drug" per category pressures the model to produce
-    # something in each category whether or not the chunk contains one. The
-    # clearest sign: a 126-character fragment of pure OCR noise, which the
-    # single-pass run correctly left empty, yielded 3 invented facts per-category.
-    # Abstention is a capability that per-category prompting destroys.
-    decompose = (
-        not use_cloud
-        and os.getenv("EXTRACTION_DECOMPOSE", "false").strip().lower() in ("1", "true", "yes")
-    )
-    if decompose:
-        collected: List[Dict[str, Any]] = []
-        for spec in EXTRACTION_PASSES:
-            pass_budget = max(1, min(budget, 6))
-            try:
-                reply = chat(
-                    messages=[{"role": "user", "content": _prompt_for(
-                        f"Extract ONLY the following, and nothing else:\n{spec['ask']}\n"
-                        f"Allowed relations: {', '.join(spec['relations'])}.\n"
-                        f"If the chunk contains none, return {{\"triples\": []}}."
-                    )}],
-                    system=_extraction_system_prompt(),
-                    task="build",
-                    use_external=False,
-                    json_schema=build_pass_schema(spec, pass_budget),
-                )
-            except Exception as exc:
-                print(f"  [WARN] {spec['name']} pass failed for {report_id}: {exc}")
-                continue
-
-            kept = _unwrap_triples(parse_json_list(reply))
-            print(f"  [{spec['name']}] {len(kept)} candidate(s) for {report_id}")
-            collected.extend(kept)
-
-        if collected:
-            return _validate_triples(collected, report_id, budget)
-        print(f"  [WARN] No parseable triples in any pass for {report_id}")
-        return []
-
     try:
         response_text = chat(
             messages=[{"role": "user", "content": prompt}],
-            system=_extraction_system_prompt(),
+            system=EXTRACTION_SYSTEM_PROMPT,
             task="build",
-            use_external=use_cloud,
             json_schema=build_extraction_schema(budget),
         )
         if not response_text or not response_text.strip():
@@ -598,11 +400,7 @@ def extract_triples(
 
         parsed = _unwrap_triples(parse_json_list(response_text))
 
-        # Not retried on an empty reply. A grammar does make {"triples": []} a valid
-        # complete answer, and one clean chunk does come back empty — but an
-        # unconstrained retry was measured and recovered nothing on it (identical
-        # recall 0.423 / F1 0.400, one extra model call per empty chunk). The cause is
-        # upstream: the model suppressing a whole chunk, not the grammar.
+        # Not retried on an empty reply: an unconstrained retry recovered nothing.
         if not parsed:
             print(f"  [WARN] No parseable triples in reply for {report_id}")
             return []
@@ -614,83 +412,6 @@ def extract_triples(
         return []
 
 
-VERIFY_SYSTEM_PROMPT = """You check facts extracted from one page of a medical record against that page's text.
-For each numbered fact give a verdict:
-- "keep": the page states this fact about the patient, with this value and date.
-- "drop": the page does not state it; or negates it ("no ascites", "negative for metastasis"); or it is only
-  suspected, equivocal or a differential; or it is a drug, test or procedure the page only plans, advises or lists
-  in a protocol, recorded as given or done (a plan is right only as HAS_TREATMENT_PLAN or SUGGESTS_TEST).
-- "fix": the page states the fact but its value or date is wrong; give "value" and/or "date" exactly as the page writes them.
-Reply with JSON only."""
-
-VERIFY_JSON_SCHEMA = {
-    "type": "object", "required": ["checks"],
-    "properties": {"checks": {"type": "array", "items": {
-        "type": "object", "required": ["fact", "verdict"],
-        "properties": {"fact": {"type": "integer"}, "verdict": {"type": "string", "enum": ["keep", "drop", "fix"]},
-                       "value": {"type": "string"}, "date": {"type": "string"}, "reason": {"type": "string"}}}}},
-}
-
-
-def verify_triples(
-    chunk_text: str,
-    triples: List[Dict[str, Any]],
-    report_meta: Dict[str, Any],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """
-    QUALITY_PLAN 3.1 [build]: a second external-model call checks each extracted fact
-    against its page; dropped facts go, wrong values and dates are corrected. A value the
-    page does not contain is dropped by code first, and a correction must also be on the
-    page. Returns (kept, audit). A failed call keeps the facts as extracted.
-    """
-    from core.answer_check import evidence_number_tokens, number_tokens
-
-    page_numbers = evidence_number_tokens(f"{report_meta.get('report_date') or ''}\n{chunk_text}")
-    on_page = lambda s: number_tokens(str(s or "")) <= page_numbers  # noqa: E731
-    audit: List[Dict[str, Any]] = []
-    candidates = []
-    for t in triples:
-        if on_page((t.get("properties") or {}).get("value")):
-            candidates.append(t)
-        else:
-            audit.append({"triple": t, "verdict": "drop", "reason": "value not on the page (code)"})
-    if not candidates:
-        return [], audit
-
-    listing = "\n".join(
-        f"{i}. {t.get('relation')} {t.get('object_label')} '{t.get('object_name')}' "
-        f"{json.dumps(t.get('properties') or {}, ensure_ascii=False)}" for i, t in enumerate(candidates, 1))
-    try:
-        reply = chat(
-            messages=[{"role": "user", "content": (
-                f"Record date: {report_meta.get('report_date') or 'unknown'}\n\nPAGE TEXT:\n\"\"\"\n"
-                f"{chunk_text[:3500]}\n\"\"\"\n\nFACTS:\n{listing}")}],
-            system=VERIFY_SYSTEM_PROMPT, task="build", use_external=True, json_schema=VERIFY_JSON_SCHEMA,
-            max_retries=2, retry_delay_seconds=4.0)
-        checks = {c.get("fact"): c for c in (parse_json_object(reply) or {}).get("checks") or [] if isinstance(c, dict)}
-    except Exception as exc:
-        print(f"  [WARN] Verification failed for {report_meta.get('report_id')}: {exc}; keeping the facts as extracted")
-        return candidates, audit
-
-    kept = []
-    for i, t in enumerate(candidates, 1):
-        check = checks.get(i) or {"verdict": "keep"}  # unanswered: the extraction stands
-        verdict, reason = check.get("verdict"), check.get("reason", "")
-        if verdict == "fix":
-            fixes = {k: str(check[k]).strip() for k in ("value", "date") if str(check.get(k) or "").strip()}
-            if not fixes or not all(on_page(v) for v in fixes.values()):
-                verdict, reason = "drop", f"correction not on the page: {reason}"
-            else:
-                t = {**t, "properties": {**(t.get("properties") or {}), **fixes}}
-        if verdict == "drop":
-            audit.append({"triple": t, "verdict": "drop", "reason": reason})
-            continue
-        if verdict == "fix":
-            audit.append({"triple": t, "verdict": "fix", "reason": reason})
-        kept.append(t)
-    return kept, audit
-
-
 def write_triples_to_neo4j(
     driver,
     patient_id: str,
@@ -700,7 +421,7 @@ def write_triples_to_neo4j(
     confidence: float,
 ) -> int:
     """
-    Writes extracted triples to Neo4j using idempotent Cypher MERGE statements (SRS §6.1.4).
+    Writes extracted triples to Neo4j using idempotent Cypher MERGE statements.
     Attaches evidence_id and confidence to every relationship.
     Canonicalizes lab/medication names before MERGE to prevent duplicate nodes.
     Computes abnormal_flag on LabResult nodes against static reference ranges.
@@ -1094,7 +815,7 @@ def build_graph_for_patient(
     incremental: bool = False,
 ) -> Dict[str, Any]:
     """
-    Constructs the knowledge graph for a patient sequentially (SRS FR-6.1.5).
+    Constructs the knowledge graph for a patient sequentially.
     Reads chunks from data/reports/{patient_id}_chunks.json.
 
     The triples are saved to triples_cache_path(), keyed by evidence id, so the graph can be
@@ -1119,11 +840,10 @@ def build_graph_for_patient(
     if from_cache:
         if not cache_file.exists():
             raise FileNotFoundError(
-                f"No cached triples at {cache_file}; run scripts/rebuild_backends.py once to extract them."
+                f"No cached triples at {cache_file}; process the patient's documents first."
             )
     cached = json.loads(cache_file.read_text(encoding="utf-8")) if (from_cache or incremental) and cache_file.exists() else {}
     extracted: Dict[str, List[Dict[str, Any]]] = {}
-    verification: Dict[str, List[Dict[str, Any]]] = {}  # dropped and corrected facts, for audit
 
     should_close_driver = False
     if driver is None:
@@ -1159,7 +879,7 @@ def build_graph_for_patient(
                 continue
             parsed_tests = set((chunk.get("metadata") or {}).get("parsed_lab_tests") or [])
             if chunk.get("chunk_type") == "lab_row":
-                # QUALITY_PLAN 2.2: a printed lab result is written by code, no LLM call.
+                # a printed lab result is written by code, no LLM call.
                 triples = lab_row_triples(chunk["metadata"]["lab"], ev.get("result_date") or ev.get("report_date"))
                 extracted[evidence_id] = triples  # so an incremental build knows it is written
             elif from_cache:
@@ -1167,15 +887,12 @@ def build_graph_for_patient(
             else:
                 print(f"[{idx}/{len(chunks_data)}] Extracting triples for {evidence_id} ...", end=" ", flush=True)
                 triples = extract_triples(raw_text, norm_entities, report_meta)
-                if triples and external_apis_allowed():  # QUALITY_PLAN 3.1, the dev machine's A/B build only
-                    triples, checked = verify_triples(raw_text, triples, report_meta)
-                    verification[evidence_id] = checked
                 extracted[evidence_id] = triples
             if parsed_tests:  # the page's printed results already came from its lab_row chunks
                 triples = [t for t in triples if not (t.get("relation") == "HAS_RESULT" and resolve_lab_test_name(
                     str(t.get("object_name") or (t.get("properties") or {}).get("test_name", ""))) in parsed_tests)]
             if chunk.get("chunk_type", "page") in ("page", "table_summary"):
-                # QUALITY_PLAN 2.3: receptor status and TNM from code; the LLM's copies of them are dropped.
+                # receptor status and TNM from code; the LLM's copies of them are dropped.
                 coded = marker_triples(raw_text, ev.get("report_date"))
                 markers = {t["object_name"] for t in coded if t["relation"] == "HAS_BIOMARKER"}
                 staged = any(t["relation"] == "HAS_STAGING" for t in coded)
@@ -1202,11 +919,6 @@ def build_graph_for_patient(
         # Only after every chunk succeeded, so a build that dies midway keeps the old cache.
         if not from_cache:
             atomic_write_json(cache_file, {**cached, **extracted})
-            if external_apis_allowed():  # the fact check ran (A/B build): keep its audit
-                atomic_write_json(cache_file.with_name(f"{patient_id}_verification.json"),
-                                  {k: v for k, v in verification.items() if v})
-            stats["facts_dropped"] = sum(a["verdict"] == "drop" for v in verification.values() for a in v)
-            stats["facts_fixed"] = sum(a["verdict"] == "fix" for v in verification.values() for a in v)
 
     finally:
         if should_close_driver and driver is not None:
@@ -1214,48 +926,3 @@ def build_graph_for_patient(
 
     print(f"Finished {patient_id}: {stats['triples_extracted']} triples extracted, {stats['triples_written']} written.")
     return stats
-
-
-def build_all_patients(driver=None) -> Dict[str, Dict[str, Any]]:
-    """
-    Initializes schema constraints and builds knowledge graph for all registered patients (SRS §6.1).
-    """
-    should_close_driver = False
-    if driver is None:
-        driver = get_driver()
-        should_close_driver = True
-
-    all_stats: Dict[str, Dict[str, Any]] = {}
-
-    try:
-        # Step 1: Ensure constraints exist
-        run_schema_init(driver=driver)
-
-        # Step 2: Build graph for each patient sequentially
-        for p_id in all_patient_ids():
-            stats = build_graph_for_patient(patient_id=p_id, driver=driver)
-            all_stats[p_id] = stats
-
-    finally:
-        if should_close_driver and driver is not None:
-            driver.close()
-
-    print("\n==================================================")
-    print("         KNOWLEDGE GRAPH BUILD COMPLETE           ")
-    print("==================================================")
-    for p_id, stats in all_stats.items():
-        print(f"[{p_id}] Chunks: {stats['total_chunks']}, Extracted: {stats['triples_extracted']}, Written: {stats['triples_written']}")
-        # A build that writes nothing used to look like a success and left an empty
-        # graph that only showed up later as "Not documented in the available records".
-        if stats["total_chunks"] and not stats["triples_written"]:
-            print(
-                f"[{p_id}] WARNING: no facts were written from {stats['total_chunks']} chunks. "
-                "The graph for this patient is EMPTY and every query will come back "
-                "undocumented. Check the extraction warnings above."
-            )
-    print("==================================================")
-    return all_stats
-
-
-if __name__ == "__main__":
-    build_all_patients()

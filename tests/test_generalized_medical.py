@@ -4,27 +4,11 @@ and clinical domains (Cardiology, Endocrinology/Diabetes, Pulmonology, Nephrolog
 Gastroenterology, Neurology, Infectious Diseases, and General Medicine).
 """
 
-from pathlib import Path
-import pytest
 
-from pipeline.normalize import (
-    compute_abnormal_flag,
-    dictionary_match,
-    load_normalization_dictionaries,
-    load_lab_reference_ranges,
-    regex_parsers,
-    canonicalize_lab_name,
-)
+from pipeline.normalize import compute_abnormal_flag, dictionary_match, regex_parsers
 from pipeline.split_reports import match_report_anchor
-from graph_backend.retrieve import classify_intent
-from core.patients import (
-    PATIENTS,
-    get_display_label,
-    all_patient_ids,
-    discover_patients,
-    register_patient,
-    format_patient_label,
-)
+from graph_backend.retrieve import classify_intents
+from core.patients import PATIENTS, get_display_label, register_patient, format_patient_label
 
 
 class TestGeneralizedDictionaryMatch:
@@ -241,17 +225,17 @@ class TestGeneralizedIntentClassification:
     """Verify query intent classification handles general clinical queries."""
 
     def test_cardiac_and_diabetes_queries(self):
-        assert classify_intent("What is my heart disease diagnosis?") == "diagnosis_list"
-        assert classify_intent("List all diabetes and hypertension diagnoses") == "diagnosis_list"
-        assert classify_intent("What is my latest LVEF and ejection fraction?") == "staging_biomarker"
-        assert classify_intent("What is my HbA1c and A1C score?") == "staging_biomarker"
+        assert classify_intents("What is my heart disease diagnosis?")[0] == "diagnosis_list"
+        assert classify_intents("List all diabetes and hypertension diagnoses")[0] == "diagnosis_list"
+        assert classify_intents("What is my latest LVEF and ejection fraction?")[0] == "staging_biomarker"
+        assert classify_intents("What is my HbA1c and A1C score?")[0] == "staging_biomarker"
 
     def test_general_medications_and_cycles(self):
-        assert classify_intent("What medications including aspirin and atorvastatin were given?") == "medication_history"
-        assert classify_intent("How many hemodialysis sessions or cycles has the patient completed?") == "chemo_cycle_status"
+        assert classify_intents("What medications including aspirin and atorvastatin were given?")[0] == "medication_history"
+        assert classify_intents("How many hemodialysis sessions or cycles has the patient completed?")[0] == "chemo_cycle_status"
 
     def test_general_labs_and_vitals(self):
-        assert classify_intent("What are the trends in my sodium, potassium, and troponin levels?") == "lab_trend"
+        assert classify_intents("What are the trends in my sodium, potassium, and troponin levels?")[0] == "lab_trend"
 
 
 class TestDynamicPatientDiscovery:

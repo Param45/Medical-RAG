@@ -1,19 +1,9 @@
-"""
-Medical Records RAG Demo — PageIndex Tree Build (SRS §7.1, §12.2)
-
-Builds a 3-level tree per patient (Patient -> Report -> Page) with
-LLM-generated summaries at non-leaf nodes. Persisted as local JSON files
-under data/pageindex/{patient_id}.json.
-
-Maps to BUILD_GUIDE Task 3.1.
-"""
+"""Builds the PageIndex tree per patient (Patient -> Report -> Page) with LLM summaries."""
 
 import json
-import os
 from pathlib import Path
 import re
 import sys
-import time
 from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 
@@ -34,17 +24,7 @@ from core.engine import neo4j_enabled
 from core.llm_client import chat
 from pipeline.normalize import resolve_lab_test_name
 from pipeline.summaries import checked_summary
-from core.patients import all_patient_ids, get_display_label
-
-
-def _use_cloud_for(patient_id: Optional[str]) -> bool:
-    """
-    The dev machine's A/B build summarises on the cloud model; the engine's document jobs run
-    in local_only(), where the switch reads off, so an uploaded record never leaves the host.
-    A call with no patient stays local too.
-    """
-    from core.external import external_apis_allowed
-    return bool(patient_id) and external_apis_allowed()
+from core.patients import get_display_label
 
 
 def get_default_reports_dir() -> Path:
@@ -65,7 +45,7 @@ def generate_report_summary(
     patient_id: Optional[str] = None,
 ) -> str:
     """
-    Generate a 2-4 sentence clinical summary for a single report (SRS FR-7.1.2).
+    Generate a 2-4 sentence clinical summary for a single report.
     Calls llm_client.chat once with concatenated text of the report's chunks.
     """
     cleaned_text = (text or "").strip()
@@ -101,7 +81,6 @@ def generate_report_summary(
             messages=[{"role": "user", "content": user_prompt}],
             system=system_prompt,
             task="build",
-            use_external=_use_cloud_for(patient_id),
             max_retries=2,
             retry_delay_seconds=4.0,
         ).strip()
@@ -121,7 +100,7 @@ def generate_root_summary(
     report_nodes: List[Dict[str, Any]],
 ) -> str:
     """
-    Generate a 3-5 sentence overall patient history overview (SRS FR-7.1.2).
+    Generate a 3-5 sentence overall patient history overview.
     Calls llm_client.chat once with concatenated report summaries.
     """
     display_label = get_display_label(patient_id)
@@ -159,7 +138,6 @@ def generate_root_summary(
             messages=[{"role": "user", "content": user_prompt}],
             system=system_prompt,
             task="build",
-            use_external=_use_cloud_for(patient_id),
             max_retries=2,
             retry_delay_seconds=4.0,
         ).strip()
@@ -173,7 +151,7 @@ def generate_root_summary(
 
 def extract_impression_and_comparison(text: str) -> Tuple[Optional[str], Optional[str]]:
     """
-    Extract IMPRESSION and COMPARISON sections from report text (Phase 3).
+    Extract IMPRESSION and COMPARISON sections from report text.
     Especially useful for radiology and pathology reports.
     """
     if not text:
@@ -206,7 +184,7 @@ def build_structured_facts(
     chunks_data: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
     """
-    Build a StructuredFacts node for the patient (Phase 3).
+    Build a StructuredFacts node for the patient.
     Pre-computes structured medical facts (chemo cycles, treatment plans,
     lab trends, suggested vs performed tests, medications).
     Attempts to read from Neo4j; falls back to parsing chunks_data if Neo4j is offline.
@@ -226,10 +204,7 @@ def build_structured_facts(
         "biomarkers": [],
     }
 
-    # Attempt to populate from Neo4j.
-    # evidence_id is a property of the relationship, never of the Report node — reading
-    # r.evidence_id yielded None for every row, so every structured fact was uncited and
-    # the answer layer had nothing to ground a citation on.
+    # evidence_id is a property of the relationship, not of the Report node.
     neo4j_success = False
     try:
         # The PageIndex-only build has no graph, so it falls back to chunk scanning.
@@ -338,10 +313,7 @@ def build_structured_facts(
                     "evidence_id": rec.get("evidence_id"),
                 })
 
-            # 6. Biomarkers / receptor status.
-            # Answered from here rather than from page text because polarity is the
-            # one value a reader cannot sanity-check: PageIndex read
-            # "Her2/neu receptor Positive (3)" off a page and answered "Negative".
+            # 6. Biomarkers / receptor status: polarity from here, never from page text.
             b_res = session.run(
                 """
                 MATCH (p:Patient {patient_id: $pid})-[:HAS_REPORT]->(r:Report)-[rel:HAS_BIOMARKER]->(b:Biomarker)
@@ -396,7 +368,7 @@ def build_structured_facts(
                     }
 
     # Without a graph (the PageIndex-only image), printed lab results come from their
-    # parsed lab_row chunks (QUALITY_PLAN 2.1), each with its own date and evidence id.
+    # parsed lab_row chunks, each with its own date and evidence id.
     if not structured_facts["lab_time_series"]:
         for item in chunks_data:
             lab = (item.get("metadata") or {}).get("lab") if item.get("chunk_type") == "lab_row" else None
@@ -418,7 +390,7 @@ def build_tree_for_patient(
     previous: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Build the 3-level PageIndex tree for a patient (SRS §7.1, §12.2).
+    Build the 3-level PageIndex tree for a patient.
     With `previous` (the patient's last tree), a report already in it keeps its summary, so
     a new document costs model calls for its own reports and the root only. Report ids are
     their first page and an earlier document's reports never change (services/documents.py).
@@ -426,13 +398,6 @@ def build_tree_for_patient(
     Tree structure:
     Patient (root) -> Report -> Page/Row (leaf)
     Plus synthetic StructuredFacts node at root level.
-
-    Args:
-        patient_id: Identifier of the patient (e.g., 'patient_a')
-        reports_dir: Optional path to data/reports/ directory
-
-    Returns:
-        Dict matching SRS §12.2 PageIndex tree schema.
     """
     if reports_dir is None:
         reports_dir = get_default_reports_dir()
@@ -519,7 +484,7 @@ def build_tree_for_patient(
         # Extract impression and comparison for radiology/pathology
         impression, comparison = extract_impression_and_comparison(concat_report_text)
 
-        # Generate report summary via LLM (SRS FR-7.1.2), unless the previous tree has it
+        # Generate report summary via LLM, unless the previous tree has it
         reused = report_id in old_summaries
         report_summary = old_summaries[report_id] if reused else generate_report_summary(
             report_id=report_id,
@@ -541,14 +506,10 @@ def build_tree_for_patient(
         }
         report_nodes.append(report_node)
 
-        # Small pacing sleep to prevent rate-limit bursts on free tiers
-        if not reused and _use_cloud_for(patient_id) and "pytest" not in sys.modules:
-            time.sleep(1.5)
-
     # Build StructuredFacts synthetic node
     structured_facts_node = build_structured_facts(patient_id, chunks_data)
 
-    # Generate root summary via LLM across all report summaries (SRS FR-7.1.2)
+    # Generate root summary via LLM across all report summaries
     root_summary = generate_root_summary(patient_id, report_nodes)
 
     tree = {
@@ -571,7 +532,7 @@ def save_tree(
     pageindex_dir: Optional[Path] = None,
 ) -> Path:
     """
-    Save the PageIndex tree to data/pageindex/{patient_id}.json (SRS FR-7.1.4).
+    Save the PageIndex tree to data/pageindex/{patient_id}.json.
     """
     if pageindex_dir is None:
         pageindex_dir = get_default_pageindex_dir()
@@ -588,7 +549,7 @@ def build_pageindex_for_patient(
     incremental: bool = False,
 ) -> Dict[str, Any]:
     """
-    Build and save PageIndex tree for a single patient (SRS §7.1). incremental=True reuses
+    Build and save PageIndex tree for a single patient. incremental=True reuses
     the saved tree's report summaries (see build_tree_for_patient).
     """
     tree_file = Path(pageindex_dir or get_default_pageindex_dir()) / f"{patient_id}.json"
@@ -596,46 +557,3 @@ def build_pageindex_for_patient(
     tree = build_tree_for_patient(patient_id, reports_dir=reports_dir, previous=previous)
     save_tree(patient_id, tree, pageindex_dir=pageindex_dir)
     return tree
-
-
-def build_all_pageindexes(
-    reports_dir: Optional[Path] = None,
-    pageindex_dir: Optional[Path] = None,
-) -> Dict[str, Dict[str, Any]]:
-    """
-    Build and save PageIndex trees sequentially for all registered patients (SRS §7.1).
-    """
-    patient_ids = all_patient_ids()
-    results: Dict[str, Dict[str, Any]] = {}
-
-    print("=" * 60)
-    print("STAGE: PAGEINDEX TREE BUILD (SRS §7.1)")
-    print(f"Target patients: {', '.join(patient_ids)}")
-    print("=" * 60)
-
-    start_time = time.time()
-
-    for idx, pid in enumerate(patient_ids, 1):
-        print(f"\n[{idx}/{len(patient_ids)}] Building PageIndex tree for {get_display_label(pid)} ({pid})...")
-        t0 = time.time()
-        tree = build_tree_for_patient(pid, reports_dir=reports_dir)
-        saved_path = save_tree(pid, tree, pageindex_dir=pageindex_dir)
-        dt = time.time() - t0
-
-        report_count = len(tree.get("root", {}).get("children", []))
-        total_pages = sum(
-            len(r.get("children", [])) for r in tree.get("root", {}).get("children", [])
-        )
-
-        print(f"  [OK] Saved tree to {saved_path} in {dt:.1f}s")
-        print(f"  [OK] Root summary: {tree.get('root', {}).get('summary')[:100]}...")
-        print(f"  [OK] Reports: {report_count}, Pages/Leaves: {total_pages}")
-        results[pid] = tree
-
-    total_time = time.time() - start_time
-    print(f"\nPageIndex tree build completed for all patients in {total_time:.1f}s.")
-    return results
-
-
-if __name__ == "__main__":
-    build_all_pageindexes()

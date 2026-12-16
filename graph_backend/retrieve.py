@@ -1,14 +1,5 @@
-"""
-Medical Records RAG Demo — Graph Retrieval Engine (SRS §6.2)
+"""GraphRAG retrieval: Cypher templates chosen by intent, with a keyword-search fallback."""
 
-Provides parameterized Cypher templates for common clinical question categories,
-an intent classifier, LLM-generated Cypher fallback for open-ended queries,
-and a unified `retrieve(question, patient_ids)` entry point.
-
-Maps to BUILD_GUIDE Task 2.4 and SRS FR-6.2.1–FR-6.2.4.
-"""
-
-import json
 from pathlib import Path
 import re
 import sys
@@ -69,7 +60,7 @@ def get_lab_trend(
     driver=None,
 ) -> List[Dict[str, Any]]:
     """
-    Retrieves timeline of LabResult values for a patient and optional test name (SRS §6.2.1).
+    Retrieves timeline of LabResult values for a patient and optional test name.
     """
     should_close_driver = False
     if driver is None:
@@ -117,7 +108,7 @@ def get_diagnoses(
     driver=None,
 ) -> List[Dict[str, Any]]:
     """
-    Retrieves all diagnoses documented for a patient (SRS §6.2.1).
+    Retrieves all diagnoses documented for a patient.
     """
     should_close_driver = False
     if driver is None:
@@ -162,7 +153,7 @@ def get_medication_history(
     driver=None,
 ) -> List[Dict[str, Any]]:
     """
-    Retrieves all medications, chemotherapy regimens, and procedures for a patient (SRS §6.2.1).
+    Retrieves all medications, chemotherapy regimens, and procedures for a patient.
     """
     should_close_driver = False
     if driver is None:
@@ -264,7 +255,7 @@ def get_staging_and_biomarkers(
     driver=None,
 ) -> List[Dict[str, Any]]:
     """
-    Retrieves TNM Staging and Biomarkers (ER, PR, HER2, Ki-67) for a patient (SRS §6.2.1).
+    Retrieves TNM Staging and Biomarkers (ER, PR, HER2, Ki-67) for a patient.
     """
     should_close_driver = False
     if driver is None:
@@ -624,7 +615,7 @@ def get_lab_template_facts(
     driver=None,
 ) -> Optional[List[Dict[str, Any]]]:
     """
-    QUALITY_PLAN 5.3: the tests the question names (on its date, unless a trend), as template
+    The tests the question names (on its date, unless a trend), as template
     facts stated by code with one citation per result. None when the question names no test.
     """
     should_close_driver = driver is None
@@ -706,11 +697,6 @@ def get_specific_lab_value(
             driver.close()
 
     return results
-
-
-def classify_intent(question: str) -> str:
-    """Primary intent for `question` (first match of `classify_intents`)."""
-    return classify_intents(question)[0]
 
 
 def classify_intents(question: str) -> List[str]:
@@ -822,7 +808,7 @@ def classify_intents(question: str) -> List[str]:
         "specific_lab_value", "lab_trend", "diagnosis_list",
         "medication_history", "staging_biomarker", "open_ended",
     ]
-    # The local model's decoding is held to the valid names (QUALITY_PLAN 4.4).
+    # The local model's decoding is held to the valid names.
     schema = {"type": "object", "properties": {"intent": {"type": "string", "enum": valid_intents}},
               "required": ["intent"]}
     try:
@@ -845,16 +831,7 @@ def retrieve(
     driver=None,
 ) -> List[Dict[str, Any]]:
     """
-    Main retrieval entry point for the GraphRAG backend (SRS FR-6.2.1–FR-6.2.4).
-
-    Args:
-        question: Clinical question asked by user.
-        patient_ids: List of scoped patient IDs (one for Individual mode, one/more for Group mode).
-        driver: Optional existing Neo4j driver.
-
-    Returns:
-        Flat list of facts dicts matching the SRS §8.1 facts contract:
-        `[{"text": str, "patient_id": str, "evidence_id": str, "confidence": float}, ...]`
+    Main retrieval entry point for the GraphRAG backend.
     """
     if not patient_ids:
         return []
@@ -865,7 +842,7 @@ def retrieve(
     all_facts: List[Dict[str, Any]] = []
     lab_templated: Dict[str, Optional[List[Dict[str, Any]]]] = {}
 
-    # Loop per patient_id (SRS FR-6.2.4)
+    # Loop per patient_id
     for p_id in patient_ids:
         p_driver = driver or get_driver()
         p_should_close = (driver is None)
@@ -894,7 +871,7 @@ def retrieve(
 
                 elif intent in ("specific_lab_value", "lab_trend") and (templated := lab_templated.setdefault(
                         p_id, get_lab_template_facts(p_id, question, "lab_trend" in intents, p_driver))) is not None:
-                    all_facts.extend(templated)  # QUALITY_PLAN 5.3: stated by code, cited per result
+                    all_facts.extend(templated)  # stated by code, cited per result
 
                 elif intent == "specific_lab_value":
                     # Extract test name and date hints
@@ -945,11 +922,9 @@ def retrieve(
             if p_should_close and p_driver is not None:
                 p_driver.close()
 
-        # Source passages from the record text: the whole answer when no intent
-        # covered the question (model-written Cypher was the old fallback, and on
-        # failure it answered "Not documented" while the text held the answer),
-        # and context the bare graph facts lack otherwise.
-        all_facts.extend(summary_facts(p_id, question))  # QUALITY_PLAN 3.2
+        # Source passages from the record text: the whole answer when no intent matched,
+        # otherwise context the bare graph facts lack.
+        all_facts.extend(summary_facts(p_id, question))
         # A matching page is kept even when graph facts came from it: their 300-character
         # excerpts are often the page header, and the page text holds the findings asked about.
         k = 3 if "open_ended" not in intents else 5
@@ -966,15 +941,3 @@ def retrieve(
         deduped.append(f)
 
     return attach_source_text(deduped)
-
-
-if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        query_text = sys.argv[1]
-    else:
-        query_text = "What is my diagnosis and health progress?"
-
-    retrieved = retrieve(query_text, ["patient_a"])
-    print(f"\nRetrieved {len(retrieved)} facts for '{query_text}':")
-    for f in retrieved[:5]:
-        print(f"  - [{f['patient_id']}] {f['text']} (evidence: {f['evidence_id']}, conf: {f['confidence']:.2f})")

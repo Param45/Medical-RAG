@@ -8,12 +8,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from pipeline.normalize import resolve_lab_test_name
-from graph_backend.retrieve import (
-    classify_intent,
-    classify_intents,
-    get_improvement_trend,
-)
-from services.orchestrate import build_facts_block, extract_and_filter_citations, render_facts, resolve_labels
+from graph_backend.retrieve import classify_intents, get_improvement_trend
+from services.orchestrate import extract_and_filter_citations, render_facts, resolve_labels
 from pageindex_backend.retrieve import resolve_structured_query
 
 
@@ -83,7 +79,7 @@ class TestMultiIntent:
         assert "medication_history" in intents
 
     def test_single_intent_wrapper_is_unchanged(self):
-        assert classify_intent("What is my diagnosis and treatment history?") == "diagnosis_list"
+        assert classify_intents("What is my diagnosis and treatment history?")[0] == "diagnosis_list"
 
     def test_unmatched_question_falls_back(self, monkeypatch):
         monkeypatch.setattr(
@@ -99,14 +95,14 @@ class TestFactsBlockBudget:
             [{"patient_id": "patient_a", "evidence_id": f"a{i}", "text": "A" * 900} for i in range(40)]
             + [{"patient_id": "patient_b", "evidence_id": f"b{i}", "text": "B" * 900} for i in range(40)]
         )
-        block = build_facts_block(facts, budget=4000)
+        block = render_facts(facts, budget=4000)[0]
 
         assert "(patient_a)" in block
         assert "(patient_b)" in block
         assert len(block) <= 4000 + 2000  # one overshooting line per patient at most
 
     def test_empty_facts_give_an_empty_block(self):
-        assert build_facts_block([]) == ""
+        assert render_facts([])[0] == ""
 
 
 class TestStructuredFactsAreNotFabricated:

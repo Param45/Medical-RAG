@@ -4,22 +4,11 @@ Tests canonicalization, abnormal flag computation, deterministic Cypher retrieva
 StructuredFacts node build, structured query resolution, and orchestration enhancements.
 """
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-import pytest
+from unittest.mock import MagicMock
 
 from pipeline.normalize import canonicalize_lab_name, compute_abnormal_flag
-from graph_backend.retrieve import (
-    get_chemo_cycle_status,
-    get_suggested_vs_performed,
-    get_improvement_trend,
-    get_specific_lab_value,
-    classify_intent,
-)
-from pageindex_backend.build import (
-    extract_impression_and_comparison,
-    build_structured_facts,
-)
+from graph_backend.retrieve import get_chemo_cycle_status, get_suggested_vs_performed, get_improvement_trend, classify_intents
+from pageindex_backend.build import extract_impression_and_comparison
 from pageindex_backend.retrieve import (
     is_structured_query,
     resolve_structured_query,
@@ -162,10 +151,10 @@ class TestDeterministicGraphRetrieval:
         assert "IMPROVING" in fact_text
 
     def test_classify_intent_new_categories(self):
-        assert classify_intent("Completed 4th round of chemo, how many more remaining?") == "chemo_cycle_status"
-        assert classify_intent("What tests are suggested and which have been performed?") == "suggested_vs_performed"
-        assert classify_intent("Are there any improvements in my health or hemoglobin trend?") == "improvement_trend"
-        assert classify_intent("What was my sugar level on 2018-03-15?") == "specific_lab_value"
+        assert classify_intents("Completed 4th round of chemo, how many more remaining?")[0] == "chemo_cycle_status"
+        assert classify_intents("What tests are suggested and which have been performed?")[0] == "suggested_vs_performed"
+        assert classify_intents("Are there any improvements in my health or hemoglobin trend?")[0] == "improvement_trend"
+        assert classify_intents("What was my sugar level on 2018-03-15?")[0] == "specific_lab_value"
 
 
 class TestPageIndexEnhancements:

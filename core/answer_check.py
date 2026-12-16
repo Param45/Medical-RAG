@@ -1,11 +1,4 @@
-"""
-Checks on a generated answer, in code (QUALITY_PLAN 5.4).
-
-A 7B paraphrases numbers and dates: it rounds, swaps a value for its reference
-range, or invents a date. Every number in a sentence must therefore occur in the
-evidence that sentence cites (an uncited sentence: in any retrieved evidence).
-The answer eval scores answers with the same functions.
-"""
+"""Checks a generated answer in code: every number in a sentence must occur in the evidence it cites."""
 
 from __future__ import annotations
 

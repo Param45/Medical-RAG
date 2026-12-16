@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from graph_backend.retrieve import (
-    classify_intent,
+    classify_intents,
     get_lab_trend,
     get_diagnoses,
     get_medication_history,
@@ -20,25 +20,25 @@ class TestClassifyIntent:
     """Tests for classify_intent keyword matching and fallback."""
 
     def test_classify_lab_trend(self):
-        assert classify_intent("What is my hemoglobin and platelet trend?") == "lab_trend"
-        assert classify_intent("Show me creatinine and bilirubin lab values") == "lab_trend"
+        assert classify_intents("What is my hemoglobin and platelet trend?")[0] == "lab_trend"
+        assert classify_intents("Show me creatinine and bilirubin lab values")[0] == "lab_trend"
 
     def test_classify_diagnosis_list(self):
-        assert classify_intent("What diseases was I suffering from in the last year?") == "diagnosis_list"
-        assert classify_intent("List all my cancer diagnoses") == "diagnosis_list"
+        assert classify_intents("What diseases was I suffering from in the last year?")[0] == "diagnosis_list"
+        assert classify_intents("List all my cancer diagnoses")[0] == "diagnosis_list"
 
     def test_classify_medication_history(self):
-        assert classify_intent("What chemotherapy and medications have I received?") == "medication_history"
-        assert classify_intent("What surgery or procedure did I undergo?") == "medication_history"
+        assert classify_intents("What chemotherapy and medications have I received?")[0] == "medication_history"
+        assert classify_intents("What surgery or procedure did I undergo?")[0] == "medication_history"
 
     def test_classify_staging_biomarker(self):
-        assert classify_intent("Which patients have HER2-positive status documented?") == "staging_biomarker"
-        assert classify_intent("What is my TNM staging and ER/PR receptor status?") == "staging_biomarker"
+        assert classify_intents("Which patients have HER2-positive status documented?")[0] == "staging_biomarker"
+        assert classify_intents("What is my TNM staging and ER/PR receptor status?")[0] == "staging_biomarker"
 
     @patch("graph_backend.retrieve.chat")
     def test_classify_intent_llm_fallback(self, mock_chat):
         mock_chat.return_value = "lab_trend"
-        res = classify_intent("Can you check the numbers from my blood draw?")
+        res = classify_intents("Can you check the numbers from my blood draw?")[0]
         assert res == "lab_trend"
 
 

@@ -1,16 +1,9 @@
-"""
-Medical Records RAG Demo — PDF Ingestion (SRS §5.1, FR-5.1.1–FR-5.1.4)
-
-Reads PDFs from data/raw/, renders each page to a PNG image at 250 DPI under
-data/pages/{patient_id}/page_{n}.png (1-indexed).
-Sequential processing with progress logging.
-"""
+"""Renders PDF pages to PNG images."""
 
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 import os
 import shutil
-import sys
 from pdf2image import convert_from_path
 
 from core.storage import data_dir
@@ -63,26 +56,6 @@ def _find_poppler_path() -> Optional[str]:
     return None
 
 
-def discover_patient_pdfs(raw_dir: str | Path | None = None) -> Dict[str, Path]:
-    """
-    Scans raw_dir for PDF files and returns a dictionary mapping patient_id to pdf Path.
-    patient_id is derived from the filename stem (e.g. patient_a.pdf -> 'patient_a').
-    Does not hardcode 'exactly two files'.
-    """
-    raw_path = Path(raw_dir) if raw_dir is not None else data_dir() / "raw"
-    if not raw_path.exists():
-        return {}
-
-    pdf_map: Dict[str, Path] = {}
-    for file_path in sorted(raw_path.iterdir()):
-        if file_path.is_file() and file_path.suffix.lower() == ".pdf":
-            patient_id = file_path.stem.lower()
-            if not patient_id.startswith("_") and not patient_id.startswith("temp_") and not patient_id.startswith("user_"):
-                pdf_map[patient_id] = file_path
-
-    return pdf_map
-
-
 def render_pdf_to_pages(
     pdf_path: Path,
     patient_id: str,
@@ -126,33 +99,3 @@ def render_pdf_to_pages(
         print(f"[{patient_id}] rendered page {idx}/{total_pages}")
 
     return saved_paths
-
-
-def ingest_all(
-    raw_dir: str | Path | None = None,
-    output_base_dir: str | Path | None = None,
-    dpi: int = 250,
-) -> Dict[str, List[Path]]:
-    """
-    Discovers all patient PDFs in raw_dir and renders each PDF to PNG pages sequentially,
-    one patient at a time, one page at a time.
-    Returns mapping of patient_id to list of page image Paths.
-    """
-    pdf_map = discover_patient_pdfs(raw_dir=raw_dir)
-    results: Dict[str, List[Path]] = {}
-
-    for patient_id, pdf_path in pdf_map.items():
-        print(f"Ingesting {patient_id} from {pdf_path}...")
-        page_paths = render_pdf_to_pages(
-            pdf_path=pdf_path,
-            patient_id=patient_id,
-            output_dir=output_base_dir,
-            dpi=dpi,
-        )
-        results[patient_id] = page_paths
-
-    return results
-
-
-if __name__ == "__main__":
-    ingest_all()

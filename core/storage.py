@@ -1,11 +1,4 @@
-"""
-Where the engine keeps its data, which ids may name files in it, and how files are written.
-
-ENGINE_API_PLAN §6.1: one DATA_DIR setting (default ./data), so a mounted share can be
-pointed at later with no code change; ids validated before they become folder names;
-atomic writes, because chat reads these files while a job writes them; and one manifest
-per patient mapping each document to its pages and reports.
-"""
+"""The data folder (DATA_DIR), id validation, atomic writes and per-patient manifests."""
 
 import json
 import os

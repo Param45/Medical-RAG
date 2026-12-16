@@ -3,8 +3,6 @@ Unit tests for Report Boundary Splitting (Task 1.5, SRS §5.3).
 """
 
 import json
-from pathlib import Path
-import tempfile
 import pytest
 
 from pipeline.split_reports import (
@@ -12,7 +10,6 @@ from pipeline.split_reports import (
     extract_report_date,
     match_report_anchor,
     save_patient_reports,
-    split_all_reports,
     split_patient_reports,
 )
 
@@ -204,10 +201,3 @@ class TestSplitPatientReportsRealCorpus:
         saved_data = json.loads(out_file.read_text(encoding="utf-8"))
         assert len(saved_data) == len(reports)
         assert saved_data[0]["report_id"] == reports[0].report_id
-
-    def test_split_all_reports_execution(self):
-        all_reports = split_all_reports()
-        assert "patient_a" in all_reports
-        assert "patient_b" in all_reports
-        assert len(all_reports["patient_a"]) > 0
-        assert len(all_reports["patient_b"]) > 0

@@ -4,8 +4,7 @@ All LLM calls are mocked.
 """
 
 import json
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import pytest
 
 from pageindex_backend.build import (
@@ -31,17 +30,6 @@ class TestPageIndexSummaries:
         )
         assert summary == "Patient underwent CECT scan showing stable metastatic disease."
         mock_chat.assert_called_once()
-
-    @patch("pageindex_backend.build.chat")
-    def test_summary_routes_cloud_only_on_the_build_machine(self, mock_chat, external_allowed):
-        from core.external import local_only
-        mock_chat.return_value = "ok"
-        for patient_id, expected in [(None, False), ("patient_a", True)]:
-            generate_report_summary("r1", "RADIOLOGY_CECT", "2018-03-20", "text", patient_id=patient_id)
-            assert mock_chat.call_args.kwargs["use_external"] is expected, patient_id
-        with local_only():  # a document job
-            generate_report_summary("r1", "RADIOLOGY_CECT", "2018-03-20", "text", patient_id="patient_a")
-            assert mock_chat.call_args.kwargs["use_external"] is False
 
     @patch("pageindex_backend.build.chat")
     def test_generate_report_summary_empty_text(self, mock_chat):

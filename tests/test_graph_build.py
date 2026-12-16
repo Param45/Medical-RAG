@@ -4,9 +4,7 @@ All tests mock the LLM and Neo4j driver.
 """
 
 import json
-from pathlib import Path
 from unittest.mock import MagicMock, patch
-import pytest
 
 from graph_backend.build import (
     extract_triples,
@@ -222,13 +220,6 @@ class TestWriteTriplesToNeo4j:
 
 class TestBuildGraphForPatient:
     """Tests for build_graph_for_patient pipeline execution."""
-
-    @pytest.fixture(autouse=True)
-    def _build_machine(self, external_allowed):
-        """A persistent patient is built only where the external switch is on (WS8).
-        The 3.1 fact check is a paid call: passed through here, tested in test_summaries."""
-        with patch("graph_backend.build.verify_triples", side_effect=lambda text, t, meta: (t, [])):
-            yield
 
     @patch("graph_backend.build.extract_triples")
     @patch("graph_backend.build.write_triples_to_neo4j")

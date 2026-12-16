@@ -1,17 +1,4 @@
-"""
-Patient summaries, every line cited and checked by code (QUALITY_PLAN 3.2, ENGINE_API_PLAN §6.3).
-
-One model call per report writes that report's diagnosis, treatment and timeline lines. Each
-line cites the one page it came from; code (5.4's number check) rejects a line whose page does
-not exist or does not hold its numbers and dates. Code then merges the reports' lines (repeats
-dropped, date order) and states the gaps. Each report's lines are kept in the summary
-file, so a new document only costs calls for its own reports. Local model at runtime; the dev
-machine's A/B build may use the cloud. Saved to {DATA_DIR}/graph/{patient_id}_summary.json; at
-question time the matching sections go to the local model beside the retrieved evidence.
-
-Lab series are not summarised here: the graph and the PageIndex structured facts
-already hold them, and the lab templates (5.3) state them by code.
-"""
+"""Patient summaries: one model call per report, every line cited and checked by code."""
 
 from __future__ import annotations
 
@@ -112,9 +99,7 @@ _REPORT_CHARS = 12000  # ~4k tokens: a report's pages fit the local model's 8k c
 
 
 def summarise_report(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """One model call for one report's pages: {report_date, sections, rejected}. Local unless the
-    dev machine's A/B build allows the cloud; a document job's local_only() keeps it local."""
-    from core.external import external_apis_allowed
+    """One model call for one report's pages: {report_date, sections, rejected}."""
     from core.llm_client import chat, parse_json_object
 
     evidence = _evidence(chunks)
@@ -135,7 +120,7 @@ def summarise_report(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
     task = "\n".join(f"- {s}: {d}" for s, d in SECTIONS.items())
     pages_text = "\n\n".join(pages)
     reply = chat(messages=[{"role": "user", "content": f"PAGES:\n{pages_text}\n\nWrite these sections:\n{task}"}],
-                 system=SUMMARY_SYSTEM_PROMPT, task="build", use_external=external_apis_allowed(),
+                 system=SUMMARY_SYSTEM_PROMPT, task="build",
                  json_schema=_schema(), max_retries=2, retry_delay_seconds=4.0)
     parsed = parse_json_object(reply) or {}
     for section in SECTIONS:
@@ -174,7 +159,7 @@ def merge_reports(reports: Dict[str, Dict[str, Any]]) -> Dict[str, List[Dict]]:
 
 def build_patient_summary(patient_id: str, chunks: List[Dict[str, Any]],
                           previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """ENGINE_API_PLAN §6.3: one model call per report, merged by code. A report already in
+    """One model call per report, merged by code. A report already in
     `previous` keeps its lines (report ids never change), so a new document costs only its own
     reports. A report whose call fails is left out and retried at the next build."""
     from core.storage import utc_now
@@ -206,7 +191,7 @@ def load_patient_summary(patient_id: str, data_dir: Optional[Path] = None) -> Op
 
 def summary_gaps(summary: Dict[str, Any], low_legibility_pages: int, undated_reports: int,
                  failed_documents: List[str]) -> List[str]:
-    """What the summary may be missing, stated by code (§5.5), never by the model."""
+    """What the summary may be missing, stated by code, never by the model."""
     gaps = []
     if low_legibility_pages:
         one = low_legibility_pages == 1

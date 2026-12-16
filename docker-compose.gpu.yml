@@ -1,0 +1,15 @@
+# Run the models container on NVIDIA GPUs (needs the NVIDIA driver and Container Toolkit):
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build models
+# MODELS_GPUS: how many GPUs (or "all"). The LLM offloads every layer unless LOCAL_LLM_N_GPU_LAYERS says less.
+services:
+  models:
+    build:
+      args:
+        DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${MODELS_GPUS:-all}
+              capabilities: [gpu]

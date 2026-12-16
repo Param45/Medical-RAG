@@ -2,7 +2,6 @@
 The engine's HTTP API (ENGINE_API_PLAN §5), with the pipeline and the model mocked.
 """
 
-import os
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient

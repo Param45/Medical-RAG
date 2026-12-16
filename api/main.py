@@ -1,11 +1,7 @@
-"""
-The engine's HTTP API (ENGINE_API_PLAN §5): documents in, a patient summary and chat out.
-
-One deployment serves one engine (RAG_ENGINE: GraphRAG or PageIndex) behind the same contract.
-Only the backend calls it, with the shared X-API-Key; the Swagger UI is at /docs.
-"""
+"""The engine's HTTP API: documents in, a patient summary and chat out. Swagger UI at /docs."""
 
 from contextlib import asynccontextmanager
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -31,6 +27,7 @@ load_dotenv()
 
 from core.engine import ENGINE_LABELS, get_engine
 from core.llm_client import local_model_loaded, warm_up_local_model
+from core.model_client import model_server_url
 from core.storage import load_manifest, validate_patient_id
 from services.documents import combine_files, get_job, patient_summary, queue_length, submit_document
 from services.orchestrate import stream_patient_answer
@@ -39,7 +36,7 @@ _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _PID = "7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"  # the examples' patient
 
 # -----------------------------------------------------------------------------
-# Security: one shared key, required (§6.5)
+# Security: one shared key, required
 # -----------------------------------------------------------------------------
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False,
                               description="The shared key set in the engine's BACKEND_API_KEY.")
@@ -53,11 +50,13 @@ def verify_api_key(api_key: Optional[str] = Security(api_key_header)) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Refuse to start misconfigured; then load the model in the background (§6.4 item 5).
+    """Refuse to start misconfigured; then load the model in the background.
     Documents are kept (D2): nothing is purged at startup or shutdown."""
     engine = get_engine()
     if not os.getenv("BACKEND_API_KEY"):
         raise RuntimeError("BACKEND_API_KEY must be set: every endpoint but /health requires it. Any value works locally.")
+    if not model_server_url() and importlib.util.find_spec("llama_cpp") is None:
+        raise RuntimeError("MODEL_SERVER_URL must be set: this image holds no models (run the models container).")
 
     def warm_up() -> None:
         t = time.time()
@@ -261,7 +260,7 @@ async def upload_document(
     the index (graph or tree) with the new pages only, write the patient's summary, then delete
     the PDF and page images. A new document's pages follow the patient's earlier ones.
 
-    **Time on CPU** (dev machine, measured): a 36-40 page record sent as 4 documents took 39-44
+    **Time on CPU** (dev machine): a 36-40 page record sent as 4 documents took 39-44
     minutes on PageIndex and 56-65 minutes on GraphRAG, of which the summary is about 20 minutes
     (about 50 seconds per report). A 3-page document took 1.5-2 minutes."""
     parts: List[bytes] = []
@@ -386,8 +385,3 @@ def chat_about_patient(patient_id: str, req: ChatRequest) -> StreamingResponse:
 
 
 app.include_router(api)
-
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("api.main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), reload=False)

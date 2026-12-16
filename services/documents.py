@@ -1,20 +1,4 @@
-"""
-A patient's documents and the jobs that process them (ENGINE_API_PLAN §6.1-6.2).
-
-Several PDFs per patient, kept rather than purged: each new document's pages continue the
-patient's page numbering, so everything keyed by patient_id (evidence, graph, tree,
-retrieval, answering) keeps working unchanged. Reports are split per document and their ids
-come from their first page, so an earlier document's report ids never change.
-
-Jobs: one worker thread takes queued documents one at a time, in order, so two jobs never
-write the same patient's files. Chat runs alongside; the model lock is held per model call
-(core.llm_client), so a question waits for at most one in-flight call, not a whole job.
-Every job runs in local_only(): an uploaded record never leaves the host (WS8). Its last
-model step writes the patient's summary (§6.3), one local call per new report.
-
-The job registry is in memory and the files are on the container's disk (D19): after a
-restart, old job ids are unknown and the backend re-sends its PDFs.
-"""
+"""A patient's documents and the single worker thread that processes them in order."""
 
 import io
 import json
@@ -24,7 +8,6 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from core.engine import get_engine
-from core.external import local_only
 from core.storage import (
     data_dir,
     load_manifest,
@@ -178,43 +161,42 @@ def _update_index(patient_id: str) -> Dict[str, Any]:
 
 
 def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any]:
-    """Process an accepted document, on local models only."""
-    with local_only():
-        doc = _set_doc(patient_id, document_id, status="processing", error=None)
-        first, last = doc["page_start"], doc["page_end"]
-        raw_pdf = _raw_pdf(patient_id, document_id)
-        try:
-            progress(_step(1), 0, doc["pages"])
-            render_pdf_to_pages(raw_pdf, patient_id, page_offset=first - 1)
-            progress(_step(2), 0, doc["pages"])
-            ocr_all_pages(patient_id, pages=range(first, last + 1),
-                          on_page=lambda done, total: progress(_step(2), done, total))
-            progress(_step(3))
-            reports = split_patient_reports(patient_id, pages=(first, last))
-            reports_file = data_dir() / "reports" / f"{patient_id}.json"
-            others = [ReportSpan.from_dict(r) for r in json.loads(reports_file.read_text(encoding="utf-8"))
-                      if not first <= r["page_start"] <= last] if reports_file.exists() else []
-            save_patient_reports(patient_id, sorted(others + reports, key=lambda r: r.page_start))
-            progress(_step(4))
-            chunks = [c.to_dict() for c in chunk_patient(patient_id)]
-            evidence = sum(1 for c in chunks if first <= c["evidence_record"]["page_number"] <= last)
-            progress(_step(5))
-            index = _update_index(patient_id)
-            progress(_step(6))
-            save_patient_summary(build_patient_summary(patient_id, chunks, previous=load_patient_summary(patient_id)))
-            progress(_step(7))
-        except Exception as e:
-            _set_doc(patient_id, document_id, status="failed", error=f"{type(e).__name__}: {e}")
-            raise
-        finally:
-            # D17: page images and the PDF are not kept, whatever happened; a retry is re-sent.
-            raw_pdf.unlink(missing_ok=True)
-            for n in range(first, last + 1):
-                (data_dir() / "pages" / patient_id / f"page_{n}.png").unlink(missing_ok=True)
+    """Process an accepted document."""
+    doc = _set_doc(patient_id, document_id, status="processing", error=None)
+    first, last = doc["page_start"], doc["page_end"]
+    raw_pdf = _raw_pdf(patient_id, document_id)
+    try:
+        progress(_step(1), 0, doc["pages"])
+        render_pdf_to_pages(raw_pdf, patient_id, page_offset=first - 1)
+        progress(_step(2), 0, doc["pages"])
+        ocr_all_pages(patient_id, pages=range(first, last + 1),
+                      on_page=lambda done, total: progress(_step(2), done, total))
+        progress(_step(3))
+        reports = split_patient_reports(patient_id, pages=(first, last))
+        reports_file = data_dir() / "reports" / f"{patient_id}.json"
+        others = [ReportSpan.from_dict(r) for r in json.loads(reports_file.read_text(encoding="utf-8"))
+                  if not first <= r["page_start"] <= last] if reports_file.exists() else []
+        save_patient_reports(patient_id, sorted(others + reports, key=lambda r: r.page_start))
+        progress(_step(4))
+        chunks = [c.to_dict() for c in chunk_patient(patient_id)]
+        evidence = sum(1 for c in chunks if first <= c["evidence_record"]["page_number"] <= last)
+        progress(_step(5))
+        index = _update_index(patient_id)
+        progress(_step(6))
+        save_patient_summary(build_patient_summary(patient_id, chunks, previous=load_patient_summary(patient_id)))
+        progress(_step(7))
+    except Exception as e:
+        _set_doc(patient_id, document_id, status="failed", error=f"{type(e).__name__}: {e}")
+        raise
+    finally:
+        # D17: page images and the PDF are not kept, whatever happened; a retry is re-sent.
+        raw_pdf.unlink(missing_ok=True)
+        for n in range(first, last + 1):
+            (data_dir() / "pages" / patient_id / f"page_{n}.png").unlink(missing_ok=True)
 
-        doc = _set_doc(patient_id, document_id, status="done", reports=[r.report_id for r in reports],
-                       processed_at=utc_now())
-        return {**doc, "patient_id": patient_id, "document_id": document_id, "evidence_count": evidence, "index": index}
+    doc = _set_doc(patient_id, document_id, status="done", reports=[r.report_id for r in reports],
+                   processed_at=utc_now())
+    return {**doc, "patient_id": patient_id, "document_id": document_id, "evidence_count": evidence, "index": index}
 
 
 def process_document(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str = "document.pdf",
@@ -228,7 +210,7 @@ def process_document(patient_id: str, document_id: str, pdf_bytes: bytes, filena
 
 
 def patient_summary(patient_id: str) -> Optional[Dict[str, Any]]:
-    """The summary as the API returns it (§5.5), over the documents processed so far; None if the
+    """The summary as the API returns it, over the documents processed so far; None if the
     engine holds no document for this patient. Gaps are counted over the included documents only."""
     documents = load_manifest(validate_patient_id(patient_id))["documents"]
     if not documents:

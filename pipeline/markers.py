@@ -1,16 +1,4 @@
-"""
-QUALITY_PLAN 2.3: receptor status (ER, PR, HER2, Ki-67) and TNM stage read by code, no LLM.
-
-Polarity comes from what is written, by rule:
-- a word or sign ("positive", "-ve", "ER+") as written;
-- an Allred score for ER/PR: 3/8 to 8/8 positive, 0/8 to 2/8 negative;
-- a HER2 IHC score: 0 and 1+ negative, 2+ equivocal, 3+ positive.
-
-The score is kept beside the polarity ("negative (1+)"), so the HER2-polarity bug class
-(1+ written up as positive) cannot recur where the parser reads the page. Names are matched
-the way these records write them, OCR slips included ("Her 2 neu", "He-2-neu", "Tlc NO Mx").
-A marker named without a result ("ER, PR, Her 2 on biopsy") gives nothing.
-"""
+"""Receptor status (ER, PR, HER2, Ki-67) and TNM stage read by code."""
 
 from __future__ import annotations
 

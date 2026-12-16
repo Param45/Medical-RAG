@@ -1,0 +1,68 @@
+# The three containers: the models (LLM + OCR) and the two engines that call them.
+#
+#   docker compose up -d --build                       # models + both engines, on CPU
+#   docker compose up -d --build models graph          # models + GraphRAG only
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   # models on a GPU
+#
+# Values come from .env (see .env.example). A model change or a resize rebuilds/restarts `models`
+# only: `docker compose up -d --build models`. Engines: 8000 (graph), 8001 (pageindex).
+name: medrag
+
+x-engine: &engine
+  build: .
+  depends_on:
+    models:
+      condition: service_healthy
+  environment:
+    BACKEND_API_KEY: ${BACKEND_API_KEY:?set BACKEND_API_KEY in .env}
+    MODEL_SERVER_URL: http://models:9000
+    MODEL_SERVER_API_KEY: ${MODEL_SERVER_API_KEY:?set MODEL_SERVER_API_KEY in .env}
+  restart: unless-stopped
+
+services:
+  models:
+    build:
+      context: .
+      dockerfile: docker/models.Dockerfile
+      args:
+        DEVICE: ${MODELS_DEVICE:-cpu}
+    environment:
+      MODEL_SERVER_API_KEY: ${MODEL_SERVER_API_KEY:?set MODEL_SERVER_API_KEY in .env}
+      LLM_MODEL: ${LLM_MODEL:-Qwen2.5-7B-Instruct-Q4_K_M.gguf}
+      LOCAL_LLM_N_CTX: ${LOCAL_LLM_N_CTX:-8192}
+      LOCAL_LLM_N_THREADS: ${LOCAL_LLM_N_THREADS:-}
+      LOCAL_LLM_N_GPU_LAYERS: ${LOCAL_LLM_N_GPU_LAYERS:-}
+    # Only the engines reach it (compose network); publish 9000 here to call it from the host.
+    expose: ["9000"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${MODELS_CPUS:-8}"
+          memory: ${MODELS_MEMORY:-8g}
+    restart: unless-stopped
+
+  graph:
+    <<: *engine
+    build:
+      context: .
+      args:
+        RAG_ENGINE: graph
+    ports: ["8000:8000"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENGINE_CPUS:-2}"
+          memory: ${ENGINE_MEMORY:-3g}
+
+  pageindex:
+    <<: *engine
+    build:
+      context: .
+      args:
+        RAG_ENGINE: pageindex
+    ports: ["8001:8000"]
+    deploy:
+      resources:
+        limits:
+          cpus: "${ENGINE_CPUS:-2}"
+          memory: ${ENGINE_MEMORY:-3g}

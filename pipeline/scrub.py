@@ -1,24 +1,4 @@
-"""
-QUALITY_PLAN 7.2: scrub identity fields from OCR text before anything downstream reads it.
-
-1. A labelled identity field ("Patient Name", "W/O", "F/H Name", "UHID", "IRCH No",
-   "Hosp. Reg. No.", "Phone", "Address", ...) has the rest of its cell on the same line
-   replaced with [REDACTED]. An age/sex that shares the name cell is kept.
-2. A titled name ("Mrs. X Y", "Smt X") is redacted wherever it is written, and so is a
-   name-shaped line at the top of a page when the next line carries an id (handwritten
-   notes often open with name, then hospital numbers).
-3. The words of every name found by 1 or 2 are redacted on all of the patient's pages, which
-   catches forms that print the labels in one block and the values in another.
-4. Mobile numbers, id codes ("RT-DI-100360", "HPR-1417588") and digit runs of 8 or more are
-   redacted anywhere. Six-digit runs stay: platelet counts look like that.
-
-Left alone on purpose: "c/o" and "s/o" (here mostly "complains of" and "suggestive of"),
-"Test Name"/"Drug Name", and a value on the line after a bare label (on these forms that
-line is usually the next label or "Age/Sex").
-
-ponytail: label rules, not NER. A name never written next to a label or a title on any page
-of the patient survives; upgrade to a local NER pass if the upload eval shows leaks.
-"""
+"""Redacts identity fields (names, ids, phone, address) from OCR text."""
 
 from __future__ import annotations
 

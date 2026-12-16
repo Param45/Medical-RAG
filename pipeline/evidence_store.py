@@ -1,14 +1,7 @@
-"""
-Medical Records RAG Demo — Evidence Store (SRS §5.5)
-
-Read/write helpers for local JSON evidence files under data/evidence/.
-Each patient has one flat JSON list of EvidenceRecord objects.
-Maps to BUILD_GUIDE Task 1.7.
-"""
+"""Read/write helpers for a patient's evidence records (one JSON list per patient)."""
 
 from dataclasses import asdict, dataclass
 import json
-import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional
@@ -19,14 +12,14 @@ if hasattr(sys.stdout, "reconfigure"):
 
 
 # Evidence below this confidence shows the red "Low confidence" badge, and the answer
-# prompt tells the model its values may be misread (QUALITY_PLAN 1.5).
+# prompt tells the model its values may be misread.
 LOW_CONFIDENCE = 0.5
 
 
 @dataclass
 class EvidenceRecord:
     """
-    Evidence record schema (SRS §5.5.2).
+    Evidence record schema.
 
     report_date: The date on the report letterhead / header.
     result_date: The date of the specific result within the report (e.g., per-column
@@ -65,7 +58,6 @@ class EvidenceRecord:
             confidence=float(d.get("confidence", 1.0)),
             page_image_path=str(d.get("page_image_path", "")),
         )
-
 
 
 def get_default_evidence_dir() -> Path:
@@ -118,44 +110,3 @@ def save_evidence_list(
 
     from core.storage import atomic_write_json
     return atomic_write_json(evidence_dir / f"{patient_id}.json", [rec.to_dict() for rec in records])
-
-
-def append_evidence(
-    patient_id: str,
-    record: EvidenceRecord,
-    evidence_dir: Optional[Path] = None
-) -> None:
-    """
-    Append an EvidenceRecord to data/evidence/{patient_id}.json (creating file if missing).
-    If an evidence record with the same evidence_id already exists, it is updated.
-    """
-    records = load_evidence(patient_id, evidence_dir=evidence_dir)
-
-    # Check if record already exists
-    updated = False
-    for i, existing in enumerate(records):
-        if existing.evidence_id == record.evidence_id:
-            records[i] = record
-            updated = True
-            break
-
-    if not updated:
-        records.append(record)
-
-    save_evidence_list(patient_id, records, evidence_dir=evidence_dir)
-
-
-def get_evidence_by_id(
-    patient_id: str,
-    evidence_id: str,
-    evidence_dir: Optional[Path] = None
-) -> Optional[EvidenceRecord]:
-    """
-    Retrieve an EvidenceRecord by its unique evidence_id from data/evidence/{patient_id}.json.
-    """
-    records = load_evidence(patient_id, evidence_dir=evidence_dir)
-    for record in records:
-        if record.evidence_id == evidence_id:
-            return record
-    return None
-

@@ -1,10 +1,4 @@
-"""
-Medical Records RAG — Patient Registry (SRS §5.7)
-
-Display labels for the dev machine's dataset patients (Patient A and Patient B) and any
-patient found on disk. The engine's own patients are UUIDs with a manifest
-(core.storage); the engine keeps nothing about them in memory.
-"""
+"""Patient display labels and discovery of the patients on disk."""
 
 from pathlib import Path
 import re

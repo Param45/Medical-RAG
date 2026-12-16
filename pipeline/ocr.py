@@ -1,9 +1,4 @@
-"""
-Medical Records RAG Demo — OCR Provider Interface & MinerU Implementation (SRS §5.2)
-
-Provides an OCRProvider interface and MinerU implementation.
-Handles bilingual (English + Hindi) OCR with confidence scoring and near-duplicate detection.
-"""
+"""OCR provider: MinerU's PaddleOCR (English + Hindi), local or via the models container."""
 
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
@@ -15,6 +10,8 @@ import re
 import sys
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from core import model_client
+from core.model_client import model_server_url
 from core.storage import atomic_write_json, data_dir, document_for_page
 from pipeline.scrub import scrub_pages
 
@@ -43,7 +40,7 @@ except ImportError:
 @dataclass
 class PageOCRResult:
     """
-    Structured result of OCR for a single page (SRS §5.2.2).
+    Structured result of OCR for a single page.
     """
     page_number: int
     raw_text: str
@@ -52,7 +49,7 @@ class PageOCRResult:
     confidence: float
     script: str  # "latin" | "devanagari" | "mixed"
     duplicate_of: Optional[int] = None
-    engine: str = "mineru"  # which OCR produced it: "mineru" | "azure-layout" | "pdf-text"
+    engine: str = "mineru"  # "mineru" or "pdf-text" (a digital page)
     low_legibility: bool = False  # 1.5: local OCR read this page poorly; evidence and answers say so
 
     def to_dict(self) -> Dict[str, Any]:
@@ -79,7 +76,7 @@ class PageOCRResult:
 
 
 class OCRProvider(ABC):
-    """Abstract interface for OCR providers (SRS §5.2.1)."""
+    """Abstract interface for OCR providers."""
 
     engine: str = "mineru"
 
@@ -122,7 +119,7 @@ def score_paddle_ocr_result(ocr_res) -> Tuple[float, int, int, List[Tuple[str, f
 
 def detect_table_heuristic(lines: List[Tuple[str, float]], raw_text: str) -> bool:
     """
-    Simple visual/token density heuristic for tabular flowsheets (SRS FR-5.2.3).
+    Simple visual/token density heuristic for tabular flowsheets.
     Flowsheets contain high count of short numeric tokens, dates, and column headers.
     """
     flowsheet_keywords = ["FLOWSHEET", "HB/PCV", "PLATELATES", "WBC", "ANC", "ESR", "BILIRUBIN", "SGOT", "SGPT", "CREATININE"]
@@ -142,11 +139,11 @@ def detect_table_heuristic(lines: List[Tuple[str, float]], raw_text: str) -> boo
 
 def rows_from_boxes(items) -> str:
     """
-    QUALITY_PLAN 1.2: rebuild lines and table rows from the detector's word boxes, which
+    Rebuild lines and table rows from the detector's word boxes, which
     arrive as one fragment per box. Boxes whose vertical ranges overlap by half the smaller
     height form one line, read left to right. A gap wider than 1.5 line heights is a column
-    break and joins with " | ", so a lab row reads "SERUM CREATININE | 1.10 | mg/dl | 0.6-1.20",
-    the shape of Azure's table rows. Plain geometry; a skewed photo will mix lines (see 1.6).
+    break and joins with " | ", so a lab row reads "SERUM CREATININE | 1.10 | mg/dl | 0.6-1.20".
+    Plain geometry; a skewed photo will mix lines.
     """
     boxes = []
     for box, (text, _score) in items or []:
@@ -177,7 +174,7 @@ def rows_from_boxes(items) -> str:
 
 PDF_TEXT_ENGINE = "pdf-text"
 
-# Thresholds set on the 76 dataset pages at 1,600 px (QUALITY_PLAN items 26, 1.4 and 1.5).
+# Thresholds set on the 76 dataset pages at 1,600 px.
 # The English pass scores >= 0.95 with < 8 weak boxes on 33 clean printed pages; all four
 # pages with Hindi fall below (A4, mixed: 0.936 and 10 weak boxes).
 HINDI_PASS_BELOW_SCORE, HINDI_PASS_WEAK_BOXES = 0.95, 8
@@ -210,7 +207,7 @@ def _source_pdf(img_path: Path, page_number: int) -> Tuple[Path, int]:
 
 def digital_page_text(pdf_path: Path, page_number: int) -> Optional[str]:
     """
-    QUALITY_PLAN 1.3: a digital page's own text (visible text, no full-page scan image),
+    a digital page's own text (visible text, no full-page scan image),
     rebuilt into lines and rows like the OCR, so it is exact and skips OCR. None means OCR
     it: a scan with an invisible OCR layer (render mode 3), like both dataset PDFs, is OCR'd.
     ponytail: Hindi set in legacy (non-Unicode) fonts extracts as gibberish; detect it if such uploads appear.
@@ -236,6 +233,16 @@ def digital_page_text(pdf_path: Path, page_number: int) -> Optional[str]:
     return rows_from_boxes([[[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], (w, 1.0)] for x0, y0, x1, y1, w, *_ in words])
 
 
+class _RemoteOCR:
+    """The models container's PaddleOCR for one language, with the local engine's .ocr(image)."""
+
+    def __init__(self, lang: str):
+        self.lang = lang
+
+    def ocr(self, image: bytes):
+        return model_client.ocr(image, self.lang)
+
+
 class MinerUProvider(OCRProvider):
     """
     Local MinerU OCR provider supporting bilingual English + Hindi (Devanagari) on CPU.
@@ -249,9 +256,11 @@ class MinerUProvider(OCRProvider):
         self.det_limit_side_len = det_limit_side_len
 
     def _get_engine(self, lang: str = "en"):
+        lang_key = "hi" if lang in ("hi", "devanagari", "hindi") else "en"
+        if model_server_url():
+            return _RemoteOCR(lang_key)
         if PytorchPaddleOCR is None:
             return None
-        lang_key = "hi" if lang in ("hi", "devanagari", "hindi") else "en"
         if lang_key not in self._engines:
             self._engines[lang_key] = PytorchPaddleOCR(lang=lang_key, det_limit_side_len=self.det_limit_side_len)
         return self._engines[lang_key]
@@ -270,7 +279,7 @@ class MinerUProvider(OCRProvider):
                                  confidence=1.0, script=script_of(digital), engine=PDF_TEXT_ENGINE)
 
         # Fallback to PyMuPDF text extraction if PytorchPaddleOCR is not available
-        if PytorchPaddleOCR is None:
+        if PytorchPaddleOCR is None and not model_server_url():
             raw_text = ""
             if raw_pdf.exists():
                 try:
@@ -300,20 +309,22 @@ class MinerUProvider(OCRProvider):
                 script=script,
             )
 
-        import cv2
-
-        img_bgr = cv2.imread(str(img_path))
-        if img_bgr is None:
-            raise FileNotFoundError(f"Cannot load image at {img_path}")
+        if model_server_url():  # the models container decodes the image itself
+            image = img_path.read_bytes()
+        else:
+            import cv2
+            image = cv2.imread(str(img_path))
+            if image is None:
+                raise FileNotFoundError(f"Cannot load image at {img_path}")
 
         # English first; the Hindi pass only when the English one is not confident (1.4)
         eng_engine = self._get_engine("en")
-        res_en = eng_engine.ocr(img_bgr)
+        res_en = eng_engine.ocr(image)
         score_en, chars_en, dev_en, lines_en = score_paddle_ocr_result(res_en)
 
         score_hi, chars_hi, dev_hi, lines_hi, res_hi = 0.0, 0, 0, [], None
         if needs_hindi_pass(score_en, lines_en):
-            res_hi = self._get_engine("hi").ocr(img_bgr)
+            res_hi = self._get_engine("hi").ocr(image)
             score_hi, chars_hi, dev_hi, lines_hi = score_paddle_ocr_result(res_hi)
 
         # Decide which pass to keep
@@ -331,7 +342,7 @@ class MinerUProvider(OCRProvider):
         raw_text = rows_from_boxes(chosen[0] if chosen else None)
         is_table = detect_table_heuristic(chosen_lines, raw_text)
         
-        # is_handwritten defaults to False per SRS FR-5.2.2 / FR-5.5.4
+        # Local OCR has no handwriting detector
         # MinerU paddleocr does not provide a separate cursive handwriting classifier flag.
         is_handwritten = False
 
@@ -346,138 +357,8 @@ class MinerUProvider(OCRProvider):
         )
 
 
-AZURE_LAYOUT_ENGINE = "azure-layout"
-_AZURE_API_VERSION = "2024-11-30"
-
-
-def azure_markdown_to_text(markdown: str) -> str:
-    """
-    Flattens Document Intelligence markdown for downstream use. Its tables arrive as HTML,
-    whose tags would eat the 3500-character chunk window graph extraction reads, so each
-    row becomes one compact "cell | cell | cell" line that keeps the row/column pairing.
-    """
-    def table_to_rows(match: "re.Match[str]") -> str:
-        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", match.group(0), re.S)
-        lines = []
-        for row in rows:
-            cells = re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)
-            lines.append(" | ".join(" ".join(c.split()) for c in cells))
-        return "\n".join(lines)
-
-    text = re.sub(r"<table[^>]*>.*?</table>", table_to_rows, markdown, flags=re.S)
-    text = re.sub(r'<!--\s*\w+="(.*?)"\s*-->', r"\1", text)  # PageHeader/PageFooter/PageNumber
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
-    text = re.sub(r"</?(?:figure|figcaption)[^>]*>", "", text)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
-
-
-class AzureLayoutProvider(OCRProvider):
-    """
-    Azure AI Document Intelligence 'prebuilt-layout' (billed per page analysed). Used only
-    for persistent patients; upload-sandbox reports stay on the local MinerU engine.
-    """
-
-    engine = AZURE_LAYOUT_ENGINE
-
-    def __init__(self, endpoint: str, api_key: str, poll_seconds: float = 2.0, timeout_seconds: float = 180.0):
-        self.endpoint = endpoint.rstrip("/")
-        self.api_key = api_key
-        self.poll_seconds = poll_seconds
-        self.timeout_seconds = timeout_seconds
-
-    def _analyze(self, image_bytes: bytes) -> Dict[str, Any]:
-        import time
-        import requests
-
-        url = (f"{self.endpoint}/documentintelligence/documentModels/prebuilt-layout:analyze"
-               f"?api-version={_AZURE_API_VERSION}&outputContentFormat=markdown")
-        headers = {"Ocp-Apim-Subscription-Key": self.api_key}
-
-        for attempt in range(4):
-            resp = requests.post(url, data=image_bytes,
-                                 headers={**headers, "Content-Type": "application/octet-stream"}, timeout=60)
-            if resp.status_code != 429:
-                break
-            time.sleep(float(resp.headers.get("Retry-After", 2 ** attempt)))
-        if resp.status_code != 202:
-            raise RuntimeError(f"Azure OCR analyze failed: HTTP {resp.status_code} {resp.text[:300]}")
-
-        op_url = resp.headers["Operation-Location"]
-        deadline = time.time() + self.timeout_seconds
-        while True:
-            poll = requests.get(op_url, headers=headers, timeout=60)
-            body = poll.json() if poll.status_code == 200 else {}
-            status = body.get("status")
-            if status == "succeeded":
-                return body.get("analyzeResult") or {}
-            if status == "failed" or poll.status_code not in (200, 429):
-                raise RuntimeError(f"Azure OCR analysis failed: HTTP {poll.status_code} {str(body.get('error') or poll.text)[:300]}")
-            if time.time() > deadline:
-                raise RuntimeError(f"Azure OCR analysis did not finish within {self.timeout_seconds:.0f}s")
-            time.sleep(float(poll.headers.get("Retry-After", self.poll_seconds)))
-
-    def ocr_page(self, image_path: Path | str, page_number: Optional[int] = None) -> PageOCRResult:
-        img_path = Path(image_path)
-        if page_number is None:
-            m = re.search(r"page_(\d+)", img_path.name)
-            page_number = int(m.group(1)) if m else 0
-
-        result = self._analyze(img_path.read_bytes())
-        content = result.get("content") or ""
-        raw_text = azure_markdown_to_text(content)
-
-        words = [w for p in result.get("pages") or [] for w in p.get("words") or []]
-        confidence = sum(float(w.get("confidence", 0.0)) for w in words) / len(words) if words else 0.0
-
-        # A page counts as handwritten when handwriting covers >= 30% of its text, so a typed
-        # form with a signature stays "typed" but a hand-filled flowsheet does not.
-        hand_chars = sum(
-            span.get("length", 0)
-            for style in result.get("styles") or []
-            if style.get("isHandwritten") and float(style.get("confidence", 0.0)) >= 0.5
-            for span in style.get("spans") or []
-        )
-        is_handwritten = bool(content) and hand_chars / len(content) >= 0.30
-
-        script = script_of(raw_text)
-
-        return PageOCRResult(
-            page_number=page_number,
-            raw_text=raw_text,
-            is_table=bool(result.get("tables")) or detect_table_heuristic([], raw_text),
-            is_handwritten=is_handwritten,
-            confidence=round(confidence, 4),
-            script=script,
-            engine=AZURE_LAYOUT_ENGINE,
-        )
-
-
-def ocr_engine_for(patient_id: Optional[str] = None) -> str:
-    """
-    The OCR engine a patient's pages go through. The dev machine's A/B build uses Azure Document
-    Intelligence when AZURE_OCR_BASE_URL and AZURE_OCR_API_KEY are set and ALLOW_EXTERNAL_APIS
-    is on; the engine's document jobs run in local_only() and stay on OCR_ENGINE (local), so an
-    uploaded record never leaves the host.
-    """
-    load_dotenv()
-    from core.external import external_apis_allowed
-
-    azure_configured = os.getenv("AZURE_OCR_BASE_URL", "").strip() and os.getenv("AZURE_OCR_API_KEY", "").strip()
-    if patient_id and azure_configured and external_apis_allowed():
-        return AZURE_LAYOUT_ENGINE
-    return os.getenv("OCR_ENGINE", "mineru").lower().strip()
-
-
 def get_ocr_provider(patient_id: Optional[str] = None) -> OCRProvider:
-    """
-    Factory function to get the OCRProvider for a patient (SRS §5.2.1, §11); see ocr_engine_for.
-    """
-    engine = ocr_engine_for(patient_id)
-    if engine == AZURE_LAYOUT_ENGINE:
-        return AzureLayoutProvider(os.environ["AZURE_OCR_BASE_URL"].strip(), os.environ["AZURE_OCR_API_KEY"].strip())
-    if engine == "mineru":
-        return MinerUProvider()
-    raise ValueError(f"Unsupported OCR_ENGINE: '{engine}'. Supported engines: ['mineru']")
+    return MinerUProvider()
 
 
 def normalize_text_for_dedup(text: str) -> str:
@@ -494,7 +375,7 @@ def ocr_all_pages(
     on_page: Optional[Callable[[int, int], None]] = None,
 ) -> List[PageOCRResult]:
     """
-    OCR all page images for a patient sequentially (SRS FR-5.1.4, FR-5.2.4, FR-5.2.5).
+    OCR all page images for a patient sequentially.
     Saves JSON results to data/ocr/{patient_id}/page_{n}.json.
     Skips processing if OCR JSON is newer than page PNG (idempotency).
     Identifies and tags near-duplicate pages (>90% similarity).
@@ -538,14 +419,10 @@ def ocr_all_pages(
             provider = get_ocr_provider(patient_id)
         return provider
 
-    wanted_engine = provider.engine if provider is not None else ocr_engine_for(patient_id)
-
     for page_num, img_path in page_files:
         json_path = out_dir / f"page_{page_num}.json"
 
-        # Idempotency check: load existing if newer than image. A local-OCR page is redone
-        # once Azure is configured for this patient, but Azure output is never replaced by
-        # local OCR (e.g. a run without the key), so paid results are not thrown away.
+        # A page already read, and newer than its image, is not read again.
         cached = None
         if json_path.exists() and json_path.stat().st_mtime >= img_path.stat().st_mtime:
             try:
@@ -553,19 +430,16 @@ def ocr_all_pages(
                     cached = PageOCRResult.from_dict(json.load(f))
             except Exception:
                 cached = None
-        if cached is not None and (wanted_engine != AZURE_LAYOUT_ENGINE or cached.engine == AZURE_LAYOUT_ENGINE):
+        if cached is not None:
             page_res = cached
             print(f"[{patient_id}] page {page_num} loaded from cache")
-        elif cached is not None:
-            print(f"[{patient_id}] page {page_num}: re-OCR with Azure (cached {cached.engine} result)")
-            page_res = _get_provider().ocr_page(img_path, page_number=page_num)
         else:
             print(f"[{patient_id}] OCR processing page {page_num}/{len(page_files)}...")
             page_res = _get_provider().ocr_page(img_path, page_number=page_num)
 
         norm_text = normalize_text_for_dedup(page_res.raw_text)
 
-        # Near-duplicate detection (SRS FR-5.2.5)
+        # Near-duplicate detection
         if len(norm_text) > 50:
             for prev_page_num, prev_norm_text, prev_conf in seen_pages:
                 ratio = difflib.SequenceMatcher(None, norm_text, prev_norm_text).ratio()
@@ -589,7 +463,7 @@ def ocr_all_pages(
         if on_page:
             on_page(len(results), len(page_files))
 
-    # QUALITY_PLAN 7.2: identity fields leave the text before anything downstream reads it.
+    # identity fields leave the text before anything downstream reads it.
     # A name found on one document's page is redacted on the patient's other documents too.
     everything = {**frozen, **{r.page_number: r for r in results}}
     scrubbed = scrub_pages({n: r.raw_text for n, r in everything.items()})
@@ -599,11 +473,3 @@ def ocr_all_pages(
             atomic_write_json(out_dir / f"page_{n}.json", r.to_dict())
 
     return results
-
-
-if __name__ == "__main__":
-    from core.patients import all_patient_ids
-
-    for pid in all_patient_ids():
-        print(f"\n{'='*50}\nStarting OCR for patient: {pid}\n{'='*50}")
-        ocr_all_pages(pid)

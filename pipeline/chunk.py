@@ -1,14 +1,7 @@
-"""
-Medical Records RAG Demo — Chunking & Evidence Creation (SRS §5.5)
+"""Chunks report pages into EvidenceRecords carrying normalized entities."""
 
-Chunks report pages into evidence-producing units. Each chunk maps to
-exactly one EvidenceRecord and carries normalized clinical entities.
-Maps to BUILD_GUIDE Task 1.7.
-"""
-
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Union
@@ -21,14 +14,13 @@ from core.storage import atomic_write_json, data_dir
 from pipeline.evidence_store import LOW_CONFIDENCE, EvidenceRecord, save_evidence_list
 from pipeline.labs import lab_row_text, parse_lab_rows
 from pipeline.normalize import NormalizedEntity, normalize_chunk_text
-from core.patients import all_patient_ids, get_display_label
 from pipeline.split_reports import ReportSpan
 
 
 @dataclass
 class Chunk:
     """
-    In-memory chunk containing its EvidenceRecord and extracted NormalizedEntity list (SRS §5.5).
+    In-memory chunk containing its EvidenceRecord and extracted NormalizedEntity list.
     """
     evidence_record: EvidenceRecord
     normalized_entities: List[NormalizedEntity]
@@ -93,9 +85,8 @@ def _extract_row_date(row: Any, fallback_date: Optional[str] = None) -> Optional
 
 def source_type_for_page(ocr_result: Dict[str, Any]) -> str:
     """
-    Map OCR metadata flags (is_table, is_handwritten) to source_type (SRS FR-5.5.4).
+    Map OCR metadata flags (is_table, is_handwritten) to source_type.
     
-    Returns:
     - "tabular_handwritten" if table and handwritten
     - "cursive_handwritten" if handwritten
     - "typed" otherwise (default)
@@ -119,7 +110,7 @@ def chunk_report(
     dict_dir: Optional[Path] = None,
 ) -> List[Chunk]:
     """
-    Chunk a single report span into one or more Chunk / EvidenceRecord units (SRS FR-5.5.1).
+    Chunk a single report span into one or more Chunk / EvidenceRecord units.
     
     - For standard/prose reports: 1 chunk per non-duplicate page.
     - For ONCOLOGY_FLOWSHEET reports: if structured rows exist in OCR output, emits 1 chunk per
@@ -130,7 +121,6 @@ def chunk_report(
     else:
         span = report_span
 
-    base_dir = Path(__file__).parent.parent
     if ocr_dir is None:
         patient_ocr_dir = data_dir() / "ocr" / patient_id
     else:
@@ -149,7 +139,7 @@ def chunk_report(
             print(f"Warning: Failed to read {ocr_file}: {e}")
             continue
 
-        # Skip near-duplicate pages per SRS FR-5.2.5
+        # Skip near-duplicate pages
         if page_data.get("duplicate_of") is not None:
             continue
 
@@ -159,7 +149,7 @@ def chunk_report(
             confidence = min(confidence, LOW_CONFIDENCE - 0.01)
         script = str(page_data.get("script", "latin"))
         source_type = source_type_for_page(page_data)
-        page_img_rel = ""  # ENGINE_API_PLAN D17: page images are deleted after OCR
+        page_img_rel = ""  # page images are deleted after OCR
 
         # Check if this page is a flowsheet table with structured rows (oncology or general clinical)
         is_flowsheet = span.report_type in ("ONCOLOGY_FLOWSHEET", "CLINICAL_FLOWSHEET", "VITALS_FLOWSHEET", "ICU_FLOWSHEET", "FLOWSHEET") or "FLOWSHEET" in span.report_type
@@ -243,7 +233,7 @@ def chunk_report(
                 confidence=confidence,
                 page_image_path=page_img_rel,
             )
-            # QUALITY_PLAN 2.1: each printed lab result is also its own dated evidence record, so a
+            # each printed lab result is also its own dated evidence record, so a
             # question about one value retrieves and cites that row, and the graph gets it without an LLM.
             lab_rows = parse_lab_rows(raw_text)
             chunks.append(
@@ -294,7 +284,6 @@ def chunk_patient(
     - data/evidence/{patient_id}.json (flat list of EvidenceRecord dicts)
     - data/reports/{patient_id}_chunks.json (list of Chunk dicts with normalized entities)
     """
-    base_dir = Path(__file__).parent.parent
     if reports_dir is None:
         reports_dir = data_dir() / "reports"
     else:
@@ -330,45 +319,3 @@ def chunk_patient(
     atomic_write_json(reports_dir / f"{patient_id}_chunks.json", [c.to_dict() for c in all_chunks])
 
     return all_chunks
-
-
-def chunk_all_patients() -> Dict[str, List[Chunk]]:
-    """
-    Run chunking across all registered patients and print summary table.
-    """
-    results: Dict[str, List[Chunk]] = {}
-
-    print("\n" + "=" * 80)
-    print("Medical Records RAG Demo — Chunking & Evidence Pipeline (Task 1.7)")
-    print("=" * 80)
-
-    for pid in all_patient_ids():
-        label = get_display_label(pid)
-        print(f"\nProcessing {pid} ({label})...")
-        chunks = chunk_patient(pid)
-        results[pid] = chunks
-
-        total_chunks = len(chunks)
-        total_entities = sum(len(c.normalized_entities) for c in chunks)
-        print(f"Produced {total_chunks} chunks ({total_entities} normalized entities total).")
-        print(f"Saved: data/evidence/{pid}.json")
-        print(f"Saved: data/reports/{pid}_chunks.json")
-
-    print("\n" + "=" * 80)
-    print("Chunking & Evidence Summary")
-    print("=" * 80)
-    print(f"{'Patient ID':<15} | {'Display Label':<16} | {'Total Chunks':<14} | {'Normalized Entities':<20}")
-    print("-" * 80)
-    for pid, chunks in results.items():
-        label = get_display_label(pid)
-        total_chunks = len(chunks)
-        total_entities = sum(len(c.normalized_entities) for c in chunks)
-        print(f"{pid:<15} | {label:<16} | {total_chunks:<14} | {total_entities:<20}")
-    print("-" * 80)
-
-    return results
-
-
-if __name__ == "__main__":
-    chunk_all_patients()
-

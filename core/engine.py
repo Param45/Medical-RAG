@@ -1,11 +1,4 @@
-"""
-Medical Records RAG — Retrieval Engine Selection
-
-Each deployment serves exactly one engine, chosen by the RAG_ENGINE environment
-variable: 'graph' (GraphRAG on Neo4j) or 'pageindex' (PageIndex reasoning tree).
-The Docker build arg sets it (or the environment, when running the API locally);
-nothing else picks an engine.
-"""
+"""The deployment's retrieval engine, from RAG_ENGINE: 'graph' or 'pageindex'."""
 
 import os
 

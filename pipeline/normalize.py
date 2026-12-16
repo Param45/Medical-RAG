@@ -1,16 +1,8 @@
-"""
-Medical Records RAG Demo — Terminology Normalization (SRS §5.4)
-
-Normalizes medical abbreviations, Devanagari/Hindi terms, and extracts
-structured clinical entities (diagnoses, drugs, procedures, biomarkers, staging)
-using exact/fuzzy dictionary matching, structured regex parsers, and LLM fallback.
-Maps to BUILD_GUIDE Task 1.6.
-"""
+"""Terminology normalization and clinical entity extraction (dictionaries, regex, LLM fallback)."""
 
 from dataclasses import asdict, dataclass
 import difflib
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -24,7 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
 @dataclass
 class NormalizedEntity:
     """
-    Normalized clinical entity representation (SRS §5.4.3).
+    Normalized clinical entity representation.
     """
     raw_text: str
     normalized_term: str
@@ -338,15 +330,8 @@ def resolve_lab_test_name(
     # Underscore-joined labels ('TOTAL_LEUCOCYTE_COUNT') must match space-separated keys.
     raw = re.sub(r"_+", " ", raw).strip() if re.search(r"[A-Za-z]_[A-Za-z]", raw) else raw
 
-    # 1. Already a canonical test name: return it untouched.
-    #
-    # This check must come first. The substring repair below exists for junk like
-    # 'hemoglobin_11.5', but applied to a name that is already correct it collapses
-    # distinct analytes into broader ones: 'Mean Corpuscular Hemoglobin' (pg) and
-    # 'Mean Corpuscular Hemoglobin Concentration' (g/dL) both contain the token
-    # 'Hemoglobin' and were being merged into it. That produced a single series of
-    # 11.5 gm/dl, 24.2 pg and 30.3 g/dl reported as one patient's haemoglobin, and an
-    # answer stating the trend was "improving" when the one real value was low.
+    # 1. Already a canonical test name: return it untouched. Must come first, or the
+    # substring repair below merges e.g. 'Mean Corpuscular Hemoglobin' into 'Hemoglobin'.
     canonical_names = _lab_canonical_names(dict_dir)
     normalised = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
     if normalised in canonical_names:
@@ -383,7 +368,7 @@ def dictionary_match(
     dict_dir: Optional[Path] = None,
 ) -> Optional[NormalizedEntity]:
     """
-    Match a term/phrase against medical, oncology, and Hindi dictionaries (SRS §5.4.2 step 1).
+    Match a term/phrase against medical, oncology, and Hindi dictionaries.
     Supports exact case-insensitive lookup, pre-processing of compound terms, and fuzzy matching.
     """
     if not term or not term.strip():
@@ -446,7 +431,7 @@ def dictionary_match(
 
 def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEntity]:
     """
-    Extract structured entities via regular expressions (SRS §5.4.2 step 2).
+    Extract structured entities via regular expressions.
     
     Parses:
     1. TNM Staging: e.g. T2N0M0, rT2N1M0, pT3N1aM0, T4bN2M1
@@ -458,11 +443,9 @@ def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEnt
 
     entities: List[NormalizedEntity] = []
 
-    # -------------------------------------------------------------
     # 1. TNM Staging Regex
     # Matches prefix (p|y|r)? followed by T... N... M...
     # Examples: T3N0M0, rT2N1M0, pT3N1aM0, T2N0Mx, T4N2M0, T3NoMo
-    # -------------------------------------------------------------
     tnm_pattern = re.compile(
         r"\b((?:[pyrPYR])?\s*T(?:[0-4]|is|[a-dIS])[a-dAD]?\s*(?:[pyrPYR])?\s*N(?:[0-3oO]|[a-cAC]|x|X)[a-cAC]?\s*(?:[pyrPYR])?\s*M(?:[01xXoO]))(?:\b|\s|$|[,;.\)])"
     )
@@ -482,9 +465,7 @@ def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEnt
             )
         )
 
-    # -------------------------------------------------------------
     # 2. Biomarkers: ER, PR, HER2, Ki67
-    # -------------------------------------------------------------
     # ER (Estrogen Receptor)
     # Examples: ER 8/8, ER+ (8/8), ER+, ER-, ER positive, ER 0/8, ER: +ve
     er_pattern = re.compile(
@@ -561,10 +542,8 @@ def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEnt
             )
         )
 
-    # -------------------------------------------------------------
     # 3. Nottingham Score / Histologic Grade
     # Examples: Total Score - 8, Grade 3 | Grade III | Grade 2
-    # -------------------------------------------------------------
     nottingham_pattern = re.compile(
         r"(?:(?:Total\s+Score\s*[-:]?\s*(\d+)[,\s]*)?(?:Grade|Nottingham\s+Grade)\s*[-:]?\s*([1-3]|I{1,3}))\b",
         re.IGNORECASE,
@@ -584,9 +563,7 @@ def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEnt
             )
         )
 
-    # -------------------------------------------------------------
     # 4. Vital Signs (General Clinical Medicine)
-    # -------------------------------------------------------------
     # Blood Pressure (e.g. BP: 120/80 mmHg, BP 130/85, Blood Pressure: 140/90)
     bp_pattern = re.compile(
         r"\b(?:BP|Blood\s+Pressure)\s*[:=\-]?\s*(\d{2,3}\s*/\s*\d{2,3})\s*(?:mm\s*Hg)?\b",
@@ -697,9 +674,7 @@ def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEnt
             )
         )
 
-    # -------------------------------------------------------------
     # 5. Cardiac & Endocrine Metrics
-    # -------------------------------------------------------------
     # Left Ventricular Ejection Fraction (e.g. LVEF: 55%, LVEF 55-60%, EF: 60%)
     lvef_pattern = re.compile(
         r"\b(?:LVEF|EF)\s*[:=\-]?\s*(\d{2}(?:\s*-\s*\d{2})?\s*%?)\b",
@@ -740,9 +715,7 @@ def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEnt
             )
         )
 
-    # -------------------------------------------------------------
     # 6. Clinical Severity & Staging Scores
-    # -------------------------------------------------------------
     # Glasgow Coma Scale (e.g. GCS: 15, GCS: 14/15, GCS E4V5M6)
     gcs_pattern = re.compile(
         r"\bGCS\s*[:=\-]?\s*(1[0-5]|[3-9]|E\d+V\d+M\d+)(?:\s*/\s*15)?\b",
@@ -806,7 +779,7 @@ def llm_normalize(
     base_confidence: float = 1.0,
 ) -> Optional[NormalizedEntity]:
     """
-    LLM fallback for terms that did not match dictionary or regex (SRS §5.4.2 step 3).
+    LLM fallback for terms that did not match dictionary or regex.
     
     Prompts the LLM with the fixed dictionary types/options and instructs it
     to return a JSON object or null if none apply.
@@ -816,7 +789,7 @@ def llm_normalize(
     except ImportError:
         return None
 
-    # Penalty for LLM method per SRS §5.4.3
+    # Penalty for the LLM method
     llm_confidence = max(0.0, round(base_confidence - 0.1, 2))
 
     prompt = (
@@ -851,7 +824,7 @@ def llm_normalize(
 
 def normalize_date(raw: str) -> Optional[str]:
     """
-    Normalize raw date string to ISO format YYYY-MM-DD (SRS §5.4.4): the first date in it,
+    Normalize raw date string to ISO format YYYY-MM-DD: the first date in it,
     whatever its label (picking a document's date is extract_report_date's job).
     """
     from pipeline.split_reports import _date_candidates

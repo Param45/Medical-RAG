@@ -1,16 +1,4 @@
-"""
-QUALITY_PLAN 2.1, 2.2, 2.5: printed lab results parsed by code, no LLM.
-
-Two printed layouts are read:
-- a table row, "HEMOGLOBIN | 11.5 | gm/dl | 12.0-15.0" (Azure's tables; 1.2 gives local OCR
-  the same shape);
-- a stacked block, the test name, an optional method line, then value, unit and range
-  each on its own line (single-test reports).
-
-Each result carries the printed reference range when there is one, and the abnormal flag
-comes from that range first, the dictionary second (2.5). Handwritten flowsheets are left to
-the LLM: their cells come out of OCR shifted between rows, and a rule would read them wrong.
-"""
+"""Printed lab results (table rows and stacked blocks) parsed by code, with reference-range flags."""
 
 from __future__ import annotations
 
@@ -104,7 +92,7 @@ def lab_row_triples(row: Dict[str, str], date: Optional[str]) -> List[Dict]:
                             "ref_range": row.get("ref_range", "")}}]
 
 
-# --- QUALITY_PLAN 5.3, second part: lab-value and trend answers stated by code ---------------
+# --- Lab-value and trend answers stated by code ---
 
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
            "october", "november", "december")

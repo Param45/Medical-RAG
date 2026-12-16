@@ -1,15 +1,6 @@
-"""
-Medical Records RAG Demo — PageIndex Retrieval Engine (SRS §7.2)
-
-Performs pure LLM reasoning traversal over the PageIndex hierarchical tree.
-No vector embeddings, no similarity search — selection is 100% LLM reasoning
-over node summaries at each hierarchy level.
-
-Maps to BUILD_GUIDE Task 3.2 and SRS FR-7.2.1–FR-7.2.4.
-"""
+"""PageIndex retrieval: the LLM walks the tree's summaries to choose pages."""
 
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -33,7 +24,6 @@ from core.llm_client import chat
 from pipeline.labs import lab_answer_facts
 from pipeline.normalize import resolve_lab_test_name
 from pipeline.summaries import summary_facts
-from core.patients import get_display_label
 
 
 def get_default_pageindex_dir() -> Path:
@@ -43,7 +33,7 @@ def get_default_pageindex_dir() -> Path:
 
 def load_tree(patient_id: str, pageindex_dir: Optional[Path] = None) -> Dict[str, Any]:
     """
-    Load the PageIndex tree JSON for a given patient (SRS FR-7.2.1).
+    Load the PageIndex tree JSON for a given patient.
     
     This direct file read serves as the strict patient scope boundary for
     Individual mode — data from other patients is never loaded or accessed.
@@ -71,7 +61,7 @@ def load_tree(patient_id: str, pageindex_dir: Optional[Path] = None) -> Dict[str
 
 def should_allow_multi(question: str) -> bool:
     """
-    Heuristic to determine if a question requires multi-branch traversal (SRS FR-7.2.3).
+    Heuristic to determine if a question requires multi-branch traversal.
     
     Returns True for questions seeking timelines, trends over time, histories,
     summaries across multiple visits, or comparisons.
@@ -141,16 +131,11 @@ def is_structured_query(question: str) -> bool:
         r"(?:sugar|glucose|creatinine|hemoglobin|hb|platelet|wbc|bilirubin).*?(?:level|value|trend|reading|status|in\s+\w+|on\s+\d+)",
         r"(?:trend|improvement|improving|better|worse).*?(?:health|test|marker|sugar|creatinine|hb|lab)",
         r"are there any improvements in my health",
-        # Receptor/biomarker status. Polarity is read from the graph, not from page
-        # text, because a reader cannot sanity-check it: asked for ER/PR/HER2 this
-        # engine read "Her2/neu receptor Positive (3)" off its own cited page and
-        # answered "Negative" — the value that decides trastuzumab eligibility.
+        # Receptor status: polarity from the graph, since misreading it off a page is costly.
         r"\b(?:er|pr|esr1|hormon\w*)\b.*\b(?:status|receptor|positive|negative)\b",
         r"\b(?:her-?2|her2neu|her2/neu|ki-?67|receptor|biomarker|immunohistochem\w*|ihc)\b",
         r"\b(?:estrogen|progesterone)\b",
-        # Drug lists. Read from the graph so doses are not invented: asked which
-        # chemotherapy drugs were given, this engine paired a floating OCR dose
-        # column to drug names and reported "Taxol: 8 mg" (the antiemetic's dose).
+        # Drug lists: from the graph, so OCR dose columns are not paired to the wrong drug.
         r"\b(?:which|what|list|all)\b.*\b(?:drug|drugs|medication\w*|medicine\w*|chemo\w*|regimen\w*)\b",
         r"\b(?:drug|drugs|medication\w*|chemo\w*|regimen\w*)\b.*\b(?:given|received|administered|taking|prescribed|on)\b",
     ]
@@ -166,7 +151,7 @@ def resolve_structured_query(
     structured_facts: Optional[Dict[str, Any]],
 ) -> Optional[List[Dict[str, Any]]]:
     """
-    Extracts deterministic structured answers from StructuredFacts node (Phase 3).
+    Extracts deterministic structured answers from StructuredFacts node.
     Returns list of fact dicts, or None if the query cannot be answered by StructuredFacts.
     """
     if not structured_facts:
@@ -174,16 +159,11 @@ def resolve_structured_query(
 
     q_lower = question.lower()
 
-    # A compound question ("receptor status AND chemotherapy") matches more than one
-    # category. Returning at the first match answered only half of it, so every
-    # matching branch contributes and the caller gets the union.
+    # A compound question matches several branches; the caller gets the union.
     collected: List[Dict[str, Any]] = []
 
     # 1. Chemo cycle / remaining query.
-    # Requires a cycle word AND a count/status word. Matching the bare word "chemo"
-    # made this branch swallow drug-list questions ("which chemotherapy drugs have I
-    # been given?") and answer them with a cycle count, returning before the
-    # medication branch below could run.
+    # Needs a cycle word AND a count/status word, so drug-list questions fall through.
     asks_cycle_count = bool(
         re.search(r"\b(?:cycle|cycles|round|rounds|session|sessions|fraction|fractions)\b", q_lower)
         and re.search(
@@ -278,10 +258,7 @@ def resolve_structured_query(
 
         facts: List[Dict[str, Any]] = []
         for name, items in by_marker.items():
-            # Keep each distinct recorded value, in date order, worded exactly as the
-            # report wrote it ("Positive (3+)", "8/8"). No polarity is inferred and
-            # none is summarised away, so a later value never silently overwrites an
-            # earlier one.
+            # Each distinct value in date order, worded as the report wrote it.
             seen_values: List[str] = []
             for it in sorted(items, key=lambda x: str(x.get("date") or "")):
                 val = str(it.get("value") or "").strip()
@@ -335,7 +312,7 @@ def resolve_structured_query(
                 "node_id": "structured_facts_medications",
             })
 
-    # 5. Lab values and trends (QUALITY_PLAN 5.3): the tests the question names, stated by
+    # 5. Lab values and trends: the tests the question names, stated by
     # code with one citation per result. Extraction spells one test several ways and puts
     # values in the test slot, so names are resolved before grouping.
     points = []
@@ -447,15 +424,7 @@ def select_children(
 ) -> List[Dict[str, Any]]:
     """
     Calls the LLM to reason over child node summaries and select the relevant
-    branch(es) to expand (SRS §7.2, FR-7.2.2, FR-7.2.3).
-    
-    Args:
-        question: User clinical question.
-        node: Current parent node containing 'children' list.
-        allow_multi: Whether multiple children can be selected (e.g. for timeline queries).
-
-    Returns:
-        List of selected child node dictionaries.
+    branch(es) to expand.
     """
     children = node.get("children", [])
     if not children:
@@ -507,7 +476,7 @@ def select_children(
         "Return the JSON with the selected Node IDs:"
     )
 
-    # The local model's decoding is held to the real node ids (QUALITY_PLAN 4.4).
+    # The local model's decoding is held to the real node ids.
     schema = {"type": "object", "required": ["node_ids"], "properties": {"node_ids": {
         "type": "array", "items": {"type": "string", "enum": list(child_map.keys())}}}}
     try:
@@ -553,14 +522,10 @@ def traverse(
     pageindex_dir: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
     """
-    Traverses the patient's PageIndex tree using LLM reasoning (SRS FR-7.2.2).
+    Traverses the patient's PageIndex tree using LLM reasoning.
     
     Starting at root, selects children at each level until reaching leaves
     or hitting depth/breadth limits.
-    
-    Returns:
-        List of facts dicts matching the common facts contract:
-        `[{"text": str, "patient_id": str, "evidence_id": str, "confidence": float, ...}, ...]`
     """
     if tree is None:
         try:
@@ -569,7 +534,7 @@ def traverse(
             print(f"Warning: Could not load PageIndex tree for {patient_id}: {exc}")
             return []
 
-    # 1. Check if question is a structured query that can be resolved deterministically (Phase 3)
+    # 1. Check if question is a structured query that can be resolved deterministically
     if is_structured_query(question):
         s_facts = tree.get("structured_facts") or tree.get("root", {}).get("structured_facts")
         resolved = resolve_structured_query(question, patient_id, s_facts)
@@ -653,7 +618,7 @@ def traverse(
                 if nodes_expanded_count + len(queue) < max_nodes_expanded:
                     queue.append((child, depth + 1))
 
-    # Sort collected leaves chronologically by date (Phase 3)
+    # Sort collected leaves chronologically by date
     def _leaf_sort_key(leaf: Dict[str, Any]):
         d = leaf.get("result_date") or leaf.get("report_date")
         return (0, d) if d else (1, "9999-99-99")
@@ -682,21 +647,10 @@ def retrieve(
     pageindex_dir: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
     """
-    Main retrieval entry point for PageIndex backend (SRS §7.2, §8.1).
+    Main retrieval entry point for PageIndex backend.
     
-    Loops traverse() independently per patient_id in patient_ids (SRS FR-7.2.4),
+    Loops traverse() independently per patient_id in patient_ids,
     maintaining strict patient scoping symmetry with the GraphRAG backend.
-
-    Args:
-        question: Clinical question asked by user.
-        patient_ids: List of scoped patient IDs (one for Individual, 1+ for Group).
-        max_depth: Maximum tree depth to explore (default: 3).
-        max_nodes_expanded: Maximum total nodes to expand (default: 6).
-        pageindex_dir: Optional custom path to data/pageindex/ directory.
-
-    Returns:
-        Flat list of facts dicts matching the common facts contract:
-        `[{"text": str, "patient_id": str, "evidence_id": str, "confidence": float}, ...]`
     """
     if not patient_ids:
         return []
@@ -718,21 +672,5 @@ def retrieve(
             pageindex_dir=pageindex_dir,
         )
         all_facts.extend(patient_facts)
-        all_facts.extend(summary_facts(p_id, question))  # QUALITY_PLAN 3.2
-
+        all_facts.extend(summary_facts(p_id, question))
     return all_facts
-
-
-if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        query = sys.argv[1]
-    else:
-        query = "What is my hemoglobin trend?"
-
-    target_patients = ["patient_a"]
-    print(f"Executing PageIndex retrieval for query: \"{query}\" on {target_patients}")
-    facts = retrieve(query, target_patients)
-    print(f"\nRetrieved {len(facts)} facts:")
-    for f in facts:
-        print(f"  - [{f['patient_id']}] {f.get('report_type', 'REPORT')} (evidence: {f['evidence_id']})")
-        print(f"    Snippet: {f['text'][:120]}...\n")

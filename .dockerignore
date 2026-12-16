@@ -2,7 +2,7 @@
 .git
 .gitignore
 
-# Environment files & local secrets (Injected at runtime by Azure)
+# Environment files & local secrets
 .env
 .env.local
 
@@ -30,9 +30,9 @@ scratch/
 data/*
 !data/normalization/
 
-# Local models other than the one the image runs (e.g. QUALITY_PLAN stage 3 candidates).
-models/*.gguf
-!models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
+# No models in an engine image: they run in the models container
+# (docker/models.Dockerfile, which has its own models.Dockerfile.dockerignore).
+models/
 
 # Ground truth transcribed from the records: runtime never reads it.
 eval/

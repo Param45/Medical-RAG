@@ -133,33 +133,5 @@ def test_summary_lines_do_not_stop_a_template_answer():
     assert answer == "- Hemoglobin: 11.5 gm/dl on 2016-12-03" and cited == ["a__p21"]
 
 
-def test_fact_check_drops_corrects_and_keeps():
-    from graph_backend.build import verify_triples
-    triples = [
-        {"relation": "STATES_DIAGNOSIS", "object_label": "Diagnosis", "object_name": "Ascites", "properties": {}},
-        {"relation": "HAS_BIOMARKER", "object_label": "Biomarker", "object_name": "ER", "properties": {"value": "1+"}},
-        {"relation": "HAS_BIOMARKER", "object_label": "Biomarker", "object_name": "HER2", "properties": {"value": "2+"}},
-        {"relation": "HAS_BIOMARKER", "object_label": "Biomarker", "object_name": "ER", "properties": {"value": "8/8"}},
-        {"relation": "HAS_BIOMARKER", "object_label": "Biomarker", "object_name": "PR", "properties": {"value": "8/8"}},
-    ]
-    # HER2 "2+" is not on the page: code drops it before the call, so the call sees 4 facts.
-    reply = json.dumps({"checks": [{"fact": 1, "verdict": "drop", "reason": "negated"},
-                                   {"fact": 2, "verdict": "fix", "value": "8/8"},
-                                   {"fact": 4, "verdict": "fix", "value": "5/8"}]})
-    with patch("graph_backend.build.chat", return_value=reply) as chat:
-        kept, audit = verify_triples(PAGE, triples, {"report_date": "2018-03-12", "report_id": "r1"})
-    assert "2+" not in chat.call_args.kwargs["messages"][0]["content"]
-    assert [(t["object_name"], t["properties"]["value"]) for t in kept] == [("ER", "8/8"), ("ER", "8/8")]
-    assert [(a["triple"]["object_name"], a["verdict"]) for a in audit] == [
-        ("HER2", "drop"), ("Ascites", "drop"), ("ER", "fix"), ("PR", "drop")]  # PR's "5/8" is not on the page
-
-
-def test_failed_fact_check_keeps_the_extraction():
-    from graph_backend.build import verify_triples
-    t = [{"relation": "STATES_DIAGNOSIS", "object_label": "Diagnosis", "object_name": "Breast Cancer", "properties": {}}]
-    with patch("graph_backend.build.chat", side_effect=RuntimeError("timeout")):
-        assert verify_triples(PAGE, t, {}) == (t, [])
-
-
 def test_summary_file_lives_beside_the_triples():
     assert summaries.summary_path("patient_a").parts[-2:] == ("graph", "patient_a_summary.json")

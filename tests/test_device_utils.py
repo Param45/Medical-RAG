@@ -2,9 +2,7 @@
 Unit tests for device_utils: automatic GPU detection, layer offloading, and CPU fallback.
 """
 
-import os
-from unittest.mock import MagicMock, patch
-import pytest
+from unittest.mock import patch
 
 from core import device_utils
 def test_device_info_structure():

@@ -1,11 +1,4 @@
-"""
-Keyword search over a patient's evidence records (QUALITY_PLAN 4.2).
-
-Okapi BM25 in pure Python: no embeddings, no model, a few milliseconds per question
-for a patient's few dozen pages. Used where the answer must come from the record
-text itself: the graph engine's fallback in place of model-written Cypher, source
-passages next to graph facts, and passage choice inside long pages.
-"""
+"""Okapi BM25 keyword search over a patient's evidence records."""
 
 from __future__ import annotations
 
@@ -155,8 +148,7 @@ def _patient_index(patient_id: str, evidence_dir: Optional[Path]) -> Tuple[List[
 
 
 def attach_source_text(facts: List[Dict[str, Any]], limit: int = 300) -> List[Dict[str, Any]]:
-    """Append to each bare graph fact the lines of its evidence record that match it
-    (QUALITY_PLAN 4.3), so the answer can explain it and its numbers can be checked
+    """Append to each bare graph fact the lines of its evidence record that match it, so the answer can explain it and its numbers can be checked
     against the record. Facts that already are record text are left alone."""
     for f in facts:
         pid, ev = f.get("patient_id"), f.get("evidence_id")

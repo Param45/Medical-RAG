@@ -2,11 +2,11 @@
 
 import json
 
-from scripts.split_engines import COMMON, build
+from scripts.split_engines import COMMON, MODELS, build
 
 
 def _project(root):
-    for rel in COMMON:
+    for rel in COMMON + MODELS:
         if "." in rel.rsplit("/", 1)[-1]:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text("x")
@@ -19,11 +19,13 @@ def _project(root):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(json.dumps([1]))
     (root / "deploy_docs").mkdir(parents=True)
-    for name in ("graphrag", "pageindex"):
+    for name in ("graphrag", "pageindex", "models"):
         for doc in (f"DEPLOY_{name}.md", f"env_{name}.example"):
             (root / "deploy_docs" / doc).write_text(doc)
     (root / "deploy_docs" / "gitignore").write_text("models/")
     (root / "Dockerfile").write_text("# x\nARG RAG_ENGINE\nFROM engine-${RAG_ENGINE}\n")
+    (root / "docker/models.Dockerfile").write_text("models dockerfile")
+    (root / "docker/models.Dockerfile.dockerignore").write_text("models ignore")
 
 
 def test_each_folder_holds_its_engine_only(tmp_path):
@@ -48,3 +50,14 @@ def test_each_folder_holds_its_engine_only(tmp_path):
     build("graph", tmp_path)
     assert not (g / "graph_backend/retrieve.py").exists()
     assert (g / ".git/HEAD").exists()
+
+
+def test_only_the_models_folder_holds_weights(tmp_path):
+    _project(tmp_path)
+    g, m = build("graph", tmp_path), build("models", tmp_path)
+    assert not (g / "models").exists() and not (g / "model_server").exists()
+    assert (m / "models/OCR/f.py").exists() and (m / "model_server/f.py").exists()
+    assert not (m / "api").exists() and not (m / "graph_backend").exists()
+    assert (m / "Dockerfile").read_text() == "models dockerfile"
+    assert (m / ".dockerignore").read_text() == "models ignore"
+    assert (m / "README.md").read_text() == "DEPLOY_models.md"

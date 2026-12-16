@@ -2,7 +2,7 @@
 
 An API-only engine over scanned oncology patient records (English and Hindi). The backend sends a patient's PDFs; the engine reads them on local models (MinerU OCR and a Qwen2.5-7B GGUF on CPU), keeps what it extracted, and serves the patient's **history summary** and a **chat** about the records, streamed sentence by sentence. Nothing leaves the host.
 
-It ships as two independent builds, one per retrieval engine, behind the same API:
+It ships as three containers: a **models** container (the LLM and the OCR) and two engines that call it, one per retrieval engine, behind the same API. A model change or more CPU/GPU redeploys the models container only:
 - **GraphRAG**: the local model extracts facts into a fixed Neo4j schema (bundled inside the image), answered by parameterized Cypher.
 - **PageIndex**: the local model navigates a per-patient tree of report summaries. No database, no embeddings.
 
@@ -32,8 +32,10 @@ Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KE
 ## Repository Structure
 
 ```text
-├── api/main.py              the HTTP API (the image's server)
-├── core/                    engine selection, LLM client (local GGUF; cloud only on the dev machine),
+├── api/main.py              the HTTP API (the engine image's server)
+├── model_server/            the models container: the LLM and the OCR over HTTP (port 9000)
+├── core/                    engine selection, LLM client (local GGUF, or the models container at
+│                            MODEL_SERVER_URL),
 │                            storage (DATA_DIR, ids, manifests, atomic writes), number checks
 ├── pipeline/                PDF → pages → OCR → reports → evidence; patient summaries
 ├── graph_backend/           GraphRAG: build.py, retrieve.py, schema.cypher
@@ -43,20 +45,21 @@ Every endpoint except `/health` requires the `X-API-Key` header (`BACKEND_API_KE
 │   └── orchestrate.py       question → retrieval → answer streamed and checked sentence by sentence
 ├── scripts/
 │   ├── mock_backend.py      plays the backend against a running engine (upload, summary, chat, restart)
-│   ├── backend_sim.py       the mentor's backend with PostgreSQL: every feature of the contract, recovery
-│   ├── split_engines.py     one self-contained deploy folder per engine
+│   ├── split_engines.py     one self-contained deploy folder per image
 │   ├── check_image.py       the image build's own check (no patient data, local models only)
 │   ├── download_models.py   fetch OCR and GGUF weights
-│   └── rebuild_backends.py  dev machine: the Patient A/B eval data
-├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); neo4j-dev.yml, postgres-dev.yml
+│   └── rebuild_backends.py  refill Neo4j from the saved triples (no model calls)
+├── docker/                  entrypoint.sh (starts the bundled Neo4j, then the API); models.Dockerfile;
+│                            neo4j-dev.yml
+├── docker-compose.yml       the models container + both engines (docker-compose.gpu.yml: models on a GPU)
 ├── deploy_docs/             DEPLOY_*.md and env examples copied into each deploy folder
 ├── tests/                   pytest suite
 ├── data/                    patient data (gitignored except data/normalization/)
 ├── models/                  GGUF and OCR weights (gitignored)
-├── Dockerfile               one image per engine (RAG_ENGINE build arg)
+├── Dockerfile               one image per engine (RAG_ENGINE build arg); no models inside
 ├── requirements.txt         local development install
-├── requirements-backend.txt image dependencies
-└── requirements-build.txt   dev machine only: the paid-API client (never in the image)
+├── requirements-backend.txt engine image dependencies
+└── requirements-models.txt  models image dependencies
 ```
 
 The engine keeps everything under `DATA_DIR` (default `./data`): `manifests/` (each patient's documents), `ocr/`, `reports/`, `evidence/`, `graph/` (triples and summaries) and `pageindex/`.
@@ -85,28 +88,20 @@ Open http://localhost:8000/docs, click **Authorize**, enter the key, then send a
 python scripts/mock_backend.py --url http://localhost:8000 --key <key> --pdf data/raw/patient_b.pdf --docs 33-34,36
 ```
 
-To test every feature of the contract the way the mentor's backend will use it, `scripts/backend_sim.py` keeps the patients, their PDFs, the summaries and the chats in a local PostgreSQL. It sends a patient's documents together, and re-sends them from the database when the engine has lost them after a restart. Start it on an engine that holds nothing yet:
-
-```bash
-docker compose -f docker/postgres-dev.yml --env-file .env up -d
-python scripts/backend_sim.py setup --quick       # without --quick: A and B in full, 4 PDFs each (2-3 h per engine)
-python scripts/backend_sim.py test --quick --url http://localhost:8000 --key <key> \
-    --restart "docker rm -f medrag && docker run -d --name medrag -p 8000:8000 -e BACKEND_API_KEY=<key> medrag-graph"
-```
-
 ---
 
 ## Configuration
 
-Settings live in `.env` (template: [.env.example](.env.example)).
+Settings live in `.env`. [.env.example](.env.example) lists the settings you may change, with their defaults (everything runs on local models; anything else has a default in the code); `cp .env.example .env` and change what you need.
 
 | Setting | Where | Purpose |
 |---|---|---|
 | `BACKEND_API_KEY` | everywhere, **required** | the shared key every endpoint but `/health` checks |
 | `RAG_ENGINE` | dev machine (the image sets it) | `graph` or `pageindex` |
 | `NEO4J_PASSWORD` | dev machine | the local dev Neo4j's password; the GraphRAG container makes its own |
+| `MODEL_SERVER_URL`, `MODEL_SERVER_API_KEY` | engines; the key also on the models container | where the engines reach the models container, and its key. Unset URL: models run inside the engine's process (development) |
+| `MODELS_DEVICE`, `MODELS_CPUS`, `MODELS_MEMORY`, `MODELS_GPUS` | docker-compose | the models container's build (cpu/cuda) and size |
 | `DATA_DIR` | optional | where the engine keeps patient data (default `./data`) |
-| `ALLOW_EXTERNAL_APIS=true`, `LLM_API_KEY`, `EXTERNAL_LLM_BASE_URL`, `AZURE_OCR_*` | dev machine only | the paid APIs that built the Patient A/B eval data; off in the images, and never used for uploaded documents |
 
 Defaults that can be overridden: `LOCAL_LLM_N_THREADS` (physical cores), `LOCAL_LLM_N_CTX` (8192), `NEO4J_URI` (`bolt://localhost:7687`), `POPPLER_PATH`.
 
@@ -114,21 +109,34 @@ Defaults that can be overridden: `LOCAL_LLM_N_THREADS` (physical cores), `LOCAL_
 
 ## Docker images
 
+Three images: the models (LLM + OCR) and one per engine. The engines hold no models and call the models container at `MODEL_SERVER_URL`.
+
 ```bash
-docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
-docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
-docker run -p 8000:8000 -e BACKEND_API_KEY=<key> medrag-graph
+docker compose up -d --build                    # models + GraphRAG (8000) + PageIndex (8001), keys from .env
+docker compose up -d --build models graph       # models + one engine
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   # models on an NVIDIA GPU
+docker compose up -d --build models             # after a model change: the engines keep running
 ```
 
-- The images hold **no patient data** and run local models only (`ALLOW_EXTERNAL_APIS=false`, no `openai` client); `scripts/check_image.py` fails the build otherwise.
+Or one at a time:
+
+```bash
+docker build -f docker/models.Dockerfile -t medrag-models .         # --build-arg DEVICE=cuda for a GPU
+docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
+docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
+```
+
+- **Sizing the models container:** `MODELS_CPUS` and `MODELS_MEMORY` in `.env` (or `docker run --cpus/--memory`); the LLM uses as many threads as the CPU limit unless `LOCAL_LLM_N_THREADS` is set. On a GPU, every layer is offloaded unless `LOCAL_LLM_N_GPU_LAYERS` says less. Restart only `models` to apply.
+- The images hold **no patient data** and run local models only; `scripts/check_image.py` fails the build otherwise. An engine image holds no model; the models image holds exactly one GGUF.
 - The GraphRAG image runs Neo4j Community inside the container on `127.0.0.1:7687`, with a password generated on first start.
 - Deploy with exactly one replica: documents, jobs and the index live inside the container.
 
-To ship each engine on its own, generate a self-contained folder per engine (gitignored; don't edit it):
+To ship each image on its own, generate a self-contained folder per image (gitignored; don't edit it):
 
 ```bash
-python scripts/split_engines.py          # deploy/graphrag/ and deploy/pageindex/, each with DEPLOY.md and .env.example
+python scripts/split_engines.py          # deploy/graphrag/, deploy/pageindex/, deploy/models/, each with README.md and .env.example
 docker build -t medrag-graph deploy/graphrag
+docker build -t medrag-models deploy/models
 ```
 
 ---

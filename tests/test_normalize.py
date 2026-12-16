@@ -2,17 +2,8 @@
 Unit tests for Terminology Normalization (Task 1.6, SRS §5.4).
 """
 
-from pathlib import Path
-import pytest
 
-from pipeline.normalize import (
-    NormalizedEntity,
-    dictionary_match,
-    load_normalization_dictionaries,
-    normalize_chunk_text,
-    normalize_date,
-    regex_parsers,
-)
+from pipeline.normalize import NormalizedEntity, dictionary_match, normalize_chunk_text, normalize_date, regex_parsers
 
 
 class TestDictionaryMatch:
