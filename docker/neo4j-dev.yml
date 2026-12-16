@@ -1,0 +1,20 @@
+# Local-development Neo4j: the same instance the GraphRAG image bundles, on the same
+# port, so one .env works for both. The password comes from .env.
+#
+#   docker compose -f docker/neo4j-dev.yml --env-file .env up -d
+#
+# The graph survives restarts in the neo4j-data volume.
+name: medrag-neo4j
+services:
+  neo4j:
+    image: neo4j:5.26.0-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:7687:7687"
+      - "127.0.0.1:7474:7474"
+    volumes:
+      - neo4j-data:/data
+    restart: unless-stopped
+volumes:
+  neo4j-data:

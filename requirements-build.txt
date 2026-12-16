@@ -1,0 +1,7 @@
+# Build machine only: the persistent GraphRAG/PageIndex rebuild and the ground-truth
+# checks call Azure OpenAI gpt-5.4-mini through the Responses API (ALLOW_EXTERNAL_APIS=true).
+# The Docker image does not install this file, so it cannot call a paid API.
+openai>=1.66.0
+# Uncomment for the other providers llm_client supports:
+# google-genai>=1.0.0
+# anthropic>=0.40.0

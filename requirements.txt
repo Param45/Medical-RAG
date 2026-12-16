@@ -1,0 +1,19 @@
+# Medical Records RAG — full local development install.
+#
+# The engine is API only (ENGINE_API_PLAN D3): the container installs
+# requirements-backend.txt; the build machine adds requirements-build.txt.
+#
+# llama-cpp-python ships prebuilt CPU wheels from a separate index. Without it,
+# pip builds from source and needs CMake plus a C++ compiler:
+#   pip install -r requirements.txt \
+#     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+#
+# pdf2image also needs the poppler binaries, either on PATH or pointed at by
+# POPPLER_PATH. See the Prerequisites section of README.md.
+
+-r requirements-backend.txt
+-r requirements-build.txt
+
+# Dev machine only: scripts/backend_sim.py, the stand-in for the mentor's backend, keeps its
+# patients, PDFs, summaries and chats in PostgreSQL (docker/postgres-dev.yml).
+psycopg[binary]>=3.2

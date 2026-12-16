@@ -1,0 +1,61 @@
+# Virtual environment
+medical_rag/
+.venv/
+
+# Environment secrets (never commit)
+.env
+.cache/
+*.log
+*.tmp
+# Generated page images (large, reproducible from PDFs)
+data/pages/
+
+# Generated OCR output (reproducible from page images)
+data/ocr/
+
+# Local model weights (large binary assets)
+models/
+docs/
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Pytest cache
+.pytest_cache/
+
+# Generated artifacts
+data/raw/
+data/evidence/
+data/pageindex/
+data/reports/
+data/graph/
+data/eval_snapshot/
+data/eval_runs/
+
+# NOTE: The following are intentionally NOT gitignored:
+# - data/normalization/     (hand-curated dictionary — should be versioned)
+# - .env.example            (template for configuration)
+
+# Generated per-engine deploy folders (scripts/split_engines.py)
+deploy/
+
+# Internal work notes and evals: kept locally, not shipped to the company repository
+ENGINE_API_PLAN.md
+PROJECT_OVERVIEW.md
+QUALITY_PLAN.md
+eval/
+tests/test_answer_eval.py
+tests/test_ocr_eval.py
+tests/test_summary_eval.py

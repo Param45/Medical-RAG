@@ -1,0 +1,556 @@
+Multilingual_PP-OCRv3_det_infer:
+  Backbone:
+    disable_se: true
+    model_name: large
+    name: MobileNetV3
+    scale: 0.5
+  Head:
+    k: 50
+    name: DBHead
+  Neck:
+    name: RSEFPN
+    out_channels: 96
+    shortcut: true
+  Transform: null
+  algorithm: DB
+  model_type: det
+arabic_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+ch_PP-OCRv3_det_infer:
+  Backbone:
+    disable_se: true
+    model_name: large
+    name: MobileNetV3
+    scale: 0.5
+  Head:
+    k: 50
+    name: DBHead
+  Neck:
+    name: RSEFPN
+    out_channels: 96
+    shortcut: true
+  Transform: null
+  algorithm: DB
+  model_type: det
+ch_PP-OCRv4_det_infer:
+  Backbone:
+    det: true
+    name: PPLCNetV3
+    scale: 0.75
+  Head:
+    k: 50
+    name: DBHead
+  Neck:
+    name: RSEFPN
+    out_channels: 96
+    shortcut: true
+  Transform: null
+  algorithm: DB
+  model_type: det
+ch_PP-OCRv4_det_server_infer:
+  Backbone:
+    det: true
+    name: PPHGNet_small
+  Head:
+    k: 50
+    mode: large
+    name: PFHeadLocal
+  Neck:
+    intracl: true
+    name: LKPAN
+    out_channels: 256
+  Transform: null
+  algorithm: DB
+  model_type: det
+ch_PP-OCRv4_rec_infer:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 6625
+  Transform: null
+  algorithm: SVTR_LCNet
+  model_type: rec
+ch_PP-OCRv4_rec_server_doc_infer:
+  Backbone:
+    name: PPHGNet_small
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 15631
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+ch_PP-OCRv4_rec_server_infer:
+  Backbone:
+    name: PPHGNet_small
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 6625
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+ch_PP-OCRv5_det_infer:
+  Backbone:
+    det: true
+    name: PPLCNetV3
+    scale: 0.75
+  Head:
+    k: 50
+    name: DBHead
+  Neck:
+    name: RSEFPN
+    out_channels: 96
+    shortcut: true
+  Transform: null
+  algorithm: DB
+  model_type: det
+ch_PP-OCRv5_rec_infer:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 18385
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+ch_PP-OCRv5_rec_server_infer:
+  Backbone:
+    name: PPHGNetV2_B4
+    text_rec: true
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 18385
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+ch_ptocr_mobile_v2.0_cls_infer:
+  Backbone:
+    model_name: small
+    name: MobileNetV3
+    scale: 0.35
+  Head:
+    class_dim: 2
+    name: ClsHead
+  Neck: null
+  Transform: null
+  algorithm: CLS
+  model_type: cls
+chinese_cht_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+cyrillic_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+devanagari_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+devanagari_PP-OCRv5_rec_infer:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 570
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+en_PP-OCRv3_det_infer:
+  Backbone:
+    disable_se: true
+    model_name: large
+    name: MobileNetV3
+    scale: 0.5
+  Head:
+    k: 50
+    name: DBHead
+  Neck:
+    name: RSEFPN
+    out_channels: 96
+    shortcut: true
+  Transform: null
+  algorithm: DB
+  model_type: det
+en_PP-OCRv4_rec_infer:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 97
+  Transform: null
+  algorithm: SVTR_LCNet
+  model_type: rec
+en_PP-OCRv5_rec_infer:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 438
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+japan_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+ka_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+korean_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+latin_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+latin_PP-OCRv5_rec_infer:
+  Backbone:
+    name: PPLCNetV3
+    scale: 0.95
+  Head:
+    head_list:
+    - CTCHead:
+        Head:
+          fc_decay: 1.0e-05
+        Neck:
+          depth: 2
+          dims: 120
+          hidden_dims: 120
+          kernel_size:
+          - 1
+          - 3
+          name: svtr
+          use_guide: true
+    - NRTRHead:
+        max_text_length: 25
+        nrtr_dim: 384
+    name: MultiHead
+    out_channels_list:
+      CTCLabelDecode: 838
+  Transform: null
+  algorithm: SVTR_HGNet
+  model_type: rec
+ta_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec
+te_PP-OCRv3_rec_infer:
+  Backbone:
+    last_conv_stride:
+    - 1
+    - 2
+    last_pool_type: avg
+    name: MobileNetV1Enhance
+    scale: 0.5
+  Head:
+    fc_decay: 1.0e-05
+    name: CTCHead
+  Neck:
+    depth: 2
+    dims: 64
+    encoder_type: svtr
+    hidden_dims: 120
+    name: SequenceEncoder
+    use_guide: true
+  Transform: null
+  algorithm: SVTR
+  model_type: rec

@@ -1,0 +1,83 @@
+# syntax=docker/dockerfile:1
+# Medical Records RAG — Production Backend Dockerfile (Azure Container Deployment)
+# One image per retrieval engine; RAG_ENGINE is required:
+#   docker build --build-arg RAG_ENGINE=graph     -t medrag-graph .
+#   docker build --build-arg RAG_ENGINE=pageindex -t medrag-pageindex .
+# A missing or misspelled RAG_ENGINE fails at the final FROM (no stage "engine-<value>").
+ARG RAG_ENGINE
+
+FROM python:3.11-slim AS base
+
+# Prevent Python from writing .pyc files and enable unbuffered output.
+# The local model (models/Qwen2.5-7B-Instruct-Q4_K_M.gguf, the code default) answers every
+# query and builds every upload; external APIs stay off in the image (WS8).
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    ALLOW_EXTERNAL_APIS=false
+
+# Install Linux system dependencies (Poppler for PDF rendering, build tools for local LLM,
+# glib for OpenCV in the OCR engine)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    poppler-utils \
+    curl \
+    build-essential \
+    cmake \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install Python backend dependencies
+COPY requirements-backend.txt .
+
+# Install dependencies, fetching pre-built CPU wheels for llama-cpp-python to accelerate build.
+# CPU-only torch goes first: the OCR engine needs torch, and the default PyPI build
+# would pull several GB of CUDA libraries this CPU container never uses.
+RUN pip install --no-cache-dir -U pip wheel && \
+    pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir -r requirements-backend.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+
+# magic-pdf's packaged OCR configs predate the PP-OCRv5 weights in models/OCR
+COPY config/ocr_resources/ ./config/ocr_resources/
+COPY scripts/install_ocr_resources.py ./scripts/
+RUN python scripts/install_ocr_resources.py
+
+# Copy heavy model weights first into their own dedicated layer (cached across code edits).
+# .dockerignore lets only the one GGUF the code defaults to through.
+COPY models/ ./models/
+
+# GraphRAG only: Neo4j Community and its Java runtime, taken from the official image.
+# One instance runs inside the container (docker/entrypoint.sh) instead of a cloud database.
+FROM base AS engine-graph
+COPY --from=neo4j:5.26.0-community /opt/java/openjdk /opt/java/openjdk
+COPY --from=neo4j:5.26.0-community /var/lib/neo4j /opt/neo4j
+# The app's Neo4j address defaults to this instance; its password is made at first start.
+ENV JAVA_HOME=/opt/java/openjdk \
+    NEO4J_HOME=/opt/neo4j \
+    PATH="/opt/neo4j/bin:/opt/java/openjdk/bin:${PATH}"
+
+FROM base AS engine-pageindex
+
+# Engine selection, after the heavy layers so both images share the base stage's cache
+FROM engine-${RAG_ENGINE}
+ARG RAG_ENGINE
+ENV RAG_ENGINE=${RAG_ENGINE}
+
+# Application code (models/ already has its own layer). No patient data: the image starts
+# empty, and documents sent to it are kept in DATA_DIR (default /app/data) until the
+# container is replaced.
+COPY --exclude=models . .
+
+# Fail the build if patient data got in or a WS8 rule is broken (ENGINE_API_PLAN §6.6)
+RUN python scripts/check_image.py
+
+# Expose backend service port
+EXPOSE 8000
+
+# Health check probe (start period covers the Neo4j start)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# Start the bundled Neo4j (GraphRAG build only), then the FastAPI server.
+# Run through sh so a checkout without the executable bit still works.
+CMD ["sh", "/app/docker/entrypoint.sh"]

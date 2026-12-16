@@ -1,0 +1,5 @@
+# Container settings. Pass them to `docker run -e ...` or your host's settings.
+
+# Required: the shared key every endpoint but /health checks in the X-API-Key header.
+# The engine refuses to start without it; the backend sends the same value.
+BACKEND_API_KEY=
