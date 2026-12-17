@@ -27,7 +27,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     IMAGE_ROLE=models
 
-# curl for the health check, build tools in case llama-cpp-python has no wheel for this Python,
+# curl for the health check, build tools in case a dependency has no wheel for this Python,
 # glib for OpenCV in the OCR engine
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl build-essential cmake libglib2.0-0 \
@@ -36,9 +36,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY requirements-models.txt .
+# --only-binary: PyPI's newer llama-cpp-python is source only and would compile without CUDA,
+# so the GPU image's LLM would run on the CPU. The wheel index (0.3.19 at most) is used instead.
 RUN pip install --no-cache-dir -U pip wheel && \
     pip install --no-cache-dir ${TORCH_PKGS} --index-url ${TORCH_INDEX} && \
-    pip install --no-cache-dir -r requirements-models.txt --extra-index-url ${LLAMA_INDEX}
+    pip install --no-cache-dir -r requirements-models.txt --extra-index-url ${LLAMA_INDEX} \
+        --only-binary llama-cpp-python
 
 # magic-pdf's packaged OCR configs predate the PP-OCRv5 weights in models/OCR
 COPY config/ocr_resources/ ./config/ocr_resources/
