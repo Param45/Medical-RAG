@@ -9,7 +9,7 @@ from pipeline.ocr import PageOCRResult, OCRProvider, detect_table_heuristic, get
 
 
 class DummyMockOCRProvider(OCRProvider):
-    """Mock OCR provider returning predetermined results."""
+    # Mock OCR provider returning predetermined results.
 
     def __init__(self, responses=None):
         self.responses = responses or {}
@@ -158,7 +158,7 @@ class TestOCR(unittest.TestCase):
 
 
 class TestMinerUProviderPage(unittest.TestCase):
-    """ocr_page itself, with the OCR engines faked (the real ones need model weights)."""
+    # ocr_page itself, with the OCR engines faked (the real ones need model weights).
 
     def test_ocr_page_passes_the_loaded_image_to_both_engines(self):
         seen = []

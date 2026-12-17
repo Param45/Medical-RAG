@@ -1,4 +1,4 @@
-"""Patient display labels and discovery of the patients on disk."""
+# Patient display labels and discovery of the patients on disk.
 
 from pathlib import Path
 import re
@@ -12,9 +12,7 @@ PATIENTS: Dict[str, str] = {
 
 
 def format_patient_label(patient_id: str) -> str:
-    """
-    Format a patient_id like 'patient_c' or 'john_doe' into 'Patient C' or 'John Doe'.
-    """
+    # Format a patient_id like 'patient_c' or 'john_doe' into 'Patient C' or 'John Doe'.
     if not patient_id:
         return "Unknown Patient"
     # Format 'patient_x' -> 'Patient X'
@@ -26,9 +24,7 @@ def format_patient_label(patient_id: str) -> str:
 
 
 def register_patient(patient_id: str, label: Optional[str] = None) -> None:
-    """
-    Dynamically register a new patient ID and display label.
-    """
+    # Dynamically register a new patient ID and display label.
     if not patient_id:
         return
     norm_id = patient_id.strip().lower()
@@ -37,11 +33,9 @@ def register_patient(patient_id: str, label: Optional[str] = None) -> None:
 
 
 def discover_patients(base_dir: Optional[Path] = None) -> List[str]:
-    """
-    Auto-discover any patients present on disk in data/raw/, data/evidence/, or data/ocr/.
-    Registers any newly discovered patients into the PATIENTS dictionary.
-    Returns sorted list of all patient IDs.
-    """
+    # Auto-discover any patients present on disk in data/raw/, data/evidence/, or data/ocr/.
+    # Registers any newly discovered patients into the PATIENTS dictionary.
+    # Returns sorted list of all patient IDs.
     if base_dir is None:
         from core.storage import data_dir
         base_dir = data_dir()
@@ -82,15 +76,11 @@ def discover_patients(base_dir: Optional[Path] = None) -> List[str]:
 
 
 def get_display_label(patient_id: str) -> str:
-    """
-    Get the human-readable display label for a given patient_id.
-    If patient_id is not in the registry, falls back to returning the patient_id.
-    """
+    # Get the human-readable display label for a given patient_id.
+    # If patient_id is not in the registry, falls back to returning the patient_id.
     return PATIENTS.get(patient_id, str(patient_id))
 
 
 def all_patient_ids() -> List[str]:
-    """
-    Return a list of all registered patient IDs.
-    """
+    # Return a list of all registered patient IDs.
     return list(PATIENTS.keys())

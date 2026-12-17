@@ -1,4 +1,4 @@
-"""Splits a patient's OCR'd pages into individual reports."""
+# Splits a patient's OCR'd pages into individual reports.
 
 from dataclasses import asdict, dataclass
 import json
@@ -16,9 +16,7 @@ from core.storage import atomic_write_json, data_dir
 
 @dataclass
 class ReportSpan:
-    """
-    Metadata for a detected report section.
-    """
+    # Metadata for a detected report section.
     report_id: str
     report_type: str
     page_start: int
@@ -67,7 +65,7 @@ _DATE_AVOID = re.compile(r"(?:\breg(?:n|d|istration|istered)?\.?\s*(?:date|on)?|
 
 
 def _date_candidates(text: str) -> List[Tuple[int, str, Optional[int]]]:
-    """(position, ISO date, label rank or None) for every plausible date, in page order."""
+    # (position, ISO date, label rank or None) for every plausible date, in page order.
     found = []
     for pattern, numeric in _DATE_PATTERNS:
         for m in pattern.finditer(text):
@@ -93,14 +91,12 @@ def _date_candidates(text: str) -> List[Tuple[int, str, Optional[int]]]:
 
 
 def extract_report_date(text: str) -> Optional[str]:
-    """
-    The document date of a page: the best-labelled date anywhere on the
-    page ("Reporting Date" over "Date of Examination" over "Date"), never a registration,
-    receipt or admission date; otherwise the first unlabelled date in the opening 600
-    characters. Earlier dates win ties, so a history year further down cannot.
-
-    Two-digit years are 20xx up to 79 and 19xx after. Returns ISO or None.
-    """
+    # The document date of a page: the best-labelled date anywhere on the
+    # page ("Reporting Date" over "Date of Examination" over "Date"), never a registration,
+    # receipt or admission date; otherwise the first unlabelled date in the opening 600
+    # characters. Earlier dates win ties, so a history year further down cannot.
+    #
+    # Two-digit years are 20xx up to 79 and 19xx after. Returns ISO or None.
     if not text:
         return None
     cands = [c for c in _date_candidates(text) if c[2] != -1]
@@ -111,7 +107,7 @@ def extract_report_date(text: str) -> Optional[str]:
 
 
 def opening_date(text: str) -> Optional[str]:
-    """A handwritten note's own date: a date in the first 30 characters, not in brackets."""
+    # A handwritten note's own date: a date in the first 30 characters, not in brackets.
     flat = " ".join((text or "").split())[:40]
     for pos, iso, rank in _date_candidates(flat):
         if pos < 30 and rank != -1 and "(" not in flat[max(0, pos - 3):pos]:
@@ -120,7 +116,7 @@ def opening_date(text: str) -> Optional[str]:
 
 
 def is_cover_page(text: str) -> bool:
-    """A file cover: little more than the hospital and department name, and no date."""
+    # A file cover: little more than the hospital and department name, and no date.
     flat = " ".join((text or "").split())
     return (len(flat) < 200 and not _date_candidates(flat)
             and re.search(r"hospital|institute|aiims|department", flat, re.I) is not None)
@@ -271,11 +267,9 @@ _NOTE_TYPES = {NOTE_TYPE, "ANESTHESIA_RECORD", "CONSENT_FORM"}
 
 
 def match_report_anchor(text: str) -> Optional[str]:
-    """
-    Match OCR text against defined report anchors (case-insensitive).
-    Normalizes whitespace and checks header section (first ~500 chars) as well as full text.
-    Returns report_type string or None.
-    """
+    # Match OCR text against defined report anchors (case-insensitive).
+    # Normalizes whitespace and checks header section (first ~500 chars) as well as full text.
+    # Returns report_type string or None.
     if not text:
         return None
     # Normalize whitespace to ensure multi-word anchors match across line breaks
@@ -293,7 +287,7 @@ LOCAL_HANDWRITING_CONFIDENCE = 0.90
 
 
 def looks_handwritten(page: Dict) -> bool:
-    """Handwritten as OCR labelled it, or a local-OCR page read with low confidence."""
+    # Handwritten as OCR labelled it, or a local-OCR page read with low confidence.
     if page.get("is_handwritten"):
         return True
     return page.get("engine", "mineru") == "mineru" and float(page.get("confidence", 1.0)) < LOCAL_HANDWRITING_CONFIDENCE
@@ -301,16 +295,14 @@ def looks_handwritten(page: Dict) -> bool:
 
 def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None,
                           pages: Optional[Tuple[int, int]] = None) -> List[ReportSpan]:
-    """
-    Split a patient's OCR pages into ReportSpan sections.
-    `pages` (first, last) splits one document only: a report never spans two PDFs, and an
-    earlier document's reports, and their page-numbered ids, never change.
-    
-    1. Reads all OCR JSONs under data/ocr/{patient_id}/ in page order.
-    2. Skips near-duplicate pages marked with 'duplicate_of'.
-    3. Identifies report boundaries using text anchors; unmatched pages extend the current report.
-    4. Extracts report dates from opening pages.
-    """
+    # Split a patient's OCR pages into ReportSpan sections.
+    # `pages` (first, last) splits one document only: a report never spans two PDFs, and an
+    # earlier document's reports, and their page-numbered ids, never change.
+    #
+    # 1. Reads all OCR JSONs under data/ocr/{patient_id}/ in page order.
+    # 2. Skips near-duplicate pages marked with 'duplicate_of'.
+    # 3. Identifies report boundaries using text anchors; unmatched pages extend the current report.
+    # 4. Extracts report dates from opening pages.
     if ocr_dir is None:
         ocr_dir = data_dir() / "ocr" / patient_id
     else:
@@ -409,9 +401,7 @@ def split_patient_reports(patient_id: str, ocr_dir: Optional[Path] = None,
 
 
 def save_patient_reports(patient_id: str, reports: List[ReportSpan], output_dir: Optional[Path] = None) -> Path:
-    """
-    Persist detected reports to data/reports/{patient_id}.json.
-    """
+    # Persist detected reports to data/reports/{patient_id}.json.
     if output_dir is None:
         output_dir = data_dir() / "reports"
     else:

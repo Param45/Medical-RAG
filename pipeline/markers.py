@@ -1,4 +1,4 @@
-"""Receptor status (ER, PR, HER2, Ki-67) and TNM stage read by code."""
+# Receptor status (ER, PR, HER2, Ki-67) and TNM stage read by code.
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _score_polarity(marker: str, score: str) -> str:
 
 
 def parse_biomarkers(text: str) -> List[Dict[str, str]]:
-    """Receptor results on a page: [{"marker", "value", "polarity"}], value like 'negative (1+)'."""
+    # Receptor results on a page: [{"marker", "value", "polarity"}], value like 'negative (1+)'.
     found: Dict[tuple, Dict[str, str]] = {}
     for marker, (name, score_re) in _MARKERS.items():
         value_re = re.compile(rf"(?:{name})(?:{_WORD}|{_SIGN}|[\s:=\-–]*(?P<score>{score_re}))")
@@ -57,7 +57,7 @@ def parse_biomarkers(text: str) -> List[Dict[str, str]]:
 
 
 def parse_tnm(text: str) -> List[Dict[str, str]]:
-    """TNM stages on a page: [{"t", "n", "m", "code", "year"}]; year when one is written right after."""
+    # TNM stages on a page: [{"t", "n", "m", "code", "year"}]; year when one is written right after.
     fix = str.maketrans({"o": "0", "O": "0", "l": "1", "I": "1"})
     out: Dict[str, Dict[str, str]] = {}
     for m in _TNM.finditer(text or ""):
@@ -70,7 +70,7 @@ def parse_tnm(text: str) -> List[Dict[str, str]]:
 
 
 def canonical_marker(name: str) -> Optional[str]:
-    """ER / PR / HER2 / Ki-67 for a marker name as the LLM writes it ("Estrogen receptor (ER)")."""
+    # ER / PR / HER2 / Ki-67 for a marker name as the LLM writes it ("Estrogen receptor (ER)").
     name = (name or "").strip()
     if re.match(r"(?i:ki[\s-]*67)", name):
         return "Ki-67"
@@ -81,7 +81,7 @@ def canonical_marker(name: str) -> Optional[str]:
 
 
 def marker_triples(text: str, date: Optional[str]) -> List[Dict]:
-    """The page's biomarker and TNM facts, in the extractor's triple shape."""
+    # The page's biomarker and TNM facts, in the extractor's triple shape.
     triples = [{"subject_label": "Report", "subject_name": "", "relation": "HAS_BIOMARKER",
                 "object_label": "Biomarker", "object_name": b["marker"],
                 "properties": {"marker": b["marker"], "value": b["value"], "date": date or ""}}

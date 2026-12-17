@@ -1,4 +1,4 @@
-"""ENGINE_API_PLAN §6.6: the image build's own check (scripts/check_image.py)."""
+# ENGINE_API_PLAN §6.6: the image build's own check (scripts/check_image.py).
 
 from scripts.check_image import api_answers, problems
 

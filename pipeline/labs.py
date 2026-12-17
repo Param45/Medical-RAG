@@ -1,4 +1,4 @@
-"""Printed lab results (table rows and stacked blocks) parsed by code, with reference-range flags."""
+# Printed lab results (table rows and stacked blocks) parsed by code, with reference-range flags.
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _range(text: str) -> Optional[Tuple[Optional[float], Optional[float]]]:
 
 
 def printed_range_flag(value: str, ref_range: str) -> Optional[str]:
-    """high/low/normal against the range printed on the report, or None if it cannot tell."""
+    # high/low/normal against the range printed on the report, or None if it cannot tell.
     rng, m = _range(ref_range or ""), re.search(_NUM, str(value or ""))
     if not rng or not m:
         return None
@@ -50,7 +50,7 @@ def _row(name: str, value: str, unit: str, ref: str) -> Optional[Dict[str, str]]
 
 
 def parse_lab_rows(text: str) -> List[Dict[str, str]]:
-    """Printed lab results on a page: test, raw_test, value, unit, ref_range, flag."""
+    # Printed lab results on a page: test, raw_test, value, unit, ref_range, flag.
     rows: List[Dict[str, str]] = []
     lines = [line.strip() for line in (text or "").split("\n") if line.strip()]
     for line in lines:  # table rows
@@ -77,7 +77,7 @@ def parse_lab_rows(text: str) -> List[Dict[str, str]]:
 
 
 def lab_row_text(row: Dict[str, str], date: Optional[str]) -> str:
-    """The evidence text of one result, as the answer will quote it."""
+    # The evidence text of one result, as the answer will quote it.
     ref = f" (reference {row['ref_range']})" if row.get("ref_range") else ""
     flag = f" [{row['flag']}]" if row.get("flag") and row["flag"] != "normal" else ""
     when = f" on {date}" if date else ""
@@ -85,7 +85,7 @@ def lab_row_text(row: Dict[str, str], date: Optional[str]) -> str:
 
 
 def lab_row_triples(row: Dict[str, str], date: Optional[str]) -> List[Dict]:
-    """The graph facts of one parsed result, in the extractor's triple shape."""
+    # The graph facts of one parsed result, in the extractor's triple shape.
     return [{"subject_label": "Report", "subject_name": "", "relation": "HAS_RESULT",
              "object_label": "LabResult", "object_name": row["test"],
              "properties": {"value": row["value"], "unit": row["unit"], "date": date or "",
@@ -100,7 +100,7 @@ _MONTH_YEAR = re.compile(r"\b(" + "|".join(_MONTHS) + r"|" + "|".join(m[:3] for 
 
 
 def question_date(question: str) -> Optional[str]:
-    """The date a question asks about: '2016-12-03', a month '2016-12', or None."""
+    # The date a question asks about: '2016-12-03', a month '2016-12', or None.
     from pipeline.normalize import normalize_date
     day = normalize_date(question or "")
     if day:
@@ -112,7 +112,7 @@ def question_date(question: str) -> Optional[str]:
 
 
 def question_lab_tests(question: str, known: "set[str]") -> List[str]:
-    """Every lab test the question names, resolved through the lab dictionary (longest phrase first)."""
+    # Every lab test the question names, resolved through the lab dictionary (longest phrase first).
     words = re.findall(r"[a-z0-9()./-]+", (question or "").lower())
     asked: List[str] = []
     for size in (3, 2, 1):
@@ -135,11 +135,9 @@ def _direction(points: List[Dict]) -> str:
 
 
 def lab_template_facts(patient_id: str, points: List[Dict], trend: bool = False) -> List[Dict]:
-    """
-    Template facts for lab questions: one line per recorded result, worded and flagged by
-    code and cited to that result's own evidence; for a trend, one number-free line on the
-    direction per test. points: {test, value, unit, ref_range, flag, date, evidence_id, confidence}.
-    """
+    # Template facts for lab questions: one line per recorded result, worded and flagged by
+    # code and cited to that result's own evidence; for a trend, one number-free line on the
+    # direction per test. points: {test, value, unit, ref_range, flag, date, evidence_id, confidence}.
     by_test: Dict[str, Dict[tuple, Dict]] = {}
     for p in points:
         by_test.setdefault(p["test"], {}).setdefault((str(p.get("date") or ""), str(p.get("value"))), p)
@@ -163,12 +161,10 @@ def lab_template_facts(patient_id: str, points: List[Dict], trend: bool = False)
 
 def lab_answer_facts(patient_id: str, question: str, points: List[Dict], trend: bool,
                      complete: bool = True) -> Optional[List[Dict]]:
-    """
-    Template facts for a lab question, or None to leave it to normal retrieval: when it names
-    no test, when it names a date with no result recorded that day, or when the series may be
-    incomplete (printed rows only, no graph: the handwritten flowsheets are page text) and the
-    question is not about one day. A question naming a date is never a trend.
-    """
+    # Template facts for a lab question, or None to leave it to normal retrieval: when it names
+    # no test, when it names a date with no result recorded that day, or when the series may be
+    # incomplete (printed rows only, no graph: the handwritten flowsheets are page text) and the
+    # question is not about one day. A question naming a date is never a trend.
     tests = question_lab_tests(question, {p["test"] for p in points})
     if not tests:
         return None

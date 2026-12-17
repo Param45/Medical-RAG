@@ -21,7 +21,7 @@ FAILURES: List[str] = []
 
 
 def parse_ranges(spec: str) -> List[Tuple[int, int]]:
-    """"1-10,11,12-40" -> [(1, 10), (11, 11), (12, 40)]: one document per range."""
+    # "1-10,11,12-40" -> [(1, 10), (11, 11), (12, 40)]: one document per range.
     out = []
     for part in spec.split(","):
         first, _, last = part.strip().partition("-")
@@ -30,7 +30,7 @@ def parse_ranges(spec: str) -> List[Tuple[int, int]]:
 
 
 def read_sse(lines: Iterable[bytes]) -> Iterator[Tuple[str, Dict[str, Any]]]:
-    """(event, data) pairs from a text/event-stream, as they arrive."""
+    # (event, data) pairs from a text/event-stream, as they arrive.
     event = None
     for raw in lines:
         line = raw.decode("utf-8").rstrip("\r\n")
@@ -86,7 +86,7 @@ class Engine:
         return self.call("POST", f"/patients/{self.pid}/documents", body, f"multipart/form-data; boundary={b}")
 
     def follow(self, job: Dict[str, Any]) -> Dict[str, Any]:
-        """Poll a job to its end; returns {status, seconds, steps: {step: seconds}}."""
+        # Poll a job to its end; returns {status, seconds, steps: {step: seconds}}.
         t = last_t = time.time()
         steps: Dict[str, float] = {}
         last = None

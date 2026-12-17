@@ -1,8 +1,6 @@
-"""
-Unit tests for Medical RAG Quality Improvements (Phases 1-5).
-Tests canonicalization, abnormal flag computation, deterministic Cypher retrieval,
-StructuredFacts node build, structured query resolution, and orchestration enhancements.
-"""
+# Unit tests for Medical RAG Quality Improvements (Phases 1-5).
+# Tests canonicalization, abnormal flag computation, deterministic Cypher retrieval,
+# StructuredFacts node build, structured query resolution, and orchestration enhancements.
 
 from unittest.mock import MagicMock
 
@@ -16,7 +14,7 @@ from pageindex_backend.retrieve import (
 
 
 class TestNormalizationImprovements:
-    """Phase 5 & 1 normalization and abnormal flag computation tests."""
+    # Phase 5 & 1 normalization and abnormal flag computation tests.
 
     def test_canonicalize_lab_name_standard(self):
         assert canonicalize_lab_name("Hb") == "Hemoglobin"
@@ -54,7 +52,7 @@ class TestNormalizationImprovements:
 
 
 class TestDeterministicGraphRetrieval:
-    """Phase 2 deterministic graph retrieval tests."""
+    # Phase 2 deterministic graph retrieval tests.
 
     def test_get_chemo_cycle_status_calculation(self):
         mock_driver = MagicMock()
@@ -82,7 +80,7 @@ class TestDeterministicGraphRetrieval:
         assert "4 cycle(s) remaining" in fact_text
 
     def test_unnumbered_cycles_do_not_crash(self):
-        """An upload's graph held administrations with no cycle number: max() of nothing."""
+        # An upload's graph held administrations with no cycle number: max() of nothing.
         mock_driver = MagicMock()
         session = mock_driver.session.return_value.__enter__.return_value
         session.run.side_effect = [[{"cycle_number": None, "regimen": "EC", "evidence_id": "ev"}], []]
@@ -158,7 +156,7 @@ class TestDeterministicGraphRetrieval:
 
 
 class TestPageIndexEnhancements:
-    """Phase 3 PageIndex build and retrieval enhancements tests."""
+    # Phase 3 PageIndex build and retrieval enhancements tests.
 
     def test_extract_impression_and_comparison(self):
         text = (

@@ -1,4 +1,4 @@
-"""Builds the Neo4j knowledge graph: schema, triple extraction by the LLM, and MERGE writes."""
+# Builds the Neo4j knowledge graph: schema, triple extraction by the LLM, and MERGE writes.
 
 import json
 import os
@@ -36,12 +36,10 @@ def get_driver(
     username: Optional[str] = None,
     password: Optional[str] = None,
 ):
-    """
-    Creates and returns an authenticated Neo4j driver using provided or .env credentials.
-    One local Neo4j instance (bolt://localhost:7687) holds every patient, kept apart by
-    patient-keyed ids and patient-filtered queries: bundled in the GraphRAG Docker image, or
-    run with docker/neo4j-dev.yml for local development.
-    """
+    # Creates and returns an authenticated Neo4j driver using provided or .env credentials.
+    # One local Neo4j instance (bolt://localhost:7687) holds every patient, kept apart by
+    # patient-keyed ids and patient-filtered queries: bundled in the GraphRAG Docker image, or
+    # run with docker/neo4j-dev.yml for local development.
     try:
         from neo4j import GraphDatabase
     except ImportError as e:
@@ -66,10 +64,8 @@ def get_driver(
 
 
 def parse_cypher_statements(cypher_text: str) -> List[str]:
-    """
-    Parses raw Cypher file content into individual executable statements,
-    stripping single-line (// and --) and block comments.
-    """
+    # Parses raw Cypher file content into individual executable statements,
+    # stripping single-line (// and --) and block comments.
     # Remove block comments /* ... */
     cleaned = re.sub(r"/\*.*?\*/", "", cypher_text, flags=re.DOTALL)
 
@@ -90,9 +86,7 @@ def parse_cypher_statements(cypher_text: str) -> List[str]:
 
 
 def run_schema_init(driver=None, schema_path: Optional[Path | str] = None) -> List[str]:
-    """
-    Executes schema constraints from schema.cypher against the Neo4j instance.
-    """
+    # Executes schema constraints from schema.cypher against the Neo4j instance.
     if schema_path is None:
         schema_path = Path(__file__).parent / "schema.cypher"
     else:
@@ -146,22 +140,20 @@ VALID_RELATION_TYPES = {
 
 
 def build_extraction_schema(max_triples: int) -> Dict[str, Any]:
-    """Extraction schema with the array bounded to `max_triples` items."""
+    # Extraction schema with the array bounded to `max_triples` items.
     schema = json.loads(json.dumps(EXTRACTION_JSON_SCHEMA))
     schema["properties"]["triples"]["maxItems"] = max(1, int(max_triples))
     return schema
 
 
 def triple_budget_for(ocr_confidence: Optional[float], text_length: int = 0) -> int:
-    """
-    How many facts a chunk is allowed to yield.
-
-    A flat cap is filled regardless of how much the text supports: on a page scoring
-    0.936 OCR confidence, containing one legible fact, the model produced twelve.
-    Unreadable text cannot support many facts, so the budget scales with OCR
-    confidence and with how much text there is to draw on. This bounds invention in
-    proportion to evidence instead of trusting the model to abstain.
-    """
+    # How many facts a chunk is allowed to yield.
+    #
+    # A flat cap is filled regardless of how much the text supports: on a page scoring
+    # 0.936 OCR confidence, containing one legible fact, the model produced twelve.
+    # Unreadable text cannot support many facts, so the budget scales with OCR
+    # confidence and with how much text there is to draw on. This bounds invention in
+    # proportion to evidence instead of trusting the model to abstain.
     ceiling = int(os.getenv("EXTRACTION_MAX_TRIPLES") or 12)
     conf = ocr_confidence if isinstance(ocr_confidence, (int, float)) else None
 
@@ -285,10 +277,8 @@ patient does not have into their record.
 
 
 def _unwrap_triples(items: List[Any]) -> List[Dict[str, Any]]:
-    """
-    Accept either shape a model replies with: the {"triples": [...]} object that
-    constrained decoding produces, or a bare array from an unconstrained reply.
-    """
+    # Accept either shape a model replies with: the {"triples": [...]} object that
+    # constrained decoding produces, or a bare array from an unconstrained reply.
     if len(items) == 1 and isinstance(items[0], dict) and "triples" in items[0]:
         inner = items[0].get("triples")
         return [t for t in inner if isinstance(t, dict)] if isinstance(inner, list) else []
@@ -300,9 +290,7 @@ def _validate_triples(
     report_id: str,
     budget: int,
 ) -> List[Dict[str, Any]]:
-    """
-    Drop off-schema, empty and duplicate triples, then apply the evidence budget.
-    """
+    # Drop off-schema, empty and duplicate triples, then apply the evidence budget.
     valid_triples: List[Dict[str, Any]] = []
     seen = set()
 
@@ -351,10 +339,8 @@ def extract_triples(
     normalized_entities: List[Dict[str, Any]],
     report_meta: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
-    """
-    Extracts structured knowledge graph triples from a chunk using the LLM.
-    Constrained strictly to the fixed schema. Rejects any triple with off-schema labels/relations.
-    """
+    # Extracts structured knowledge graph triples from a chunk using the LLM.
+    # Constrained strictly to the fixed schema. Rejects any triple with off-schema labels/relations.
     patient_id = report_meta.get("patient_id", "patient")
     report_id = report_meta.get("report_id", "report")
     report_type = report_meta.get("report_type", "CLINICAL_REPORT")
@@ -420,12 +406,10 @@ def write_triples_to_neo4j(
     evidence_id: str,
     confidence: float,
 ) -> int:
-    """
-    Writes extracted triples to Neo4j using idempotent Cypher MERGE statements.
-    Attaches evidence_id and confidence to every relationship.
-    Canonicalizes lab/medication names before MERGE to prevent duplicate nodes.
-    Computes abnormal_flag on LabResult nodes against static reference ranges.
-    """
+    # Writes extracted triples to Neo4j using idempotent Cypher MERGE statements.
+    # Attaches evidence_id and confidence to every relationship.
+    # Canonicalizes lab/medication names before MERGE to prevent duplicate nodes.
+    # Computes abnormal_flag on LabResult nodes against static reference ranges.
     raw_report_id = report_meta.get("report_id", "")
     # Scope report_id per patient to guarantee partition isolation
     report_id = f"{patient_id}__{raw_report_id}" if not raw_report_id.startswith(f"{patient_id}__") else raw_report_id
@@ -802,7 +786,7 @@ def write_triples_to_neo4j(
 
 
 def triples_cache_path(patient_id: str, data_dir: Optional[Path | str] = None) -> Path:
-    """data/graph/{patient_id}_triples.json: the extracted triples, keyed by evidence_id."""
+    # data/graph/{patient_id}_triples.json: the extracted triples, keyed by evidence_id.
     base = Path(data_dir) if data_dir is not None else storage_data_dir()
     return base / "graph" / f"{patient_id}_triples.json"
 
@@ -814,16 +798,14 @@ def build_graph_for_patient(
     from_cache: bool = False,
     incremental: bool = False,
 ) -> Dict[str, Any]:
-    """
-    Constructs the knowledge graph for a patient sequentially.
-    Reads chunks from data/reports/{patient_id}_chunks.json.
-
-    The triples are saved to triples_cache_path(), keyed by evidence id, so the graph can be
-    rewritten into a fresh Neo4j (from_cache=True) without any LLM call.
-    incremental=True adds a patient's new document: a chunk whose evidence id is already in
-    the cache is already in Neo4j and is skipped (LabResult and Staging nodes are CREATEd, so
-    writing it again would duplicate them); only the new chunks are extracted and written.
-    """
+    # Constructs the knowledge graph for a patient sequentially.
+    # Reads chunks from data/reports/{patient_id}_chunks.json.
+    #
+    # The triples are saved to triples_cache_path(), keyed by evidence id, so the graph can be
+    # rewritten into a fresh Neo4j (from_cache=True) without any LLM call.
+    # incremental=True adds a patient's new document: a chunk whose evidence id is already in
+    # the cache is already in Neo4j and is skipped (LabResult and Staging nodes are CREATEd, so
+    # writing it again would duplicate them); only the new chunks are extracted and written.
     if data_dir is None:
         data_dir = storage_data_dir()
     else:

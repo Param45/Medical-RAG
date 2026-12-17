@@ -1,4 +1,4 @@
-"""Builds the PageIndex tree per patient (Patient -> Report -> Page) with LLM summaries."""
+# Builds the PageIndex tree per patient (Patient -> Report -> Page) with LLM summaries.
 
 import json
 from pathlib import Path
@@ -28,12 +28,12 @@ from core.patients import get_display_label
 
 
 def get_default_reports_dir() -> Path:
-    """Get default path to data/reports/ directory."""
+    # Get default path to data/reports/ directory.
     return data_dir() / "reports"
 
 
 def get_default_pageindex_dir() -> Path:
-    """Get default path to data/pageindex/ directory."""
+    # Get default path to data/pageindex/ directory.
     return data_dir() / "pageindex"
 
 
@@ -44,10 +44,8 @@ def generate_report_summary(
     text: str,
     patient_id: Optional[str] = None,
 ) -> str:
-    """
-    Generate a 2-4 sentence clinical summary for a single report.
-    Calls llm_client.chat once with concatenated text of the report's chunks.
-    """
+    # Generate a 2-4 sentence clinical summary for a single report.
+    # Calls llm_client.chat once with concatenated text of the report's chunks.
     cleaned_text = (text or "").strip()
     if not cleaned_text:
         return f"{report_type} report dated {report_date or 'undated'} with no extractable text."
@@ -99,10 +97,8 @@ def generate_root_summary(
     patient_id: str,
     report_nodes: List[Dict[str, Any]],
 ) -> str:
-    """
-    Generate a 3-5 sentence overall patient history overview.
-    Calls llm_client.chat once with concatenated report summaries.
-    """
+    # Generate a 3-5 sentence overall patient history overview.
+    # Calls llm_client.chat once with concatenated report summaries.
     display_label = get_display_label(patient_id)
     if not report_nodes:
         return f"Medical records for {display_label} ({patient_id}) with no reports documented."
@@ -150,10 +146,8 @@ def generate_root_summary(
 
 
 def extract_impression_and_comparison(text: str) -> Tuple[Optional[str], Optional[str]]:
-    """
-    Extract IMPRESSION and COMPARISON sections from report text.
-    Especially useful for radiology and pathology reports.
-    """
+    # Extract IMPRESSION and COMPARISON sections from report text.
+    # Especially useful for radiology and pathology reports.
     if not text:
         return None, None
 
@@ -183,12 +177,10 @@ def build_structured_facts(
     patient_id: str,
     chunks_data: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """
-    Build a StructuredFacts node for the patient.
-    Pre-computes structured medical facts (chemo cycles, treatment plans,
-    lab trends, suggested vs performed tests, medications).
-    Attempts to read from Neo4j; falls back to parsing chunks_data if Neo4j is offline.
-    """
+    # Build a StructuredFacts node for the patient.
+    # Pre-computes structured medical facts (chemo cycles, treatment plans,
+    # lab trends, suggested vs performed tests, medications).
+    # Attempts to read from Neo4j; falls back to parsing chunks_data if Neo4j is offline.
     structured_facts: Dict[str, Any] = {
         "node_id": f"{patient_id}_structured_facts",
         "node_type": "StructuredFacts",
@@ -389,16 +381,14 @@ def build_tree_for_patient(
     reports_dir: Optional[Path] = None,
     previous: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """
-    Build the 3-level PageIndex tree for a patient.
-    With `previous` (the patient's last tree), a report already in it keeps its summary, so
-    a new document costs model calls for its own reports and the root only. Report ids are
-    their first page and an earlier document's reports never change (services/documents.py).
-    
-    Tree structure:
-    Patient (root) -> Report -> Page/Row (leaf)
-    Plus synthetic StructuredFacts node at root level.
-    """
+    # Build the 3-level PageIndex tree for a patient.
+    # With `previous` (the patient's last tree), a report already in it keeps its summary, so
+    # a new document costs model calls for its own reports and the root only. Report ids are
+    # their first page and an earlier document's reports never change (services/documents.py).
+    #
+    # Tree structure:
+    # Patient (root) -> Report -> Page/Row (leaf)
+    # Plus synthetic StructuredFacts node at root level.
     if reports_dir is None:
         reports_dir = get_default_reports_dir()
     else:
@@ -531,9 +521,7 @@ def save_tree(
     tree: Dict[str, Any],
     pageindex_dir: Optional[Path] = None,
 ) -> Path:
-    """
-    Save the PageIndex tree to data/pageindex/{patient_id}.json.
-    """
+    # Save the PageIndex tree to data/pageindex/{patient_id}.json.
     if pageindex_dir is None:
         pageindex_dir = get_default_pageindex_dir()
     else:
@@ -548,10 +536,8 @@ def build_pageindex_for_patient(
     pageindex_dir: Optional[Path] = None,
     incremental: bool = False,
 ) -> Dict[str, Any]:
-    """
-    Build and save PageIndex tree for a single patient. incremental=True reuses
-    the saved tree's report summaries (see build_tree_for_patient).
-    """
+    # Build and save PageIndex tree for a single patient. incremental=True reuses
+    # the saved tree's report summaries (see build_tree_for_patient).
     tree_file = Path(pageindex_dir or get_default_pageindex_dir()) / f"{patient_id}.json"
     previous = json.loads(tree_file.read_text(encoding="utf-8")) if incremental and tree_file.exists() else None
     tree = build_tree_for_patient(patient_id, reports_dir=reports_dir, previous=previous)

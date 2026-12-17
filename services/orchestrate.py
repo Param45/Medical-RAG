@@ -1,4 +1,4 @@
-"""Retrieves with the deployment's engine and streams a checked, cited answer."""
+# Retrieves with the deployment's engine and streams a checked, cited answer.
 
 from pathlib import Path
 import re
@@ -45,12 +45,10 @@ def extract_and_filter_citations(
     answer_text: str,
     valid_evidence_ids: Set[str],
 ) -> Tuple[str, List[str]]:
-    """
-    Grounding check:
-    Extracts citation markers like `[patient_a__report_0001__page_1__chunk_0]` from answer text,
-    verifies them against the set of evidence IDs present in retrieved facts,
-    and returns the cleaned answer text and list of valid cited evidence IDs in appearance order.
-    """
+    # Grounding check:
+    # Extracts citation markers like `[patient_a__report_0001__page_1__chunk_0]` from answer text,
+    # verifies them against the set of evidence IDs present in retrieved facts,
+    # and returns the cleaned answer text and list of valid cited evidence IDs in appearance order.
     if not answer_text:
         return "", []
 
@@ -96,12 +94,11 @@ _LABEL = re.compile(r"\bE(\d+)\b")
 
 
 def resolve_labels(answer_text: str, label_to_id: Dict[str, str]) -> str:
-    """Rewrite the model's [E1] / [E1, E3] citations to real evidence ids.
-
-    A 7B copies "E3" reliably and a 40-character id often not. Unknown labels are
-    dropped, and a bracket left with no valid label is removed. Brackets with no
-    E-label (a full id the model copied anyway) are left for the id filter.
-    """
+    # Rewrite the model's [E1] / [E1, E3] citations to real evidence ids.
+    #
+    # A 7B copies "E3" reliably and a 40-character id often not. Unknown labels are
+    # dropped, and a bracket left with no valid label is removed. Brackets with no
+    # E-label (a full id the model copied anyway) are left for the id filter.
     def sub(m: "re.Match[str]") -> str:
         labels = _LABEL.findall(m.group(1))
         if not labels:
@@ -125,17 +122,15 @@ def render_facts(
     budget: int = FACTS_BLOCK_BUDGET,
     question: str = "",
 ) -> Tuple[str, Dict[str, str]]:
-    """
-    Render retrieved facts for the answer prompt within a character budget, labelled
-    [E1]..[En]. Returns the block and the label -> evidence id map.
-
-    The budget is shared equally between the patients present, because truncating
-    the joined block from the tail used to drop the last patient's evidence almost
-    entirely in cohort mode — a two-patient comparison answered from one patient.
-    With a question, each patient's facts are ranked by BM25 (date order is kept
-    for questions about change over time) and long pages are cut to the matching
-    lines; a fact that does not fit is skipped so a shorter one can still go in.
-    """
+    # Render retrieved facts for the answer prompt within a character budget, labelled
+    # [E1]..[En]. Returns the block and the label -> evidence id map.
+    #
+    # The budget is shared equally between the patients present, because truncating
+    # the joined block from the tail used to drop the last patient's evidence almost
+    # entirely in cohort mode — a two-patient comparison answered from one patient.
+    # With a question, each patient's facts are ranked by BM25 (date order is kept
+    # for questions about change over time) and long pages are cut to the matching
+    # lines; a fact that does not fit is skipped so a shorter one can still go in.
     order: List[str] = []
     by_patient: Dict[str, List[Dict[str, Any]]] = {}
     for f in facts:
@@ -219,7 +214,7 @@ _CITATION = re.compile(r"\s*\[[^\[\]]*__[^\[\]]*\]")  # a bracket holding an evi
 
 
 def _sentence(text: str, valid_evidence_ids: Set[str]) -> Optional[Sentence]:
-    """A checked sentence as it is sent: citations kept apart, not in the text (D16)."""
+    # A checked sentence as it is sent: citations kept apart, not in the text (D16).
     cleaned, cited = extract_and_filter_citations(text, valid_evidence_ids)
     cleaned = _CITATION.sub("", cleaned)  # evidence ids only: a "[low]" lab flag stays
     prose = re.sub(r"[ \t]+([.,;:])", r"\1", " ".join(cleaned.split()))
@@ -237,7 +232,7 @@ def _split(text: str) -> List[str]:
 
 
 def _complete_sentences(buffer: str) -> Tuple[List[str], str]:
-    """The finished sentences at the start of the buffer, and what is still being written."""
+    # The finished sentences at the start of the buffer, and what is still being written.
     last = None
     for m in _BOUNDARY.finditer(buffer):
         if m.end() < len(buffer):
@@ -257,16 +252,14 @@ def stream_answer(
     facts: List[Dict[str, Any]],
     history: Optional[List[Dict[str, str]]] = None,
 ) -> Iterator[Sentence]:
-    """
-    The answer, one checked sentence at a time.
-
-    The local model's reply is read as it is written and cut into sentences. Each finished
-    sentence is checked: every number in it must be in the evidence it cites.
-    A sentence that passes is sent with its citations taken out of the text; one that fails is
-    dropped, because text already sent cannot be taken back. If every sentence was dropped, the
-    best-matching evidence is quoted instead. Template facts (labs, receptors, staging, cycle
-    counts) and the advice disclaimer are written by code.
-    """
+    # The answer, one checked sentence at a time.
+    #
+    # The local model's reply is read as it is written and cut into sentences. Each finished
+    # sentence is checked: every number in it must be in the evidence it cites.
+    # A sentence that passes is sent with its citations taken out of the text; one that fails is
+    # dropped, because text already sent cannot be taken back. If every sentence was dropped, the
+    # best-matching evidence is quoted instead. Template facts (labs, receptors, staging, cycle
+    # counts) and the advice disclaimer are written by code.
     if not facts:
         yield {"text": NOT_DOCUMENTED, "citations": []}
         return
@@ -343,7 +336,7 @@ def _ask_stream(messages: List[Dict[str, str]], system_prompt: str) -> Iterator[
 
 
 def join_sentences(sentences: List[Sentence]) -> str:
-    """The sentences as one text: a list item starts its own line."""
+    # The sentences as one text: a list item starts its own line.
     out = ""
     for s in sentences:
         sep = "" if not out else ("\n" if s["text"].startswith("- ") or out.endswith(":") else " ")
@@ -356,7 +349,7 @@ def generate_answer(
     facts: List[Dict[str, Any]],
     history: Optional[List[Dict[str, str]]] = None,
 ) -> Tuple[str, List[str]]:
-    """The whole answer and its citations, for the eval and scripts: the stream, collected."""
+    # The whole answer and its citations, for the eval and scripts: the stream, collected.
     sentences = list(stream_answer(question, facts, history))
     return join_sentences(sentences), list(dict.fromkeys(c for s in sentences for c in s["citations"]))
 
@@ -372,9 +365,9 @@ _PROMPT_WORDING = re.compile(r"\[PRE-COMPUTED\]\s*|\s*Value\(s\) quoted exactly 
 
 
 def _quoted_evidence(facts: List[Dict[str, Any]], label_to_id: Dict[str, str], question: str) -> str:
-    """Last resort when the model cannot state the numbers faithfully: quote the
-    top-ranked evidence instead of paraphrasing it. Only passages that share a word
-    with the question are quoted; a page header is no answer."""
+    # Last resort when the model cannot state the numbers faithfully: quote the
+    # top-ranked evidence instead of paraphrasing it. Only passages that share a word
+    # with the question are quoted; a page header is no answer.
     by_id = {f.get("evidence_id"): f for f in facts}
     asked = set(question_tokens(question))
     quotes = []
@@ -396,8 +389,8 @@ def retrieve_facts(
     history: Optional[List[Dict[str, str]]] = None,
     backend: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """The deployment's engine retrieves for one patient. A follow-up is searched
-    with the previous question in front of it, so "and the dose?" still finds the drug."""
+    # The deployment's engine retrieves for one patient. A follow-up is searched
+    # with the previous question in front of it, so "and the dose?" still finds the drug.
     backend = (backend or get_engine()).strip().lower()
     if backend not in ("graph", "pageindex"):
         raise ValueError(f"Invalid backend '{backend}'. Backend must be either 'graph' or 'pageindex'.")
@@ -413,7 +406,7 @@ def stream_patient_answer(
     history: Optional[List[Dict[str, str]]] = None,
     backend: Optional[str] = None,
 ) -> Iterator[Sentence]:
-    """Retrieve, then stream the checked answer (the chat endpoint)."""
+    # Retrieve, then stream the checked answer (the chat endpoint).
     yield from stream_answer(question, retrieve_facts(question, patient_id, history, backend), history)
 
 
@@ -423,7 +416,7 @@ def answer_question(
     history: Optional[List[Dict[str, str]]] = None,
     backend: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """The whole answer for one patient: {"answer", "citations", "backend_used"} (eval, scripts)."""
+    # The whole answer for one patient: {"answer", "citations", "backend_used"} (eval, scripts).
     backend = backend or get_engine()
     answer, citations = generate_answer(question, retrieve_facts(question, patient_id, history, backend), history)
     return {"answer": answer, "citations": citations, "backend_used": backend}

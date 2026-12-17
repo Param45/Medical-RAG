@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 2.3: receptor status and TNM stage parsed by code, polarity by rule."""
+# QUALITY_PLAN 2.3: receptor status and TNM stage parsed by code, polarity by rule.
 
 from pipeline.markers import canonical_marker, parse_biomarkers, parse_tnm
 

@@ -1,4 +1,4 @@
-"""Downloads the OCR models and the LLM GGUF into ./models (skips what is there)."""
+# Downloads the OCR models and the LLM GGUF into ./models (skips what is there).
 
 import argparse
 from pathlib import Path

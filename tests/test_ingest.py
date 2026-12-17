@@ -7,7 +7,7 @@ from pipeline.ingest import render_pdf_to_pages
 
 
 def create_dummy_pdf(output_path: Path, text: str = "Test PDF Page") -> Path:
-    """Create a minimal 1-page PDF fixture."""
+    # Create a minimal 1-page PDF fixture.
     output_path.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(output_path))
     c.drawString(100, 750, text)

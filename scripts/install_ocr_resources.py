@@ -1,4 +1,4 @@
-"""Copies the OCR config and dictionaries matching models/OCR/ over magic-pdf's own (run after pip install)."""
+# Copies the OCR config and dictionaries matching models/OCR/ over magic-pdf's own (run after pip install).
 
 from pathlib import Path
 import shutil

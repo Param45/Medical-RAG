@@ -1,13 +1,11 @@
-"""
-Unit tests for Terminology Normalization (Task 1.6, SRS §5.4).
-"""
+# Unit tests for Terminology Normalization (Task 1.6, SRS §5.4).
 
 
 from pipeline.normalize import NormalizedEntity, dictionary_match, normalize_chunk_text, normalize_date, regex_parsers
 
 
 class TestDictionaryMatch:
-    """Tests for oncology and Hindi dictionary matching (exact and fuzzy)."""
+    # Tests for oncology and Hindi dictionary matching (exact and fuzzy).
 
     def test_exact_oncology_abbreviations(self):
         cases = [
@@ -70,7 +68,7 @@ class TestDictionaryMatch:
 
 
 class TestRegexParsers:
-    """Tests for structured clinical regex parsers (TNM staging, biomarkers, grading)."""
+    # Tests for structured clinical regex parsers (TNM staging, biomarkers, grading).
 
     def test_tnm_staging_standard(self):
         text = "Patient diagnosed with carcinoma breast T2N0M0 post biopsy."
@@ -138,7 +136,7 @@ class TestRegexParsers:
 
 
 class TestNormalizeChunkText:
-    """End-to-end tests for normalize_chunk_text across sample paragraphs."""
+    # End-to-end tests for normalize_chunk_text across sample paragraphs.
 
     def test_normalize_clinical_report_chunk(self):
         raw_text = (
@@ -175,7 +173,7 @@ class TestNormalizeChunkText:
 
 
 class TestNormalizedEntitySerialization:
-    """Tests for NormalizedEntity dataclass serialization."""
+    # Tests for NormalizedEntity dataclass serialization.
 
     def test_serialization_roundtrip(self):
         ent = NormalizedEntity(

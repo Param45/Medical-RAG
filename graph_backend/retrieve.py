@@ -1,4 +1,4 @@
-"""GraphRAG retrieval: Cypher templates chosen by intent, with a keyword-search fallback."""
+# GraphRAG retrieval: Cypher templates chosen by intent, with a keyword-search fallback.
 
 from pathlib import Path
 import re
@@ -29,14 +29,12 @@ def _resolve_lab_rows(
     records,
     test_name: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Repair LabTest names coming out of the graph and filter them in Python.
-
-    Extraction wrote values, units and row ids as LabTest nodes
-    ('1.10 mg/dL', 'LabResult_001', 'Hemoglobin_11.5'), so a Cypher-side
-    `CONTAINS` filter both misses real matches and lets noise through. Resolving
-    here means an already-built graph is cleaned on read, without a rebuild.
-    """
+    # Repair LabTest names coming out of the graph and filter them in Python.
+    #
+    # Extraction wrote values, units and row ids as LabTest nodes
+    # ('1.10 mg/dL', 'LabResult_001', 'Hemoglobin_11.5'), so a Cypher-side
+    # `CONTAINS` filter both misses real matches and lets noise through. Resolving
+    # here means an already-built graph is cleaned on read, without a rebuild.
     want = resolve_lab_test_name(test_name) if test_name else None
     want = (want or test_name or "").strip().lower() or None
 
@@ -59,9 +57,7 @@ def get_lab_trend(
     test_name: Optional[str] = None,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Retrieves timeline of LabResult values for a patient and optional test name.
-    """
+    # Retrieves timeline of LabResult values for a patient and optional test name.
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -107,9 +103,7 @@ def get_diagnoses(
     patient_id: str,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Retrieves all diagnoses documented for a patient.
-    """
+    # Retrieves all diagnoses documented for a patient.
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -152,9 +146,7 @@ def get_medication_history(
     patient_id: str,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Retrieves all medications, chemotherapy regimens, and procedures for a patient.
-    """
+    # Retrieves all medications, chemotherapy regimens, and procedures for a patient.
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -254,9 +246,7 @@ def get_staging_and_biomarkers(
     patient_id: str,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Retrieves TNM Staging and Biomarkers (ER, PR, HER2, Ki-67) for a patient.
-    """
+    # Retrieves TNM Staging and Biomarkers (ER, PR, HER2, Ki-67) for a patient.
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -331,11 +321,9 @@ def get_chemo_cycle_status(
     patient_id: str,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Deterministic chemo cycle status retrieval.
-    Computes completed cycles and remaining cycles in Python, not the LLM.
-    Answers: "how many cycles", "remaining cycles", "completed chemo round"
-    """
+    # Deterministic chemo cycle status retrieval.
+    # Computes completed cycles and remaining cycles in Python, not the LLM.
+    # Answers: "how many cycles", "remaining cycles", "completed chemo round"
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -433,10 +421,8 @@ def get_suggested_vs_performed(
     patient_id: str,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Deterministic set-difference: suggested tests vs performed tests.
-    Answers: "what tests were suggested", "pending tests", "which tests done"
-    """
+    # Deterministic set-difference: suggested tests vs performed tests.
+    # Answers: "what tests were suggested", "pending tests", "which tests done"
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -514,11 +500,9 @@ def get_improvement_trend(
     test_name: str = None,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Deterministic improvement assessment using abnormal_flag comparison.
-    Compares first vs last lab values and flags in Python.
-    Answers: "am I improving", "getting better", "health progress"
-    """
+    # Deterministic improvement assessment using abnormal_flag comparison.
+    # Compares first vs last lab values and flags in Python.
+    # Answers: "am I improving", "getting better", "health progress"
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -614,10 +598,8 @@ def get_lab_template_facts(
     trend: bool,
     driver=None,
 ) -> Optional[List[Dict[str, Any]]]:
-    """
-    The tests the question names (on its date, unless a trend), as template
-    facts stated by code with one citation per result. None when the question names no test.
-    """
+    # The tests the question names (on its date, unless a trend), as template
+    # facts stated by code with one citation per result. None when the question names no test.
     should_close_driver = driver is None
     driver = driver or get_driver()
     query = """
@@ -644,10 +626,8 @@ def get_specific_lab_value(
     target_date: str = None,
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Retrieves specific lab value(s), optionally filtered to a date/period.
-    Answers: "sugar level in March", "hemoglobin on [date]"
-    """
+    # Retrieves specific lab value(s), optionally filtered to a date/period.
+    # Answers: "sugar level in March", "hemoglobin on [date]"
     should_close_driver = False
     if driver is None:
         driver = get_driver()
@@ -700,18 +680,16 @@ def get_specific_lab_value(
 
 
 def classify_intents(question: str) -> List[str]:
-    """
-    Classifies question intent into one or more of:
-    - "chemo_cycle_status"
-    - "suggested_vs_performed"
-    - "improvement_trend"
-    - "specific_lab_value"
-    - "lab_trend"
-    - "diagnosis_list"
-    - "medication_history"
-    - "staging_biomarker"
-    - "open_ended"
-    """
+    # Classifies question intent into one or more of:
+    # - "chemo_cycle_status"
+    # - "suggested_vs_performed"
+    # - "improvement_trend"
+    # - "specific_lab_value"
+    # - "lab_trend"
+    # - "diagnosis_list"
+    # - "medication_history"
+    # - "staging_biomarker"
+    # - "open_ended"
     q_lower = question.lower()
     matched: List[str] = []
 
@@ -830,9 +808,7 @@ def retrieve(
     patient_ids: List[str],
     driver=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Main retrieval entry point for the GraphRAG backend.
-    """
+    # Main retrieval entry point for the GraphRAG backend.
     if not patient_ids:
         return []
 

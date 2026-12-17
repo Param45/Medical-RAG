@@ -1,4 +1,4 @@
-"""Okapi BM25 keyword search over a patient's evidence records."""
+# Okapi BM25 keyword search over a patient's evidence records.
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ LAY_TO_CLINICAL = {
 
 
 def query_terms(question: str, min_len: int = 3) -> set:
-    """Distinctive words from the question, expanded with clinical equivalents."""
+    # Distinctive words from the question, expanded with clinical equivalents.
     q = (question or "").lower()
     words = re.findall(r"[a-z0-9][a-z0-9\-/]{%d,}" % (min_len - 1), q)
     terms = {w for w in words if w not in _STOPWORDS}
@@ -54,8 +54,8 @@ def query_terms(question: str, min_len: int = 3) -> set:
 
 
 def tokenize(text: str) -> List[str]:
-    """Lowercase word tokens, cut to 6 letters so metastasis/metastases/metastatic
-    and recurrent/recurrence meet. Numbers are kept whole."""
+    # Lowercase word tokens, cut to 6 letters so metastasis/metastases/metastatic
+    # and recurrent/recurrence meet. Numbers are kept whole.
     text = re.sub(r"\bher[\s\-/]*2\b", "her2", (text or "").lower())  # OCR writes "Her 2 neu"
     return [t if t.isdigit() else t[:6] for t in re.findall(r"[a-z0-9]+", text)]
 
@@ -93,14 +93,13 @@ _DATE_LINE = re.compile(r"\b\d{1,2}[-/.][0-9A-Za-z]{1,9}[-/.]\d{2,4}\b|\b\d{4}-\
 
 
 def select_passage(text: str, question: str, limit: int = 1000) -> str:
-    """The parts of a long page that bear on the question, within `limit` chars.
-
-    Keeps the page's first lines (report title, date), lines holding a date, and a
-    window around every line that matches the question. The window runs further
-    down than up because local OCR splits table rows into fragments and a value
-    lands a few lines after its label. Gaps are marked with an ellipsis. Pages
-    within the limit, and pages with no match, come back as before (head cut).
-    """
+    # The parts of a long page that bear on the question, within `limit` chars.
+    #
+    # Keeps the page's first lines (report title, date), lines holding a date, and a
+    # window around every line that matches the question. The window runs further
+    # down than up because local OCR splits table rows into fragments and a value
+    # lands a few lines after its label. Gaps are marked with an ellipsis. Pages
+    # within the limit, and pages with no match, come back as before (head cut).
     flat = " ".join((text or "").split())
     if len(flat) <= limit:
         return flat
@@ -148,8 +147,8 @@ def _patient_index(patient_id: str, evidence_dir: Optional[Path]) -> Tuple[List[
 
 
 def attach_source_text(facts: List[Dict[str, Any]], limit: int = 300) -> List[Dict[str, Any]]:
-    """Append to each bare graph fact the lines of its evidence record that match it, so the answer can explain it and its numbers can be checked
-    against the record. Facts that already are record text are left alone."""
+    # Append to each bare graph fact the lines of its evidence record that match it, so the answer can explain it and its numbers can be checked
+    # against the record. Facts that already are record text are left alone.
     for f in facts:
         pid, ev = f.get("patient_id"), f.get("evidence_id")
         # Summary lines (3.2) were checked against their page at build time.
@@ -173,7 +172,7 @@ def search_evidence(
     k: int = 3,
     evidence_dir: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
-    """Top-k evidence records for the question, as facts in the common contract."""
+    # Top-k evidence records for the question, as facts in the common contract.
     records, index = _patient_index(patient_id, evidence_dir)
     scores = index.scores(question_tokens(question))
     ranked = sorted((i for i, s in enumerate(scores) if s > 0), key=lambda i: -scores[i])[:k]

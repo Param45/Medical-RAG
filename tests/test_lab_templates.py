@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 5.3, second part: lab-value and trend answers stated by code, cited per result."""
+# QUALITY_PLAN 5.3, second part: lab-value and trend answers stated by code, cited per result.
 
 from unittest.mock import patch
 

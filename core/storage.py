@@ -1,4 +1,4 @@
-"""The data folder (DATA_DIR), id validation, atomic writes and per-patient manifests."""
+# The data folder (DATA_DIR), id validation, atomic writes and per-patient manifests.
 
 import json
 import os
@@ -17,26 +17,26 @@ _DOCUMENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 
 def data_dir() -> Path:
-    """DATA_DIR, or the project's data/ folder. Read on every call, so a test or a mount can move it."""
+    # DATA_DIR, or the project's data/ folder. Read on every call, so a test or a mount can move it.
     return Path(os.environ.get("DATA_DIR") or _ROOT_DIR / "data")
 
 
 def validate_patient_id(patient_id: str) -> str:
-    """The id, or ValueError: it becomes a folder name, so anything else could escape DATA_DIR."""
+    # The id, or ValueError: it becomes a folder name, so anything else could escape DATA_DIR.
     if not isinstance(patient_id, str) or not _PATIENT_ID_RE.match(patient_id):
         raise ValueError(f"Invalid patient_id {patient_id!r}: expected a lowercase UUID")
     return patient_id
 
 
 def validate_document_id(document_id: str) -> str:
-    """The id, or ValueError: 1-64 characters of letters, digits and hyphens."""
+    # The id, or ValueError: 1-64 characters of letters, digits and hyphens.
     if not isinstance(document_id, str) or not _DOCUMENT_ID_RE.match(document_id):
         raise ValueError(f"Invalid document_id {document_id!r}: expected 1-64 characters of [A-Za-z0-9-]")
     return document_id
 
 
 def atomic_write_text(path: Path, text: str) -> Path:
-    """Write to a temporary file beside `path`, then rename over it: a reader sees the old or the new file, never half."""
+    # Write to a temporary file beside `path`, then rename over it: a reader sees the old or the new file, never half.
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -63,7 +63,7 @@ def manifest_path(patient_id: str) -> Path:
 
 
 def load_manifest(patient_id: str) -> Dict[str, Any]:
-    """{patient_id, documents: {document_id: {filename, page_start, page_end, pages, reports, status, processed_at, error}}}."""
+    # {patient_id, documents: {document_id: {filename, page_start, page_end, pages, reports, status, processed_at, error}}}.
     path = manifest_path(patient_id)
     if not path.exists():
         return {"patient_id": patient_id, "documents": {}}
@@ -75,12 +75,12 @@ def save_manifest(manifest: Dict[str, Any]) -> Path:
 
 
 def next_page_number(manifest: Dict[str, Any]) -> int:
-    """The first page number a new document gets: pages continue the patient's numbering."""
+    # The first page number a new document gets: pages continue the patient's numbering.
     return max((d["page_end"] for d in manifest["documents"].values()), default=0) + 1
 
 
 def document_for_page(patient_id: str, page_number: int) -> Optional[Dict[str, Any]]:
-    """The manifest entry whose page range holds this page, with its document_id; None outside any document."""
+    # The manifest entry whose page range holds this page, with its document_id; None outside any document.
     try:
         documents = load_manifest(patient_id)["documents"]
     except ValueError:  # not a document patient (patient_a, temp_…): one PDF, no manifest

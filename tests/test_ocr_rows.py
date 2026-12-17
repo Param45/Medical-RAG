@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 1.2: local OCR word boxes rebuilt into lines and `a | b` table rows."""
+# QUALITY_PLAN 1.2: local OCR word boxes rebuilt into lines and `a | b` table rows.
 
 from pipeline.labs import parse_lab_rows
 from pipeline.ocr import rows_from_boxes

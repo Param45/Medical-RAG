@@ -1,6 +1,4 @@
-"""
-Unit tests for Report Boundary Splitting (Task 1.5, SRS §5.3).
-"""
+# Unit tests for Report Boundary Splitting (Task 1.5, SRS §5.3).
 
 import json
 import pytest
@@ -15,7 +13,7 @@ from pipeline.split_reports import (
 
 
 class TestExtractReportDate:
-    """Tests for extract_report_date regex and normalization."""
+    # Tests for extract_report_date regex and normalization.
 
     def test_extract_dd_mm_yyyy_hyphen(self):
         text = "Report Header\nDate of Examination: 15-08-2021\nPatient Name: John Doe"
@@ -61,7 +59,7 @@ class TestExtractReportDate:
 
 
 class TestMatchReportAnchor:
-    """Tests for report anchor matching rules."""
+    # Tests for report anchor matching rules.
 
     def test_match_pet_ct(self):
         text = "Department of Nuclear Medicine and PET All India Institute\n18F-FDG WHOLE BODY PET-CT STUDY"
@@ -109,7 +107,7 @@ class TestMatchReportAnchor:
 
 
 class TestReportSpanSerialization:
-    """Tests for ReportSpan dataclass serialization."""
+    # Tests for ReportSpan dataclass serialization.
 
     def test_to_dict_and_from_dict(self):
         span = ReportSpan(
@@ -131,7 +129,7 @@ class TestReportSpanSerialization:
 
 
 class TestSplitPatientReportsMock:
-    """Tests for split_patient_reports on synthetic mock data."""
+    # Tests for split_patient_reports on synthetic mock data.
 
     def test_split_synthetic_pages(self, tmp_path):
         ocr_dir = tmp_path / "mock_patient"
@@ -172,7 +170,7 @@ class TestSplitPatientReportsMock:
 
 
 class TestSplitPatientReportsRealCorpus:
-    """Tests against real OCR output from Task 1.4 for patient_a and patient_b."""
+    # Tests against real OCR output from Task 1.4 for patient_a and patient_b.
 
     @pytest.mark.parametrize("patient_id", ["patient_a", "patient_b"])
     def test_split_real_patient_reports(self, patient_id):

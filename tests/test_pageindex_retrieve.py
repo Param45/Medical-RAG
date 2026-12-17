@@ -1,7 +1,5 @@
-"""
-Tests for PageIndex Retrieval Engine (SRS §7.2, BUILD_GUIDE Task 3.2).
-All LLM calls are mocked.
-"""
+# Tests for PageIndex Retrieval Engine (SRS §7.2, BUILD_GUIDE Task 3.2).
+# All LLM calls are mocked.
 
 import json
 from unittest.mock import patch
@@ -18,7 +16,7 @@ from pageindex_backend.retrieve import (
 
 @pytest.fixture
 def fake_tree():
-    """Builds a small synthetic 3-level tree for testing."""
+    # Builds a small synthetic 3-level tree for testing.
     return {
         "patient_id": "patient_test",
         "root": {
@@ -76,7 +74,7 @@ def fake_tree():
 
 
 class TestLoadTree:
-    """Tests for load_tree patient scoping boundary."""
+    # Tests for load_tree patient scoping boundary.
 
     def test_load_tree_success(self, tmp_path, fake_tree):
         pageindex_dir = tmp_path / "pageindex"
@@ -95,7 +93,7 @@ class TestLoadTree:
 
 
 class TestShouldAllowMulti:
-    """Tests for multi-hop / trend heuristic."""
+    # Tests for multi-hop / trend heuristic.
 
     def test_multi_trend_queries(self):
         assert should_allow_multi("What is my hemoglobin trend?") is True
@@ -111,7 +109,7 @@ class TestShouldAllowMulti:
 
 
 class TestSelectChildren:
-    """Tests for LLM reasoning child selection."""
+    # Tests for LLM reasoning child selection.
 
     @patch("pageindex_backend.retrieve.chat")
     def test_select_children_single_match(self, mock_chat, fake_tree):
@@ -181,7 +179,7 @@ class TestSelectChildren:
 
 
 class TestTraverseAndRetrieve:
-    """Tests for traverse and retrieve orchestration."""
+    # Tests for traverse and retrieve orchestration.
 
     @patch("pageindex_backend.retrieve.chat")
     def test_traverse_collects_leaf_facts(self, mock_chat, fake_tree):

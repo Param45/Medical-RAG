@@ -1,4 +1,4 @@
-"""Fails the image build unless the image is shippable (no patient data, right models, API answers)."""
+# Fails the image build unless the image is shippable (no patient data, right models, API answers).
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import List
 
 
 def patient_data(root: Path) -> List[Path]:
-    """Every file under data/ other than the normalization dictionaries."""
+    # Every file under data/ other than the normalization dictionaries.
     data = root / "data"
     return sorted(f for f in data.rglob("*") if f.is_file() and "normalization" not in f.relative_to(data).parts[:1]) \
         if data.exists() else []
@@ -28,7 +28,7 @@ def problems(root: Path, role: str = "engine") -> List[str]:
 
 
 def api_answers(role: str = "engine") -> List[str]:
-    """One request through the installed web stack (a FastAPI/OpenTelemetry mismatch once 500'd every call)."""
+    # One request through the installed web stack (a FastAPI/OpenTelemetry mismatch once 500'd every call).
     from fastapi.testclient import TestClient  # without `with`, the lifespan (key check, model load) does not run
     if role == "models":
         from model_server.main import app

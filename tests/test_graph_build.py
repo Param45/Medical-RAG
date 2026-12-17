@@ -1,7 +1,5 @@
-"""
-Tests for Knowledge Graph Construction & Extraction (SRS §6.1, BUILD_GUIDE Task 2.3).
-All tests mock the LLM and Neo4j driver.
-"""
+# Tests for Knowledge Graph Construction & Extraction (SRS §6.1, BUILD_GUIDE Task 2.3).
+# All tests mock the LLM and Neo4j driver.
 
 import json
 from unittest.mock import MagicMock, patch
@@ -14,7 +12,7 @@ from graph_backend.build import (
 
 
 class TestExtractTriples:
-    """Tests for extract_triples LLM response parsing and schema validation."""
+    # Tests for extract_triples LLM response parsing and schema validation.
 
     @patch("graph_backend.build.chat")
     def test_extract_triples_valid_json(self, mock_chat):
@@ -128,7 +126,7 @@ Here are the extracted triples:
 
 
 class TestWriteTriplesToNeo4j:
-    """Tests for write_triples_to_neo4j Cypher generation and execution."""
+    # Tests for write_triples_to_neo4j Cypher generation and execution.
 
     def test_write_triples_all_relation_types(self):
         mock_driver = MagicMock()
@@ -196,7 +194,7 @@ class TestWriteTriplesToNeo4j:
         assert mock_session.run.call_count == 9
 
     def test_report_id_is_never_stored_as_an_entity_name(self):
-        """A small model copying the subject id into the entity slot must not create 'diagnosis: report_0001'."""
+        # A small model copying the subject id into the entity slot must not create 'diagnosis: report_0001'.
         mock_driver = MagicMock()
         mock_session = MagicMock()
         mock_driver.session.return_value.__enter__.return_value = mock_session
@@ -219,7 +217,7 @@ class TestWriteTriplesToNeo4j:
 
 
 class TestBuildGraphForPatient:
-    """Tests for build_graph_for_patient pipeline execution."""
+    # Tests for build_graph_for_patient pipeline execution.
 
     @patch("graph_backend.build.extract_triples")
     @patch("graph_backend.build.write_triples_to_neo4j")
@@ -258,7 +256,7 @@ class TestBuildGraphForPatient:
     @patch("graph_backend.build.extract_triples")
     @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
     def test_printed_lab_rows_skip_the_llm_and_are_not_doubled(self, mock_write, mock_extract, tmp_path):
-        """QUALITY_PLAN 2.2: a parsed lab row is written by code; the page's LLM copy of it is dropped."""
+        # QUALITY_PLAN 2.2: a parsed lab row is written by code; the page's LLM copy of it is dropped.
         (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
         ev = {"report_id": "report_0001", "report_date": "2016-12-03", "raw_text": "t", "confidence": 0.9}
         chunks = [
@@ -284,7 +282,7 @@ class TestBuildGraphForPatient:
     @patch("graph_backend.build.extract_triples")
     @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
     def test_receptors_and_stage_come_from_code(self, mock_write, mock_extract, tmp_path):
-        """QUALITY_PLAN 2.3: the LLM's HER2 1+ written as positive is replaced by the coded fact."""
+        # QUALITY_PLAN 2.3: the LLM's HER2 1+ written as positive is replaced by the coded fact.
         (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
         text = "Estrogen receptor-positive(8/8)\nProgesterone receptor-negative(0)\nHer 2 neu-negative(1+)\nT2 N1 M0"
         chunks = [{"evidence_record": {"report_id": "report_0001", "report_date": "2016-11-30", "raw_text": text,
@@ -338,8 +336,8 @@ class TestBuildGraphForPatient:
     @patch("graph_backend.build.extract_triples")
     @patch("graph_backend.build.write_triples_to_neo4j", return_value=1)
     def test_a_new_document_extracts_only_its_own_chunks(self, mock_write, mock_extract, tmp_path):
-        """ENGINE_API_PLAN phase 2: chunks already in the cache are already in Neo4j; they are
-        neither extracted nor written again (LabResult and Staging nodes would duplicate)."""
+        # ENGINE_API_PLAN phase 2: chunks already in the cache are already in Neo4j; they are
+        # neither extracted nor written again (LabResult and Staging nodes would duplicate).
         from graph_backend.build import triples_cache_path
 
         pid = "7f3c9a2e-1b4d-4c8e-9a0f-123456789abc"

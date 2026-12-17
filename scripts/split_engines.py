@@ -1,7 +1,6 @@
-"""Generates one self-contained deploy folder per image (graph, pageindex, models).
-
-    python scripts/split_engines.py [graph|pageindex|models]
-"""
+# Generates one self-contained deploy folder per image (graph, pageindex, models).
+#
+# python scripts/split_engines.py [graph|pageindex|models]
 
 from __future__ import annotations
 
@@ -43,7 +42,7 @@ def _skipped(rel: Path) -> bool:
 
 
 def _files(root: Path, entries: Iterable[str]) -> Dict[Path, Path]:
-    """Relative path in the folder -> source file, for every file under the entries."""
+    # Relative path in the folder -> source file, for every file under the entries.
     out: Dict[Path, Path] = {}
     for entry in entries:
         src = root / entry
@@ -89,7 +88,7 @@ def build(engine: str, root: Path = ROOT, out: Path | None = None) -> Path:
 
 
 def _engine_dockerfile(engine: str, root: Path, target: Path) -> None:
-    """The Dockerfile defaults its engine, so the folder builds with a bare `docker build`."""
+    # The Dockerfile defaults its engine, so the folder builds with a bare `docker build`.
     dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
     # Only the global ARG (before the first FROM) takes the default; the later one re-imports it.
     head, sep, rest = dockerfile.partition("\nFROM ")
@@ -101,7 +100,7 @@ def _engine_dockerfile(engine: str, root: Path, target: Path) -> None:
 
 
 def _prune(target: Path, keep: set) -> None:
-    """Remove what the project no longer has (an old model, a deleted module)."""
+    # Remove what the project no longer has (an old model, a deleted module).
     for f in sorted(target.rglob("*"), reverse=True):
         rel = f.relative_to(target)
         if rel.parts[0] == ".git":  # the folder may be its own repository

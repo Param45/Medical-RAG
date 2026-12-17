@@ -1,12 +1,10 @@
-"""
-Tests for tolerant parsing of local-model output.
-
-The local GGUF model ignores "reply with JSON only": it emits a bare `thought`
-channel marker, several hundred words of reasoning, and JSON that is frequently
-truncated mid-object. The previous strip-and-json.loads pipeline raised on every
-such reply and dropped the whole chunk, which is how a rebuild on the local model
-produced a graph containing no clinical facts.
-"""
+# Tests for tolerant parsing of local-model output.
+#
+# The local GGUF model ignores "reply with JSON only": it emits a bare `thought`
+# channel marker, several hundred words of reasoning, and JSON that is frequently
+# truncated mid-object. The previous strip-and-json.loads pipeline raised on every
+# such reply and dropped the whole chunk, which is how a rebuild on the local model
+# produced a graph containing no clinical facts.
 
 import pytest
 
@@ -85,7 +83,7 @@ class TestParseJsonList:
         assert [o["object_name"] for o in got] == ["Ascites", "CECT"]
 
     def test_prose_brackets_and_odd_quotes_do_not_derail_it(self):
-        """Reasoning carries Cypher-style '[' and an odd number of quotes."""
+        # Reasoning carries Cypher-style '[' and an odd number of quotes.
         reply = (
             'thought\nI will use (Report)-[:STATES_DIAGNOSIS]->(Diagnosis) and note "Cycle 3\n'
             'and an unclosed quote makes brace scanning unreliable.\n\n'

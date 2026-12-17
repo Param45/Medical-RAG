@@ -1,7 +1,5 @@
-"""
-Tests for Graph Retrieval Engine (SRS §6.2, BUILD_GUIDE Task 2.4).
-All tests mock the Neo4j driver and LLM client.
-"""
+# Tests for Graph Retrieval Engine (SRS §6.2, BUILD_GUIDE Task 2.4).
+# All tests mock the Neo4j driver and LLM client.
 
 from unittest.mock import MagicMock, patch
 import pytest
@@ -17,7 +15,7 @@ from graph_backend.retrieve import (
 
 
 class TestClassifyIntent:
-    """Tests for classify_intent keyword matching and fallback."""
+    # Tests for classify_intent keyword matching and fallback.
 
     def test_classify_lab_trend(self):
         assert classify_intents("What is my hemoglobin and platelet trend?")[0] == "lab_trend"
@@ -43,7 +41,7 @@ class TestClassifyIntent:
 
 
 class TestCypherTemplates:
-    """Tests for Cypher template execution with mocked session."""
+    # Tests for Cypher template execution with mocked session.
 
     def test_get_lab_trend(self):
         mock_driver = MagicMock()
@@ -143,11 +141,11 @@ class TestCypherTemplates:
 
 
 class TestRetrieveOrchestration:
-    """Tests for retrieve public entry point."""
+    # Tests for retrieve public entry point.
 
     @pytest.fixture(autouse=True)
     def _no_record_summary(self):
-        """The real build-time summaries (3.2) would add lines; tested in test_summaries."""
+        # The real build-time summaries (3.2) would add lines; tested in test_summaries.
         with patch("graph_backend.retrieve.summary_facts", return_value=[]):
             yield
 

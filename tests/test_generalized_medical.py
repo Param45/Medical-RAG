@@ -1,8 +1,6 @@
-"""
-Unit tests verifying generalization of the Medical RAG system across all patient types
-and clinical domains (Cardiology, Endocrinology/Diabetes, Pulmonology, Nephrology,
-Gastroenterology, Neurology, Infectious Diseases, and General Medicine).
-"""
+# Unit tests verifying generalization of the Medical RAG system across all patient types
+# and clinical domains (Cardiology, Endocrinology/Diabetes, Pulmonology, Nephrology,
+# Gastroenterology, Neurology, Infectious Diseases, and General Medicine).
 
 
 from pipeline.normalize import compute_abnormal_flag, dictionary_match, regex_parsers
@@ -12,7 +10,7 @@ from core.patients import PATIENTS, get_display_label, register_patient, format_
 
 
 class TestGeneralizedDictionaryMatch:
-    """Verify dictionary matching across general medical specialties."""
+    # Verify dictionary matching across general medical specialties.
 
     def test_cardiovascular_terms(self):
         cases = [
@@ -111,7 +109,7 @@ class TestGeneralizedDictionaryMatch:
 
 
 class TestGeneralizedRegexParsers:
-    """Verify structured regex extraction for vitals, cardiac, glycemic, and clinical severity scores."""
+    # Verify structured regex extraction for vitals, cardiac, glycemic, and clinical severity scores.
 
     def test_vital_signs_regex(self):
         text = "Patient presented with BP: 130/85 mmHg, HR: 78 bpm, RR: 18 /min, SpO2: 98%, Temp: 98.6 F, BMI: 24.2 kg/m2"
@@ -161,7 +159,7 @@ class TestGeneralizedRegexParsers:
 
 
 class TestGeneralizedLabAbnormalFlag:
-    """Verify compute_abnormal_flag with expanded standard lab ranges."""
+    # Verify compute_abnormal_flag with expanded standard lab ranges.
 
     def test_electrolytes_and_glycemic(self):
         # Sodium: 136 - 145
@@ -189,7 +187,7 @@ class TestGeneralizedLabAbnormalFlag:
 
 
 class TestGeneralizedReportAnchors:
-    """Verify report anchor matching for new clinical document types."""
+    # Verify report anchor matching for new clinical document types.
 
     def test_cardiology_ecg_anchor(self):
         text = "HOSPITAL HEART INSTITUTE\n12-LEAD ECG REPORT\nNormal sinus rhythm, HR 72 bpm"
@@ -222,7 +220,7 @@ class TestGeneralizedReportAnchors:
 
 
 class TestGeneralizedIntentClassification:
-    """Verify query intent classification handles general clinical queries."""
+    # Verify query intent classification handles general clinical queries.
 
     def test_cardiac_and_diabetes_queries(self):
         assert classify_intents("What is my heart disease diagnosis?")[0] == "diagnosis_list"
@@ -239,7 +237,7 @@ class TestGeneralizedIntentClassification:
 
 
 class TestDynamicPatientDiscovery:
-    """Verify dynamic discovery and registration of patients."""
+    # Verify dynamic discovery and registration of patients.
 
     def test_format_patient_label(self):
         assert format_patient_label("patient_c") == "Patient C"

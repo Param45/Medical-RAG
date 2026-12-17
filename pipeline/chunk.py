@@ -1,4 +1,4 @@
-"""Chunks report pages into EvidenceRecords carrying normalized entities."""
+# Chunks report pages into EvidenceRecords carrying normalized entities.
 
 from dataclasses import dataclass
 import json
@@ -19,9 +19,7 @@ from pipeline.split_reports import ReportSpan
 
 @dataclass
 class Chunk:
-    """
-    In-memory chunk containing its EvidenceRecord and extracted NormalizedEntity list.
-    """
+    # In-memory chunk containing its EvidenceRecord and extracted NormalizedEntity list.
     evidence_record: EvidenceRecord
     normalized_entities: List[NormalizedEntity]
     chunk_type: str = "page"  # "page" | "row" | "table_summary" | "lab_row"
@@ -50,15 +48,13 @@ class Chunk:
 
 
 def _extract_row_date(row: Any, fallback_date: Optional[str] = None) -> Optional[str]:
-    """
-    Extract a per-row date from a flowsheet table row.
-
-    Flowsheet rows (as dicts) often have a 'date', 'Date', 'CYCLE/DAY', or similar
-    field with the actual date of that specific lab/chemo entry. This is distinct
-    from the report header date and critical for "sugar level at a specific time" queries.
-
-    Returns ISO-format date string if found, else fallback_date.
-    """
+    # Extract a per-row date from a flowsheet table row.
+    #
+    # Flowsheet rows (as dicts) often have a 'date', 'Date', 'CYCLE/DAY', or similar
+    # field with the actual date of that specific lab/chemo entry. This is distinct
+    # from the report header date and critical for "sugar level at a specific time" queries.
+    #
+    # Returns ISO-format date string if found, else fallback_date.
     if not isinstance(row, dict):
         return fallback_date
 
@@ -84,13 +80,11 @@ def _extract_row_date(row: Any, fallback_date: Optional[str] = None) -> Optional
 
 
 def source_type_for_page(ocr_result: Dict[str, Any]) -> str:
-    """
-    Map OCR metadata flags (is_table, is_handwritten) to source_type.
-    
-    - "tabular_handwritten" if table and handwritten
-    - "cursive_handwritten" if handwritten
-    - "typed" otherwise (default)
-    """
+    # Map OCR metadata flags (is_table, is_handwritten) to source_type.
+    #
+    # - "tabular_handwritten" if table and handwritten
+    # - "cursive_handwritten" if handwritten
+    # - "typed" otherwise (default)
     is_table = bool(ocr_result.get("is_table", False))
     is_handwritten = bool(ocr_result.get("is_handwritten", False))
 
@@ -109,13 +103,11 @@ def chunk_report(
     pages_dir: Optional[Path] = None,
     dict_dir: Optional[Path] = None,
 ) -> List[Chunk]:
-    """
-    Chunk a single report span into one or more Chunk / EvidenceRecord units.
-    
-    - For standard/prose reports: 1 chunk per non-duplicate page.
-    - For ONCOLOGY_FLOWSHEET reports: if structured rows exist in OCR output, emits 1 chunk per
-      dated row plus 1 chunk for the whole table summary; otherwise emits 1 chunk per page.
-    """
+    # Chunk a single report span into one or more Chunk / EvidenceRecord units.
+    #
+    # - For standard/prose reports: 1 chunk per non-duplicate page.
+    # - For ONCOLOGY_FLOWSHEET reports: if structured rows exist in OCR output, emits 1 chunk per
+    #   dated row plus 1 chunk for the whole table summary; otherwise emits 1 chunk per page.
     if isinstance(report_span, dict):
         span = ReportSpan.from_dict(report_span)
     else:
@@ -278,12 +270,10 @@ def chunk_patient(
     pages_dir: Optional[Path] = None,
     dict_dir: Optional[Path] = None,
 ) -> List[Chunk]:
-    """
-    Process all report spans for a patient, generating EvidenceRecords and Chunk records.
-    Persists:
-    - data/evidence/{patient_id}.json (flat list of EvidenceRecord dicts)
-    - data/reports/{patient_id}_chunks.json (list of Chunk dicts with normalized entities)
-    """
+    # Process all report spans for a patient, generating EvidenceRecords and Chunk records.
+    # Persists:
+    # - data/evidence/{patient_id}.json (flat list of EvidenceRecord dicts)
+    # - data/reports/{patient_id}_chunks.json (list of Chunk dicts with normalized entities)
     if reports_dir is None:
         reports_dir = data_dir() / "reports"
     else:

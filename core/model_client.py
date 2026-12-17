@@ -1,4 +1,4 @@
-"""HTTP client for the models container (model_server/), used when MODEL_SERVER_URL is set."""
+# HTTP client for the models container (model_server/), used when MODEL_SERVER_URL is set.
 
 import os
 from typing import Any, Dict, Iterator, List, Optional
@@ -41,7 +41,7 @@ def stream(messages: List[Dict[str, str]], system: Optional[str], repeat_penalty
 
 
 def ocr(image: bytes, lang: str) -> list:
-    """PaddleOCR's result for one page image: [[[box, [text, score]], ...]] (or [None])."""
+    # PaddleOCR's result for one page image: [[[box, [text, score]], ...]] (or [None]).
     return _post("/ocr", params={"lang": lang}, data=image,
                  headers={"Content-Type": "application/octet-stream"}).json()["result"]
 

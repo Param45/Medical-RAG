@@ -1,8 +1,6 @@
-"""
-Tests for the retrieval-quality fixes:
-lab test name resolution, multi-intent routing,
-per-patient prompt budgeting, and unfabricated structured facts.
-"""
+# Tests for the retrieval-quality fixes:
+# lab test name resolution, multi-intent routing,
+# per-patient prompt budgeting, and unfabricated structured facts.
 
 from unittest.mock import MagicMock
 import pytest
@@ -14,7 +12,7 @@ from pageindex_backend.retrieve import resolve_structured_query
 
 
 class TestResolveLabTestName:
-    """Extraction puts values, units and row ids in the test-name slot."""
+    # Extraction puts values, units and row ids in the test-name slot.
 
     @pytest.mark.parametrize("junk", [
         "1.10", "1.10 mg/dL", "10,200", "123 mg/dl", "26.22", "7992 /uL",
@@ -48,7 +46,7 @@ class TestResolveLabTestName:
         assert resolve_lab_test_name("RDW-CV Result: 16.4 %") == "RDW-CV"
 
     def test_variants_let_a_trend_form(self):
-        """Unmerged spellings gave one point per node, so no trend was ever computed."""
+        # Unmerged spellings gave one point per node, so no trend was ever computed.
         mock_driver = MagicMock()
         mock_session = MagicMock()
         mock_driver.session.return_value.__enter__.return_value = mock_session
@@ -175,15 +173,13 @@ class TestStructuredFactsAreNotFabricated:
 
 
 class TestCanonicalNamesAreNotCollapsed:
-    """
-    The junk repair in resolve_lab_test_name must never merge distinct analytes.
-
-    'Mean Corpuscular Hemoglobin' (pg) and 'Mean Corpuscular Hemoglobin
-    Concentration' (g/dL) both contain the token 'Hemoglobin'. Collapsing them into
-    it produced one series of 11.5 gm/dl, 24.2 pg and 30.3 g/dL presented as a
-    patient's haemoglobin, and an answer calling the trend "improving" when the only
-    real haemoglobin value was flagged low.
-    """
+    # The junk repair in resolve_lab_test_name must never merge distinct analytes.
+    #
+    # 'Mean Corpuscular Hemoglobin' (pg) and 'Mean Corpuscular Hemoglobin
+    # Concentration' (g/dL) both contain the token 'Hemoglobin'. Collapsing them into
+    # it produced one series of 11.5 gm/dl, 24.2 pg and 30.3 g/dL presented as a
+    # patient's haemoglobin, and an answer calling the trend "improving" when the only
+    # real haemoglobin value was flagged low.
 
     @pytest.mark.parametrize("name", [
         "Hemoglobin",
@@ -222,11 +218,9 @@ class TestCanonicalNamesAreNotCollapsed:
 
 
 class TestCitationFormsAreAllAccepted:
-    """
-    The evidence block labels each fact "[Citation ID: <id>]" and the model copies
-    that wording, so a bare-id-only pattern discarded valid citations: two answers
-    in a live run reported 0 citations while quoting real evidence ids.
-    """
+    # The evidence block labels each fact "[Citation ID: <id>]" and the model copies
+    # that wording, so a bare-id-only pattern discarded valid citations: two answers
+    # in a live run reported 0 citations while quoting real evidence ids.
 
     VALID = {
         "patient_a__report_0001__page_1__chunk_0",
@@ -261,12 +255,10 @@ class TestCitationFormsAreAllAccepted:
 
 
 class TestRecurrenceQuestionsReachDiagnoses:
-    """
-    "Has my cancer come back after surgery?" routed to medication_history alone,
-    because "surgery" matched that list and plain "cancer" matched nothing — so
-    STATES_DIAGNOSIS was never queried and the recurrence was reported as
-    "Not documented in the available records" by both engines.
-    """
+    # "Has my cancer come back after surgery?" routed to medication_history alone,
+    # because "surgery" matched that list and plain "cancer" matched nothing — so
+    # STATES_DIAGNOSIS was never queried and the recurrence was reported as
+    # "Not documented in the available records" by both engines.
 
     @pytest.mark.parametrize("question", [
         "Has my cancer come back after surgery, and what was found?",
@@ -289,12 +281,10 @@ class TestRecurrenceQuestionsReachDiagnoses:
 
 
 class TestLexicalDocumentShortlisting:
-    """
-    PageIndex selects documents by their LLM-generated summary, so a report whose
-    summary omits a detail can never be shortlisted however wide the traversal:
-    asked whether the cancer had recurred it explored several reports and answered
-    "Not documented" while 'Recurrent carcinoma' sat in one it never considered.
-    """
+    # PageIndex selects documents by their LLM-generated summary, so a report whose
+    # summary omits a detail can never be shortlisted however wide the traversal:
+    # asked whether the cancer had recurred it explored several reports and answered
+    # "Not documented" while 'Recurrent carcinoma' sat in one it never considered.
 
     CHILDREN = [
         {"node_id": "r1", "summary": "Discharge summary after admission.",
@@ -332,11 +322,9 @@ class TestLexicalDocumentShortlisting:
 
 
 class TestStructuredBranchesUnion:
-    """
-    A compound question matches more than one category. Returning at the first match
-    answered only half of it: asked for receptor status AND chemotherapy, the engine
-    reported receptors and silently dropped the drugs.
-    """
+    # A compound question matches more than one category. Returning at the first match
+    # answered only half of it: asked for receptor status AND chemotherapy, the engine
+    # reported receptors and silently dropped the drugs.
 
     FACTS = {
         "chemo_cycles": [], "treatment_plan": {}, "suggested_tests": [],

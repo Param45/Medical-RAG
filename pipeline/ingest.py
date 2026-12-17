@@ -1,4 +1,4 @@
-"""Renders PDF pages to PNG images."""
+# Renders PDF pages to PNG images.
 
 from pathlib import Path
 from typing import List, Optional
@@ -10,13 +10,11 @@ from core.storage import data_dir
 
 
 def _find_poppler_path() -> Optional[str]:
-    """
-    Locate the poppler bin directory on Windows when it is not already on PATH.
-
-    Returns None when poppler is on PATH (pdf2image then finds it itself), or when
-    it cannot be found at all — in which case pdf2image raises a clear
-    PDFInfoNotInstalledError rather than this function guessing.
-    """
+    # Locate the poppler bin directory on Windows when it is not already on PATH.
+    #
+    # Returns None when poppler is on PATH (pdf2image then finds it itself), or when
+    # it cannot be found at all — in which case pdf2image raises a clear
+    # PDFInfoNotInstalledError rather than this function guessing.
     # Explicit override wins: installers put poppler in unpredictable places, and a
     # PATH entry added by an installer is not visible to already-running processes.
     env_path = (os.environ.get("POPPLER_PATH") or "").strip()
@@ -64,13 +62,11 @@ def render_pdf_to_pages(
     poppler_path: Optional[str] = None,
     page_offset: int = 0,
 ) -> List[Path]:
-    """
-    Renders each page of a PDF to a PNG image at the given DPI.
-    Saves pages as data/pages/{patient_id}/page_{n}.png (1-indexed), n = page_offset + the
-    PDF's own page number, so a patient's second document continues its numbering.
-    Skips re-rendering if page PNG already exists.
-    Returns the list of saved page PNG paths in order.
-    """
+    # Renders each page of a PDF to a PNG image at the given DPI.
+    # Saves pages as data/pages/{patient_id}/page_{n}.png (1-indexed), n = page_offset + the
+    # PDF's own page number, so a patient's second document continues its numbering.
+    # Skips re-rendering if page PNG already exists.
+    # Returns the list of saved page PNG paths in order.
     out_dir = Path(output_dir if output_dir is not None else data_dir() / "pages") / patient_id
     out_dir.mkdir(parents=True, exist_ok=True)
 

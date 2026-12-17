@@ -1,4 +1,4 @@
-"""scripts/mock_backend.py (§8.2): its page-range and event-stream parsing."""
+# scripts/mock_backend.py (§8.2): its page-range and event-stream parsing.
 
 from scripts.mock_backend import parse_ranges, read_sse
 

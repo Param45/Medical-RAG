@@ -1,4 +1,4 @@
-"""The engine's HTTP API: documents in, a patient summary and chat out. Swagger UI at /docs."""
+# The engine's HTTP API: documents in, a patient summary and chat out. Swagger UI at /docs.
 
 from contextlib import asynccontextmanager
 import importlib.util
@@ -50,8 +50,8 @@ def verify_api_key(api_key: Optional[str] = Security(api_key_header)) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Refuse to start misconfigured; then load the model in the background.
-    Documents are kept (D2): nothing is purged at startup or shutdown."""
+    # Refuse to start misconfigured; then load the model in the background.
+    # Documents are kept (D2): nothing is purged at startup or shutdown.
     engine = get_engine()
     if not os.getenv("BACKEND_API_KEY"):
         raise RuntimeError("BACKEND_API_KEY must be set: every endpoint but /health requires it. Any value works locally.")

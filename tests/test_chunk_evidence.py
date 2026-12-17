@@ -1,6 +1,4 @@
-"""
-Unit tests for Chunking and Evidence Store (Task 1.7, SRS §5.5).
-"""
+# Unit tests for Chunking and Evidence Store (Task 1.7, SRS §5.5).
 
 import json
 from pathlib import Path
@@ -16,7 +14,7 @@ from pipeline.split_reports import ReportSpan
 
 
 class TestEvidenceStore:
-    """Tests for evidence_store.py functions and EvidenceRecord data model."""
+    # Tests for evidence_store.py functions and EvidenceRecord data model.
 
     def test_evidence_record_serialization(self):
         rec = EvidenceRecord(
@@ -63,7 +61,7 @@ class TestEvidenceStore:
         assert loaded[0].evidence_id == records[0].evidence_id
 
 class TestSourceTypeHeuristics:
-    """Tests for source_type_for_page mapping (SRS FR-5.5.4)."""
+    # Tests for source_type_for_page mapping (SRS FR-5.5.4).
 
     def test_typed_prose(self):
         assert source_type_for_page({"is_table": False, "is_handwritten": False}) == "typed"
@@ -79,7 +77,7 @@ class TestSourceTypeHeuristics:
 
 
 class TestChunking:
-    """Tests for chunk.py report chunking and patient orchestration."""
+    # Tests for chunk.py report chunking and patient orchestration.
 
     def test_chunk_report_synthetic(self, tmp_path):
         ocr_dir = tmp_path / "ocr" / "patient_mock"
@@ -123,7 +121,7 @@ class TestChunking:
 
     @pytest.mark.parametrize("patient_id", ["patient_a", "patient_b"])
     def test_real_patient_evidence_and_chunks(self, patient_id):
-        """Verify real patient evidence files and chunk files produced by Task 1.7."""
+        # Verify real patient evidence files and chunk files produced by Task 1.7.
         evidence_records = load_evidence(patient_id)
         assert len(evidence_records) >= 30, f"Expected >= 30 evidence records for {patient_id}"
 

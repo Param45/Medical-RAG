@@ -1,6 +1,6 @@
 {
   "models-dir": "./models",
-  "device-mode": "cpu",
+  "device-mode": "cuda",
   "table-config": {
     "model": "rapid_table",
     "enable": false,
@@ -13,6 +13,10 @@
     "enable": false
   },
   "bucket_info": {
-    "[default]": [null, null, null]
+    "[default]": [
+      null,
+      null,
+      null
+    ]
   }
 }

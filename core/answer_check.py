@@ -1,4 +1,4 @@
-"""Checks a generated answer in code: every number in a sentence must occur in the evidence it cites."""
+# Checks a generated answer in code: every number in a sentence must occur in the evidence it cites.
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ _BRACKET = re.compile(r"\[([^\[\]]*)\]")
 
 
 def _norm_number(tok: str) -> str:
-    """'1.10' -> '1.1', '06' -> '6', so equal values compare equal."""
+    # '1.10' -> '1.1', '06' -> '6', so equal values compare equal.
     if "." in tok:
         tok = tok.rstrip("0").rstrip(".")
     return tok.lstrip("0") or "0"
@@ -27,8 +27,8 @@ def number_tokens(text: str) -> Set[str]:
 
 
 def evidence_number_tokens(text: str) -> Set[str]:
-    """Numbers in the evidence, plus day/month/4-digit year of every date it contains,
-    so an answer writing 2016-12-03 matches evidence that wrote 03-Dec-16."""
+    # Numbers in the evidence, plus day/month/4-digit year of every date it contains,
+    # so an answer writing 2016-12-03 matches evidence that wrote 03-Dec-16.
     toks = number_tokens(text)
     for d, m, y in re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)?[-/. ]+(\d{1,2}|[A-Za-z]{3,9})[-/., ]+(\d{2,4})\b", text or ""):
         month = _MONTHS.get(m[:3].lower()) if m.isalpha() else int(m)
@@ -46,7 +46,7 @@ def strip_citations(answer: str) -> str:
 
 
 def split_sentences(answer: str) -> List[str]:
-    """Sentences, each keeping a citation that follows its full stop ("... 11.5. [id]")."""
+    # Sentences, each keeping a citation that follows its full stop ("... 11.5. [id]").
     parts = re.split(r"(?<=[.!?])\s+(?!\[)|\n+", answer or "")
     return [p for p in parts if p.strip()]
 
@@ -56,10 +56,9 @@ def unsupported_numbers(
     evidence_text: Dict[str, str],
     question: str = "",
 ) -> List[Dict[str, object]]:
-    """Sentences stating a number or date their evidence does not contain.
-
-    evidence_text maps evidence id -> the text the model was shown for it.
-    """
+    # Sentences stating a number or date their evidence does not contain.
+    #
+    # evidence_text maps evidence id -> the text the model was shown for it.
     asked = number_tokens(question)
     every = set().union(*(evidence_number_tokens(t) for t in evidence_text.values())) if evidence_text else set()
     problems = []

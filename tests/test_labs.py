@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 2.1, 2.2, 2.5: printed lab results parsed by code, flagged by their printed range."""
+# QUALITY_PLAN 2.1, 2.2, 2.5: printed lab results parsed by code, flagged by their printed range.
 
 import json
 

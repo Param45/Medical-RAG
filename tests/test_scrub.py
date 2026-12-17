@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 7.2: identity fields leave the OCR text. All names here are invented."""
+# QUALITY_PLAN 7.2: identity fields leave the OCR text. All names here are invented.
 
 import json
 import re
@@ -69,7 +69,7 @@ def test_blank_name_fields_change_nothing():
 
 @pytest.mark.parametrize("pid", ["patient_a", "patient_b"])
 def test_no_labelled_identifier_survives_in_evidence(pid):
-    """Scrubbing the stored evidence again finds nothing: every value the rules see is gone."""
+    # Scrubbing the stored evidence again finds nothing: every value the rules see is gone.
     path = ROOT / "data" / "evidence" / f"{pid}.json"
     if not path.exists():
         pytest.skip("no local evidence")

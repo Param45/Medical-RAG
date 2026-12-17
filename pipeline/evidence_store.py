@@ -1,4 +1,4 @@
-"""Read/write helpers for a patient's evidence records (one JSON list per patient)."""
+# Read/write helpers for a patient's evidence records (one JSON list per patient).
 
 from dataclasses import asdict, dataclass
 import json
@@ -18,16 +18,14 @@ LOW_CONFIDENCE = 0.5
 
 @dataclass
 class EvidenceRecord:
-    """
-    Evidence record schema.
-
-    report_date: The date on the report letterhead / header.
-    result_date: The date of the specific result within the report (e.g., per-column
-                 date in flowsheet tables). Falls back to report_date if not available.
-                 This distinction is critical for answering "sugar level at a specific
-                 time of year" — flowsheet tables have per-column dates that differ
-                 from the report letterhead date.
-    """
+    # Evidence record schema.
+    #
+    # report_date: The date on the report letterhead / header.
+    # result_date: The date of the specific result within the report (e.g., per-column
+    #              date in flowsheet tables). Falls back to report_date if not available.
+    #              This distinction is critical for answering "sugar level at a specific
+    #              time of year" — flowsheet tables have per-column dates that differ
+    #              from the report letterhead date.
     evidence_id: str
     patient_id: str
     report_id: str
@@ -61,7 +59,7 @@ class EvidenceRecord:
 
 
 def get_default_evidence_dir() -> Path:
-    """Get the default path to data/evidence/."""
+    # Get the default path to data/evidence/.
     from core.storage import data_dir
     return data_dir() / "evidence"
 
@@ -70,10 +68,8 @@ def load_evidence(
     patient_id: str,
     evidence_dir: Optional[Path] = None
 ) -> List[EvidenceRecord]:
-    """
-    Load all EvidenceRecord objects for a given patient from data/evidence/{patient_id}.json.
-    Returns empty list if file does not exist.
-    """
+    # Load all EvidenceRecord objects for a given patient from data/evidence/{patient_id}.json.
+    # Returns empty list if file does not exist.
     if evidence_dir is None:
         evidence_dir = get_default_evidence_dir()
     else:
@@ -99,10 +95,8 @@ def save_evidence_list(
     records: List[EvidenceRecord],
     evidence_dir: Optional[Path] = None
 ) -> Path:
-    """
-    Save list of EvidenceRecord objects to data/evidence/{patient_id}.json.
-    Overwrites existing file.
-    """
+    # Save list of EvidenceRecord objects to data/evidence/{patient_id}.json.
+    # Overwrites existing file.
     if evidence_dir is None:
         evidence_dir = get_default_evidence_dir()
     else:

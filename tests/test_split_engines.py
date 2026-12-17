@@ -1,4 +1,4 @@
-"""scripts/split_engines.py: each engine's deploy folder holds its own backend and no patient data."""
+# scripts/split_engines.py: each engine's deploy folder holds its own backend and no patient data.
 
 import json
 

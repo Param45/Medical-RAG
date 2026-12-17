@@ -1,4 +1,4 @@
-"""The deployment's retrieval engine, from RAG_ENGINE: 'graph' or 'pageindex'."""
+# The deployment's retrieval engine, from RAG_ENGINE: 'graph' or 'pageindex'.
 
 import os
 
@@ -9,7 +9,7 @@ ENGINE_LABELS = {
 
 
 def get_engine() -> str:
-    """Returns the engine this deployment serves; raises if RAG_ENGINE is unset or unknown."""
+    # Returns the engine this deployment serves; raises if RAG_ENGINE is unset or unknown.
     engine = os.getenv("RAG_ENGINE", "").strip().lower()
     if engine not in ENGINE_LABELS:
         raise RuntimeError(
@@ -20,5 +20,5 @@ def get_engine() -> str:
 
 
 def neo4j_enabled() -> bool:
-    """False only in the PageIndex build, which must never read or write Neo4j."""
+    # False only in the PageIndex build, which must never read or write Neo4j.
     return os.getenv("RAG_ENGINE", "").strip().lower() != "pageindex"

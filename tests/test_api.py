@@ -1,6 +1,4 @@
-"""
-The engine's HTTP API (ENGINE_API_PLAN §5), with the pipeline and the model mocked.
-"""
+# The engine's HTTP API (ENGINE_API_PLAN §5), with the pipeline and the model mocked.
 
 from unittest.mock import patch
 
@@ -20,7 +18,7 @@ def api_key(monkeypatch):
 
 @pytest.fixture(params=["graph", "pageindex"])
 def engine(request, monkeypatch):
-    """Runs each test once per single-engine build."""
+    # Runs each test once per single-engine build.
     monkeypatch.setenv("RAG_ENGINE", request.param)
     return request.param
 

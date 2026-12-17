@@ -1,4 +1,4 @@
-"""OCR provider: MinerU's PaddleOCR (English + Hindi), local or via the models container."""
+# OCR provider: MinerU's PaddleOCR (English + Hindi), local or via the models container.
 
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
@@ -39,9 +39,7 @@ except ImportError:
 
 @dataclass
 class PageOCRResult:
-    """
-    Structured result of OCR for a single page.
-    """
+    # Structured result of OCR for a single page.
     page_number: int
     raw_text: str
     is_table: bool
@@ -76,25 +74,23 @@ class PageOCRResult:
 
 
 class OCRProvider(ABC):
-    """Abstract interface for OCR providers."""
+    # Abstract interface for OCR providers.
 
     engine: str = "mineru"
 
     @abstractmethod
     def ocr_page(self, image_path: Path | str, page_number: Optional[int] = None) -> PageOCRResult:
-        """Process a single page image and return PageOCRResult."""
+        # Process a single page image and return PageOCRResult.
         pass
 
 
 def is_devanagari(char: str) -> bool:
-    """Check if a Unicode character is in the Devanagari block."""
+    # Check if a Unicode character is in the Devanagari block.
     return "\u0900" <= char <= "\u097F"
 
 
 def score_paddle_ocr_result(ocr_res) -> Tuple[float, int, int, List[Tuple[str, float]]]:
-    """
-    Calculate average confidence, total characters, Devanagari characters, and text lines.
-    """
+    # Calculate average confidence, total characters, Devanagari characters, and text lines.
     if not ocr_res or not ocr_res[0]:
         return 0.0, 0, 0, []
 
@@ -118,10 +114,8 @@ def score_paddle_ocr_result(ocr_res) -> Tuple[float, int, int, List[Tuple[str, f
 
 
 def detect_table_heuristic(lines: List[Tuple[str, float]], raw_text: str) -> bool:
-    """
-    Simple visual/token density heuristic for tabular flowsheets.
-    Flowsheets contain high count of short numeric tokens, dates, and column headers.
-    """
+    # Simple visual/token density heuristic for tabular flowsheets.
+    # Flowsheets contain high count of short numeric tokens, dates, and column headers.
     flowsheet_keywords = ["FLOWSHEET", "HB/PCV", "PLATELATES", "WBC", "ANC", "ESR", "BILIRUBIN", "SGOT", "SGPT", "CREATININE"]
     text_upper = raw_text.upper()
     if any(kw in text_upper for kw in flowsheet_keywords):
@@ -138,13 +132,11 @@ def detect_table_heuristic(lines: List[Tuple[str, float]], raw_text: str) -> boo
 
 
 def rows_from_boxes(items) -> str:
-    """
-    Rebuild lines and table rows from the detector's word boxes, which
-    arrive as one fragment per box. Boxes whose vertical ranges overlap by half the smaller
-    height form one line, read left to right. A gap wider than 1.5 line heights is a column
-    break and joins with " | ", so a lab row reads "SERUM CREATININE | 1.10 | mg/dl | 0.6-1.20".
-    Plain geometry; a skewed photo will mix lines.
-    """
+    # Rebuild lines and table rows from the detector's word boxes, which
+    # arrive as one fragment per box. Boxes whose vertical ranges overlap by half the smaller
+    # height form one line, read left to right. A gap wider than 1.5 line heights is a column
+    # break and joins with " | ", so a lab row reads "SERUM CREATININE | 1.10 | mg/dl | 0.6-1.20".
+    # Plain geometry; a skewed photo will mix lines.
     boxes = []
     for box, (text, _score) in items or []:
         ys, xs = [p[1] for p in box], [p[0] for p in box]
@@ -183,20 +175,20 @@ LOW_LEGIBILITY_OCR = 0.85
 
 
 def needs_hindi_pass(score_en: float, lines_en: List[Tuple[str, float]]) -> bool:
-    """1.4: run the Devanagari pass only when the English pass is weak or patchy."""
+    # 1.4: run the Devanagari pass only when the English pass is weak or patchy.
     weak = sum(1 for _, s in lines_en if s < 0.6)
     return score_en < HINDI_PASS_BELOW_SCORE or weak >= HINDI_PASS_WEAK_BOXES
 
 
 def script_of(text: str) -> str:
-    """latin / mixed / devanagari, the labels splitting and normalization read."""
+    # latin / mixed / devanagari, the labels splitting and normalization read.
     dev = sum(1 for c in text if is_devanagari(c))
     return "devanagari" if dev / max(len(text), 1) > 0.60 else ("mixed" if dev > 5 else "latin")
 
 
 def _source_pdf(img_path: Path, page_number: int) -> Tuple[Path, int]:
-    """data/pages/{pid}/page_N.png -> the PDF it was rendered from, and N's page in that PDF:
-    a patient document (raw/{pid}/{document_id}.pdf, its pages from the manifest), or raw/{pid}.pdf."""
+    # data/pages/{pid}/page_N.png -> the PDF it was rendered from, and N's page in that PDF:
+    # a patient document (raw/{pid}/{document_id}.pdf, its pages from the manifest), or raw/{pid}.pdf.
     pid, raw_dir = img_path.parent.name, img_path.parent.parent.parent / "raw"
     doc = document_for_page(pid, page_number)
     if doc is not None:
@@ -206,12 +198,10 @@ def _source_pdf(img_path: Path, page_number: int) -> Tuple[Path, int]:
 
 
 def digital_page_text(pdf_path: Path, page_number: int) -> Optional[str]:
-    """
-    a digital page's own text (visible text, no full-page scan image),
-    rebuilt into lines and rows like the OCR, so it is exact and skips OCR. None means OCR
-    it: a scan with an invisible OCR layer (render mode 3), like both dataset PDFs, is OCR'd.
-    ponytail: Hindi set in legacy (non-Unicode) fonts extracts as gibberish; detect it if such uploads appear.
-    """
+    # a digital page's own text (visible text, no full-page scan image),
+    # rebuilt into lines and rows like the OCR, so it is exact and skips OCR. None means OCR
+    # it: a scan with an invisible OCR layer (render mode 3), like both dataset PDFs, is OCR'd.
+    # ponytail: Hindi set in legacy (non-Unicode) fonts extracts as gibberish; detect it if such uploads appear.
     if not pdf_path.exists():
         return None
     try:
@@ -234,7 +224,7 @@ def digital_page_text(pdf_path: Path, page_number: int) -> Optional[str]:
 
 
 class _RemoteOCR:
-    """The models container's PaddleOCR for one language, with the local engine's .ocr(image)."""
+    # The models container's PaddleOCR for one language, with the local engine's .ocr(image).
 
     def __init__(self, lang: str):
         self.lang = lang
@@ -244,9 +234,7 @@ class _RemoteOCR:
 
 
 class MinerUProvider(OCRProvider):
-    """
-    Local MinerU OCR provider supporting bilingual English + Hindi (Devanagari) on CPU.
-    """
+    # Local MinerU OCR provider supporting bilingual English + Hindi (Devanagari) on CPU.
 
     # 1.1: the default 960 px shrinks a 250-dpi page to a third; 1,600 beat 960 and 2,048 (eval 0.3).
     DET_LIMIT_SIDE_LEN = 1600
@@ -362,7 +350,7 @@ def get_ocr_provider(patient_id: Optional[str] = None) -> OCRProvider:
 
 
 def normalize_text_for_dedup(text: str) -> str:
-    """Normalize text for near-duplicate comparison."""
+    # Normalize text for near-duplicate comparison.
     return " ".join(text.lower().split())
 
 
@@ -374,17 +362,15 @@ def ocr_all_pages(
     pages: Optional[Iterable[int]] = None,
     on_page: Optional[Callable[[int, int], None]] = None,
 ) -> List[PageOCRResult]:
-    """
-    OCR all page images for a patient sequentially.
-    Saves JSON results to data/ocr/{patient_id}/page_{n}.json.
-    Skips processing if OCR JSON is newer than page PNG (idempotency).
-    Identifies and tags near-duplicate pages (>90% similarity).
-
-    `pages` limits the run to those page numbers (one document of the patient). The patient's
-    other pages are read from their OCR JSON: new pages are checked against them for duplicates
-    and scrubbed with them, but they are never marked duplicate, so earlier documents keep their reports.
-    `on_page(done, total)` is called after each page, for job progress.
-    """
+    # OCR all page images for a patient sequentially.
+    # Saves JSON results to data/ocr/{patient_id}/page_{n}.json.
+    # Skips processing if OCR JSON is newer than page PNG (idempotency).
+    # Identifies and tags near-duplicate pages (>90% similarity).
+    #
+    # `pages` limits the run to those page numbers (one document of the patient). The patient's
+    # other pages are read from their OCR JSON: new pages are checked against them for duplicates
+    # and scrubbed with them, but they are never marked duplicate, so earlier documents keep their reports.
+    # `on_page(done, total)` is called after each page, for job progress.
     pages_path = Path(pages_dir if pages_dir is not None else data_dir() / "pages") / patient_id
     out_dir = Path(ocr_dir if ocr_dir is not None else data_dir() / "ocr") / patient_id
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,4 @@
-"""ENGINE_API_PLAN phase 1: several documents per patient, one continuous patient, stable report ids."""
+# ENGINE_API_PLAN phase 1: several documents per patient, one continuous patient, stable report ids.
 
 import io
 import json
@@ -27,7 +27,7 @@ DOC2 = [
 
 
 def make_pdf(texts):
-    """A digital PDF: its visible text is read directly, so the test needs no OCR model."""
+    # A digital PDF: its visible text is read directly, so the test needs no OCR model.
     doc = fitz.open()
     for text in texts:
         page = doc.new_page()
@@ -41,7 +41,7 @@ SUMMARISED = []
 
 
 def _fake_report_summary(chunks):
-    """One line per report, citing its first page: the model call is tested in test_summaries."""
+    # One line per report, citing its first page: the model call is tested in test_summaries.
     ev = chunks[0]["evidence_record"]
     SUMMARISED.append(ev["report_id"])
     line = {"date": ev.get("report_date") or "", "text": f"{ev['report_type']} seen", "evidence_id": ev["evidence_id"]}
@@ -184,8 +184,8 @@ class _SameTextProvider(OCRProvider):
 
 
 def test_an_earlier_document_page_is_never_marked_duplicate(data):
-    """A new page repeating an earlier document's page is the duplicate, even when read better,
-    so the earlier document keeps its reports."""
+    # A new page repeating an earlier document's page is the duplicate, even when read better,
+    # so the earlier document keeps its reports.
     (data / "ocr" / PID).mkdir(parents=True)
     old = PageOCRResult(1, DOC1[0], False, False, 0.5, "latin").to_dict()
     (data / "ocr" / PID / "page_1.json").write_text(json.dumps(old), encoding="utf-8")
@@ -232,8 +232,8 @@ def test_jobs_run_one_at_a_time_in_order(data, monkeypatch):
 
 
 def test_a_document_sent_while_another_is_processing_is_kept(data, monkeypatch):
-    """A backend sends a patient's documents together: the running job must not write back an old
-    copy of the manifest over the pages reserved meanwhile (found by scripts/backend_sim.py)."""
+    # A backend sends a patient's documents together: the running job must not write back an old
+    # copy of the manifest over the pages reserved meanwhile (found by scripts/backend_sim.py).
     sent = []
 
     def summarise_and_receive_another(chunks):

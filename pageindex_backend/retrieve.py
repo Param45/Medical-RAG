@@ -1,4 +1,4 @@
-"""PageIndex retrieval: the LLM walks the tree's summaries to choose pages."""
+# PageIndex retrieval: the LLM walks the tree's summaries to choose pages.
 
 import json
 from pathlib import Path
@@ -27,17 +27,15 @@ from pipeline.summaries import summary_facts
 
 
 def get_default_pageindex_dir() -> Path:
-    """Get default path to data/pageindex/ directory."""
+    # Get default path to data/pageindex/ directory.
     return data_dir() / "pageindex"
 
 
 def load_tree(patient_id: str, pageindex_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """
-    Load the PageIndex tree JSON for a given patient.
-    
-    This direct file read serves as the strict patient scope boundary for
-    Individual mode — data from other patients is never loaded or accessed.
-    """
+    # Load the PageIndex tree JSON for a given patient.
+    #
+    # This direct file read serves as the strict patient scope boundary for
+    # Individual mode — data from other patients is never loaded or accessed.
     if pageindex_dir is None:
         pageindex_dir = get_default_pageindex_dir()
     else:
@@ -60,12 +58,10 @@ def load_tree(patient_id: str, pageindex_dir: Optional[Path] = None) -> Dict[str
 
 
 def should_allow_multi(question: str) -> bool:
-    """
-    Heuristic to determine if a question requires multi-branch traversal.
-    
-    Returns True for questions seeking timelines, trends over time, histories,
-    summaries across multiple visits, or comparisons.
-    """
+    # Heuristic to determine if a question requires multi-branch traversal.
+    #
+    # Returns True for questions seeking timelines, trends over time, histories,
+    # summaries across multiple visits, or comparisons.
     q_lower = question.lower()
 
     multi_keywords = [
@@ -117,10 +113,8 @@ def should_allow_multi(question: str) -> bool:
 
 
 def is_structured_query(question: str) -> bool:
-    """
-    Determines if a question seeks structured deterministic facts:
-    chemo cycle counts, suggested vs performed tests, lab improvement/trends, or specific lab values.
-    """
+    # Determines if a question seeks structured deterministic facts:
+    # chemo cycle counts, suggested vs performed tests, lab improvement/trends, or specific lab values.
     q_lower = question.lower()
     patterns = [
         r"(?:chemo|chemotherapy|cycle|round).*?(?:remain|left|completed|many|current|status)",
@@ -150,10 +144,8 @@ def resolve_structured_query(
     patient_id: str,
     structured_facts: Optional[Dict[str, Any]],
 ) -> Optional[List[Dict[str, Any]]]:
-    """
-    Extracts deterministic structured answers from StructuredFacts node.
-    Returns list of fact dicts, or None if the query cannot be answered by StructuredFacts.
-    """
+    # Extracts deterministic structured answers from StructuredFacts node.
+    # Returns list of fact dicts, or None if the query cannot be answered by StructuredFacts.
     if not structured_facts:
         return None
 
@@ -333,10 +325,8 @@ def resolve_structured_query(
 
 
 def _parse_llm_node_selection(llm_response: str, available_node_ids: List[str]) -> List[str]:
-    """
-    Defensively parses LLM JSON response to extract selected node IDs.
-    Handles code fences, raw arrays, or embedded JSON blocks.
-    """
+    # Defensively parses LLM JSON response to extract selected node IDs.
+    # Handles code fences, raw arrays, or embedded JSON blocks.
     cleaned = llm_response.strip()
     if not cleaned:
         return []
@@ -388,15 +378,13 @@ def lexically_relevant_children(
     children: List[Dict[str, Any]],
     limit: int = 3,
 ) -> List[Dict[str, Any]]:
-    """
-    Children whose own text matches the question's distinctive words.
-
-    Selection is otherwise done by an LLM reading each child's generated SUMMARY, so
-    a report whose summary omits a detail can never be shortlisted however wide the
-    traversal: asked whether the cancer had recurred, this engine explored several
-    reports and answered "Not documented" while 'Recurrent carcinoma' sat in a report
-    it never considered. Matching the raw text as well gives those documents a way in.
-    """
+    # Children whose own text matches the question's distinctive words.
+    #
+    # Selection is otherwise done by an LLM reading each child's generated SUMMARY, so
+    # a report whose summary omits a detail can never be shortlisted however wide the
+    # traversal: asked whether the cancer had recurred, this engine explored several
+    # reports and answered "Not documented" while 'Recurrent carcinoma' sat in a report
+    # it never considered. Matching the raw text as well gives those documents a way in.
     terms = _routing_terms(question)
     if not terms:
         return []
@@ -422,10 +410,8 @@ def select_children(
     node: Dict[str, Any],
     allow_multi: bool = False,
 ) -> List[Dict[str, Any]]:
-    """
-    Calls the LLM to reason over child node summaries and select the relevant
-    branch(es) to expand.
-    """
+    # Calls the LLM to reason over child node summaries and select the relevant
+    # branch(es) to expand.
     children = node.get("children", [])
     if not children:
         return []
@@ -521,12 +507,10 @@ def traverse(
     tree: Optional[Dict[str, Any]] = None,
     pageindex_dir: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Traverses the patient's PageIndex tree using LLM reasoning.
-    
-    Starting at root, selects children at each level until reaching leaves
-    or hitting depth/breadth limits.
-    """
+    # Traverses the patient's PageIndex tree using LLM reasoning.
+    #
+    # Starting at root, selects children at each level until reaching leaves
+    # or hitting depth/breadth limits.
     if tree is None:
         try:
             tree = load_tree(patient_id=patient_id, pageindex_dir=pageindex_dir)
@@ -646,12 +630,10 @@ def retrieve(
     max_nodes_expanded: int = 6,
     pageindex_dir: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Main retrieval entry point for PageIndex backend.
-    
-    Loops traverse() independently per patient_id in patient_ids,
-    maintaining strict patient scoping symmetry with the GraphRAG backend.
-    """
+    # Main retrieval entry point for PageIndex backend.
+    #
+    # Loops traverse() independently per patient_id in patient_ids,
+    # maintaining strict patient scoping symmetry with the GraphRAG backend.
     if not patient_ids:
         return []
 

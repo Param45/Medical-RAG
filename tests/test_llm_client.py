@@ -1,4 +1,4 @@
-"""core/llm_client.py, with the model mocked."""
+# core/llm_client.py, with the model mocked.
 
 from unittest.mock import MagicMock, patch
 import pytest
@@ -8,7 +8,7 @@ from pipeline.normalize import llm_normalize, NormalizedEntity
 
 
 class TestLLMClientLocal:
-    """Tests for Local LLM (MedGemma / Llama-cpp) provider dispatch."""
+    # Tests for Local LLM (MedGemma / Llama-cpp) provider dispatch.
 
     @patch("core.llm_client._call_local")
     def test_local_dispatch_basic(self, mock_local, monkeypatch):
@@ -63,7 +63,7 @@ class TestRetry:
 
 
 class TestLLMNormalizeIntegration:
-    """Tests for normalize.llm_normalize integration with llm_client."""
+    # Tests for normalize.llm_normalize integration with llm_client.
 
     @patch("core.llm_client.chat")
     def test_llm_normalize_success(self, mock_chat):

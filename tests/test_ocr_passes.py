@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 1.4 (Hindi pass only when needed) and 1.5 (low-legibility pages)."""
+# QUALITY_PLAN 1.4 (Hindi pass only when needed) and 1.5 (low-legibility pages).
 
 import json
 from unittest.mock import patch

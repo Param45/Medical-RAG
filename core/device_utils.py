@@ -1,4 +1,4 @@
-"""GPU detection for the local LLM and OCR, falling back to CPU."""
+# GPU detection for the local LLM and OCR, falling back to CPU.
 
 import json
 import os
@@ -11,7 +11,7 @@ _ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
 def check_torch_gpu() -> Tuple[bool, Optional[str], int]:
-    """Checks if PyTorch is installed and has working CUDA support."""
+    # Checks if PyTorch is installed and has working CUDA support.
     try:
         import torch
         if torch.cuda.is_available():
@@ -24,7 +24,7 @@ def check_torch_gpu() -> Tuple[bool, Optional[str], int]:
 
 
 def check_llama_gpu() -> bool:
-    """Checks if llama-cpp-python was compiled with GPU offload support."""
+    # Checks if llama-cpp-python was compiled with GPU offload support.
     try:
         import llama_cpp
         if hasattr(llama_cpp, "llama_supports_gpu_offload"):
@@ -35,7 +35,7 @@ def check_llama_gpu() -> bool:
 
 
 def check_nvidia_smi() -> Tuple[bool, Optional[str]]:
-    """Checks if nvidia-smi is available and reports an active GPU."""
+    # Checks if nvidia-smi is available and reports an active GPU.
     if not shutil.which("nvidia-smi"):
         return False, None
     try:
@@ -54,12 +54,10 @@ def check_nvidia_smi() -> Tuple[bool, Optional[str]]:
 
 
 def is_gpu_available() -> bool:
-    """
-    Returns True if an active GPU is detected and available for compute.
-    Supports environment variable overrides:
-    - FORCE_CPU=1 / true / yes -> always returns False
-    - FORCE_GPU=1 / true / yes -> always returns True
-    """
+    # Returns True if an active GPU is detected and available for compute.
+    # Supports environment variable overrides:
+    # - FORCE_CPU=1 / true / yes -> always returns False
+    # - FORCE_GPU=1 / true / yes -> always returns True
     force_cpu = os.getenv("FORCE_CPU", "").strip().lower() in ("1", "true", "yes")
     if force_cpu:
         return False
@@ -86,7 +84,7 @@ def is_gpu_available() -> bool:
 
 
 def get_device_info() -> Dict[str, Any]:
-    """Returns a comprehensive diagnostic dictionary of compute device capabilities."""
+    # Returns a comprehensive diagnostic dictionary of compute device capabilities.
     has_torch, torch_name, device_count = check_torch_gpu()
     has_llama_gpu = check_llama_gpu()
     has_smi, smi_name = check_nvidia_smi()
@@ -107,12 +105,10 @@ def get_device_info() -> Dict[str, Any]:
 
 
 def get_llama_gpu_layers() -> int:
-    """
-    Returns the number of layers to offload to GPU for llama-cpp-python:
-    - -1: offload all layers to GPU if GPU is available
-    -  0: CPU-only if no GPU is available or forced to CPU
-    - Can be overridden explicitly via LOCAL_LLM_N_GPU_LAYERS.
-    """
+    # Returns the number of layers to offload to GPU for llama-cpp-python:
+    # - -1: offload all layers to GPU if GPU is available
+    # -  0: CPU-only if no GPU is available or forced to CPU
+    # - Can be overridden explicitly via LOCAL_LLM_N_GPU_LAYERS.
     env_layers = os.getenv("LOCAL_LLM_N_GPU_LAYERS")
     if env_layers is not None and env_layers.strip():
         try:
@@ -127,19 +123,15 @@ def get_llama_gpu_layers() -> int:
 
 
 def get_mineru_device_mode() -> str:
-    """
-    Returns 'cuda' if GPU is available, else 'cpu'.
-    Used for MinerU / magic-pdf configuration.
-    """
+    # Returns 'cuda' if GPU is available, else 'cpu'.
+    # Used for MinerU / magic-pdf configuration.
     return "cuda" if is_gpu_available() else "cpu"
 
 
 def sync_mineru_config(config_path: Optional[Path] = None) -> Path:
-    """
-    Ensures magic-pdf.json has the appropriate device-mode ('cuda' or 'cpu')
-    matching current hardware capabilities.
-    Sets MINERU_TOOLS_CONFIG_JSON environment variable.
-    """
+    # Ensures magic-pdf.json has the appropriate device-mode ('cuda' or 'cpu')
+    # matching current hardware capabilities.
+    # Sets MINERU_TOOLS_CONFIG_JSON environment variable.
     cfg_path = config_path or (_ROOT_DIR / "config" / "magic-pdf.json")
     desired_mode = get_mineru_device_mode()
 

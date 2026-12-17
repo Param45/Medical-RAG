@@ -1,8 +1,6 @@
-"""
-Tests for Orchestration Layer & Answer Generation (SRS §8, ENGINE_API_PLAN §6.4).
-All retrieval and LLM calls are mocked. A mocked chat() returns a string; streamed, it arrives
-one character at a time, which exercises the sentence buffer harder than real tokens do.
-"""
+# Tests for Orchestration Layer & Answer Generation (SRS §8, ENGINE_API_PLAN §6.4).
+# All retrieval and LLM calls are mocked. A mocked chat() returns a string; streamed, it arrives
+# one character at a time, which exercises the sentence buffer harder than real tokens do.
 
 from unittest.mock import patch
 import pytest
@@ -85,7 +83,7 @@ class TestCitations:
 
 
 class TestSentenceChecks:
-    """QUALITY_PLAN 5.4 per sentence: a sentence whose numbers are not in its evidence is dropped."""
+    # QUALITY_PLAN 5.4 per sentence: a sentence whose numbers are not in its evidence is dropped.
 
     def test_a_sentence_ends_only_once_the_next_one_starts(self):
         assert _complete_sentences("Hb was 11.5. [E1] It fell [E2]. Then") == (["Hb was 11.5. [E1]", "It fell [E2]."], "Then")
@@ -128,7 +126,7 @@ class TestSentenceChecks:
 
 
 class TestTemplateAnswers:
-    """QUALITY_PLAN 5.3: biomarker/staging/cycle facts are stated by code, sent at once, no model call."""
+    # QUALITY_PLAN 5.3: biomarker/staging/cycle facts are stated by code, sent at once, no model call.
     FACTS = [
         {"patient_id": "patient_a", "evidence_id": "patient_a__report_0008__page_8__chunk_0",
          "text": "HER2/neu: recorded as Negative (1+) (2017-01-12). Value(s) quoted exactly as documented.",

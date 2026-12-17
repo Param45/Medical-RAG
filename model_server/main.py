@@ -1,7 +1,6 @@
-"""The models container: the local LLM and the OCR behind one HTTP API.
-
-    uvicorn model_server.main:app --host 0.0.0.0 --port 9000
-"""
+# The models container: the local LLM and the OCR behind one HTTP API.
+#
+# uvicorn model_server.main:app --host 0.0.0.0 --port 9000
 
 import os
 import secrets
@@ -82,7 +81,7 @@ _OCR = None
 
 
 def _plain(result) -> list:
-    """PaddleOCR's result (numpy boxes) as JSON: [[[box, [text, score]], ...]] per page."""
+    # PaddleOCR's result (numpy boxes) as JSON: [[[box, [text, score]], ...]] per page.
     return [None if page is None else [[[[float(c) for c in pt] for pt in box], [str(text), float(score)]]
                                        for box, (text, score) in page]
             for page in result or [None]]

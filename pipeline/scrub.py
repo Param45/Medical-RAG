@@ -1,4 +1,4 @@
-"""Redacts identity fields (names, ids, phone, address) from OCR text."""
+# Redacts identity fields (names, ids, phone, address) from OCR text.
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def _redact_line(line: str, names: Set[str]) -> str:
 
 
 def scrub_pages(pages: Dict[int, str]) -> Dict[int, str]:
-    """Scrub one patient's pages (page number -> text); names found on any page are redacted on all."""
+    # Scrub one patient's pages (page number -> text); names found on any page are redacted on all.
     names: Set[str] = set()
     first = {}
     for num, text in pages.items():
@@ -95,7 +95,7 @@ def scrub_pages(pages: Dict[int, str]) -> Dict[int, str]:
 
 
 def scrub_text(text: str, names: Iterable[str]) -> str:
-    """Redact known name words, mobile numbers and id codes."""
+    # Redact known name words, mobile numbers and id codes.
     text = _ID.sub(lambda m: (m.group("prefix") or "") + REDACTED, _MOBILE.sub(REDACTED, text or ""))
     words = sorted(set(names), key=len, reverse=True)
     if words:

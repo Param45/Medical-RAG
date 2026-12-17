@@ -1,7 +1,5 @@
-"""
-Tests for PageIndex Tree Build (SRS §7.1, §12.2, BUILD_GUIDE Task 3.1).
-All LLM calls are mocked.
-"""
+# Tests for PageIndex Tree Build (SRS §7.1, §12.2, BUILD_GUIDE Task 3.1).
+# All LLM calls are mocked.
 
 import json
 from unittest.mock import patch
@@ -17,7 +15,7 @@ from pipeline.evidence_store import EvidenceRecord, save_evidence_list
 
 
 class TestPageIndexSummaries:
-    """Tests for report and root summary generation."""
+    # Tests for report and root summary generation.
 
     @patch("pageindex_backend.build.chat")
     def test_generate_report_summary_success(self, mock_chat):
@@ -92,11 +90,11 @@ class TestPageIndexSummaries:
 
 
 class TestPageIndexTreeBuild:
-    """Tests for 3-level tree construction and schema validation."""
+    # Tests for 3-level tree construction and schema validation.
 
     @pytest.fixture
     def synthetic_patient_dir(self, tmp_path):
-        """Creates a temporary synthetic patient data fixture with 1 report and 2 pages."""
+        # Creates a temporary synthetic patient data fixture with 1 report and 2 pages.
         patient_id = "patient_test"
         reports_dir = tmp_path / "reports"
         evidence_dir = tmp_path / "evidence"
@@ -168,7 +166,7 @@ class TestPageIndexTreeBuild:
 
     @patch("pageindex_backend.build.chat")
     def test_build_tree_shape_and_schema(self, mock_chat, synthetic_patient_dir):
-        """Verify the 3-level tree matches SRS §12.2 schema."""
+        # Verify the 3-level tree matches SRS §12.2 schema.
         mock_chat.side_effect = [
             "Histopathology report confirming IDC Grade 3, ER/PR positive, HER2 negative.",  # Report summary
             "Patient Test overview: Diagnosed with ER/PR+ IDC following MRM.",                # Root summary
@@ -211,8 +209,8 @@ class TestPageIndexTreeBuild:
 
     @patch("pageindex_backend.build.chat")
     def test_a_new_document_summarises_only_its_own_reports(self, mock_chat, synthetic_patient_dir):
-        """ENGINE_API_PLAN phase 2: a report in the previous tree keeps its summary; only new
-        reports and the root cost a model call."""
+        # ENGINE_API_PLAN phase 2: a report in the previous tree keeps its summary; only new
+        # reports and the root cost a model call.
         pid = synthetic_patient_dir["patient_id"]
         reports_dir = synthetic_patient_dir["reports_dir"]
         mock_chat.side_effect = ["old report summary", "old root"]
@@ -239,7 +237,7 @@ class TestPageIndexTreeBuild:
 
     @patch("pageindex_backend.build.chat")
     def test_save_and_load_tree_roundtrip(self, mock_chat, synthetic_patient_dir, tmp_path):
-        """Verify save_tree writes valid JSON to disk that matches expected schema."""
+        # Verify save_tree writes valid JSON to disk that matches expected schema.
         mock_chat.return_value = "Mocked clinical summary."
 
         pid = synthetic_patient_dir["patient_id"]
@@ -258,7 +256,7 @@ class TestPageIndexTreeBuild:
         assert len(loaded_tree["root"]["children"][0]["children"]) == 2
 
     def test_missing_files_raise_filenotfound(self, tmp_path):
-        """Verify FileNotFoundError is raised if reports or chunks files are missing."""
+        # Verify FileNotFoundError is raised if reports or chunks files are missing.
         empty_dir = tmp_path / "empty_reports"
         empty_dir.mkdir()
 

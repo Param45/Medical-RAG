@@ -1,5 +1,5 @@
-"""The models container (model_server/) and the engine's client for it (core/model_client.py):
-with MODEL_SERVER_URL set, the engine's LLM and OCR calls go over HTTP and come back unchanged."""
+# The models container (model_server/) and the engine's client for it (core/model_client.py):
+# with MODEL_SERVER_URL set, the engine's LLM and OCR calls go over HTTP and come back unchanged.
 
 from fastapi.testclient import TestClient
 
@@ -8,7 +8,7 @@ import model_server.main as server
 
 
 class _Response:
-    """An httpx response with the requests calls model_client uses."""
+    # An httpx response with the requests calls model_client uses.
 
     def __init__(self, resp):
         self.status_code, self.text, self.json, self.encoding = resp.status_code, resp.text, resp.json, None
@@ -25,7 +25,7 @@ class _Response:
 
 
 class _Via:
-    """requests, routed into the model server's TestClient."""
+    # requests, routed into the model server's TestClient.
 
     def __init__(self, client):
         self.client = client

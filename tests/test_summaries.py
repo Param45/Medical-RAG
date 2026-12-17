@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 3.1 (fact check) and 3.2 (patient summaries), with the model mocked."""
+# QUALITY_PLAN 3.1 (fact check) and 3.2 (patient summaries), with the model mocked.
 
 import json
 from unittest.mock import patch

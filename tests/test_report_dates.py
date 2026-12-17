@@ -1,4 +1,4 @@
-"""QUALITY_PLAN 2.4: report dates, handwritten-note boundaries and cover pages."""
+# QUALITY_PLAN 2.4: report dates, handwritten-note boundaries and cover pages.
 
 import json
 
@@ -63,7 +63,7 @@ NOTE = "12/12/16\nc/o pain in back. Advised PET-CT whole body scan. Review after
 
 
 def test_low_confidence_local_page_splits_as_a_handwritten_note(tmp_path):
-    """QUALITY_PLAN 8.6: an upload's handwritten note must not take a printed PET-CT anchor."""
+    # QUALITY_PLAN 8.6: an upload's handwritten note must not take a printed PET-CT anchor.
     spans = _split_pages(tmp_path, [
         {"raw_text": "Visit Date: 08/12/2016\nOPD TICKET\nc/o lump", "confidence": 0.97, "engine": "mineru"},
         {"raw_text": NOTE, "confidence": 0.84, "engine": "mineru"},
@@ -78,7 +78,7 @@ def test_confidence_is_not_a_handwriting_signal_for_azure_text(tmp_path):
 
 
 def test_poorly_read_flowsheet_sheet_continues_its_flowsheet(tmp_path):
-    """A7: a flowsheet's second sheet read at low confidence is not a new handwritten note."""
+    # A7: a flowsheet's second sheet read at low confidence is not a new handwritten note.
     sheet = "FLOWSHEET\nDATE | HB/PCV | WBC | PLATELATES\n3/12/16 | 11.5 | 8.4 | 522"
     spans = _split_pages(tmp_path, [
         {"raw_text": sheet, "confidence": 0.95, "engine": "mineru", "is_table": True},

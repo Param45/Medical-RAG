@@ -1,4 +1,4 @@
-"""Terminology normalization and clinical entity extraction (dictionaries, regex, LLM fallback)."""
+# Terminology normalization and clinical entity extraction (dictionaries, regex, LLM fallback).
 
 from dataclasses import asdict, dataclass
 import difflib
@@ -15,9 +15,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 @dataclass
 class NormalizedEntity:
-    """
-    Normalized clinical entity representation.
-    """
+    # Normalized clinical entity representation.
     raw_text: str
     normalized_term: str
     entity_type: str  # "Procedure" | "Regimen" | "Medication" | "Diagnosis" | "Modifier" | "Biomarker" | "LabTest" | "Finding" | "Staging" | "DocumentSection" | "Organization"
@@ -52,11 +50,9 @@ _HINDI_TERMS: Optional[Dict[str, Dict[str, str]]] = None
 def load_normalization_dictionaries(
     dict_dir: Optional[Path] = None
 ) -> Tuple[Dict[str, Dict[str, str]], Dict[str, Dict[str, str]]]:
-    """
-    Load medical/oncology and Hindi abbreviation dictionaries from JSON files.
-    Merges medical_terms.json and oncology_terms.json to ensure full coverage
-    for all general medical specialties as well as oncology.
-    """
+    # Load medical/oncology and Hindi abbreviation dictionaries from JSON files.
+    # Merges medical_terms.json and oncology_terms.json to ensure full coverage
+    # for all general medical specialties as well as oncology.
     global _MEDICAL_TERMS, _ONCOLOGY_TERMS, _HINDI_TERMS
 
     if _MEDICAL_TERMS is not None and _HINDI_TERMS is not None and dict_dir is None:
@@ -110,10 +106,8 @@ _LAB_REFERENCE_RANGES: Optional[Dict[str, Dict[str, float]]] = None
 def load_lab_reference_ranges(
     dict_dir: Optional[Path] = None,
 ) -> Dict[str, Dict[str, float]]:
-    """
-    Load static lab reference ranges from lab_reference_ranges.json.
-    Returns dict: {canonical_test_name: {unit, low, high}}.
-    """
+    # Load static lab reference ranges from lab_reference_ranges.json.
+    # Returns dict: {canonical_test_name: {unit, low, high}}.
     global _LAB_REFERENCE_RANGES
 
     if _LAB_REFERENCE_RANGES is not None and dict_dir is None:
@@ -142,13 +136,11 @@ def compute_abnormal_flag(
     value_str: str,
     dict_dir: Optional[Path] = None,
 ) -> Optional[str]:
-    """
-    Compute abnormal flag ('high', 'low', 'normal') for a lab result
-    by comparing the numeric value against static reference ranges.
-
-    Returns None if the test name is not in the reference table or
-    the value cannot be parsed as a number.
-    """
+    # Compute abnormal flag ('high', 'low', 'normal') for a lab result
+    # by comparing the numeric value against static reference ranges.
+    #
+    # Returns None if the test name is not in the reference table or
+    # the value cannot be parsed as a number.
     ranges = load_lab_reference_ranges(dict_dir)
     ref = ranges.get(canonical_test_name)
     if ref is None:
@@ -191,12 +183,10 @@ def compute_abnormal_flag(
 
 
 def _preprocess_term_for_lookup(term: str) -> List[str]:
-    """
-    Pre-process a term to generate candidate lookup forms.
-    Handles compound terms like 'S.CREATININE', 'HB/PCV', etc.
-
-    Returns list of candidate strings to try (in order of preference).
-    """
+    # Pre-process a term to generate candidate lookup forms.
+    # Handles compound terms like 'S.CREATININE', 'HB/PCV', etc.
+    #
+    # Returns list of candidate strings to try (in order of preference).
     candidates = [term.strip()]
 
     cleaned = term.strip()
@@ -223,13 +213,11 @@ def canonicalize_lab_name(
     raw_name: str,
     dict_dir: Optional[Path] = None,
 ) -> str:
-    """
-    Canonicalize a lab test or medication name using the normalization dictionary.
-    This is the primary deduplication function called after LLM extraction
-    to ensure e.g. 'Hb', 'HB/PCV', 'Hemoglobin' all resolve to 'Hemoglobin'.
-
-    Returns the canonical name if found, otherwise returns the input unchanged.
-    """
+    # Canonicalize a lab test or medication name using the normalization dictionary.
+    # This is the primary deduplication function called after LLM extraction
+    # to ensure e.g. 'Hb', 'HB/PCV', 'Hemoglobin' all resolve to 'Hemoglobin'.
+    #
+    # Returns the canonical name if found, otherwise returns the input unchanged.
     if not raw_name or not raw_name.strip():
         return raw_name
 
@@ -264,7 +252,7 @@ _LAB_CANONICAL_NAMES: Optional[Dict[str, str]] = None
 
 
 def _lab_canonical_names(dict_dir: Optional[Path] = None) -> Dict[str, str]:
-    """Normalised canonical lab/biomarker name -> canonical name, for identity checks."""
+    # Normalised canonical lab/biomarker name -> canonical name, for identity checks.
     global _LAB_CANONICAL_NAMES
     if _LAB_CANONICAL_NAMES is not None and dict_dir is None:
         return _LAB_CANONICAL_NAMES
@@ -281,7 +269,7 @@ def _lab_canonical_names(dict_dir: Optional[Path] = None) -> Dict[str, str]:
 
 
 def _lab_name_patterns(dict_dir: Optional[Path] = None) -> List[Tuple[Any, str]]:
-    """Build (whole-token regex, canonical) pairs for every LabTest/Biomarker dictionary key."""
+    # Build (whole-token regex, canonical) pairs for every LabTest/Biomarker dictionary key.
     global _LAB_NAME_PATTERNS
     if _LAB_NAME_PATTERNS is not None and dict_dir is None:
         return _LAB_NAME_PATTERNS
@@ -307,22 +295,20 @@ def resolve_lab_test_name(
     raw_name: str,
     dict_dir: Optional[Path] = None,
 ) -> Optional[str]:
-    """
-    Resolve an LLM-extracted lab test label to a canonical test name, or None if the
-    label is not a test name at all.
-
-    LLM extraction routinely emits values, units, dates and synthetic row ids in the
-    test-name slot ('1.10 mg/dl', 'labresult_001', 'hemoglobin_11.5',
-    'Hemoglobin Result: 11.5 gm/dl'). Writing those as LabTest nodes both fills answers
-    with noise and splits one real test across several nodes, which destroys trends.
-
-    Resolution order:
-      1. Exact dictionary hit (delegates to `canonicalize_lab_name`).
-      2. Longest dictionary term appearing as a whole token anywhere in the label.
-      3. The label with any trailing 'result: <value> <unit>' tail stripped, if what
-         remains still looks like a test name.
-      4. None.
-    """
+    # Resolve an LLM-extracted lab test label to a canonical test name, or None if the
+    # label is not a test name at all.
+    #
+    # LLM extraction routinely emits values, units, dates and synthetic row ids in the
+    # test-name slot ('1.10 mg/dl', 'labresult_001', 'hemoglobin_11.5',
+    # 'Hemoglobin Result: 11.5 gm/dl'). Writing those as LabTest nodes both fills answers
+    # with noise and splits one real test across several nodes, which destroys trends.
+    #
+    # Resolution order:
+    #   1. Exact dictionary hit (delegates to `canonicalize_lab_name`).
+    #   2. Longest dictionary term appearing as a whole token anywhere in the label.
+    #   3. The label with any trailing 'result: <value> <unit>' tail stripped, if what
+    #      remains still looks like a test name.
+    #   4. None.
     if not raw_name or not str(raw_name).strip():
         return None
 
@@ -367,10 +353,8 @@ def dictionary_match(
     base_confidence: float = 1.0,
     dict_dir: Optional[Path] = None,
 ) -> Optional[NormalizedEntity]:
-    """
-    Match a term/phrase against medical, oncology, and Hindi dictionaries.
-    Supports exact case-insensitive lookup, pre-processing of compound terms, and fuzzy matching.
-    """
+    # Match a term/phrase against medical, oncology, and Hindi dictionaries.
+    # Supports exact case-insensitive lookup, pre-processing of compound terms, and fuzzy matching.
     if not term or not term.strip():
         return None
 
@@ -430,14 +414,12 @@ def dictionary_match(
 
 
 def regex_parsers(text: str, base_confidence: float = 1.0) -> List[NormalizedEntity]:
-    """
-    Extract structured entities via regular expressions.
-    
-    Parses:
-    1. TNM Staging: e.g. T2N0M0, rT2N1M0, pT3N1aM0, T4bN2M1
-    2. Hormone Receptor & Biomarker Scores: ER, PR, HER2, Ki67
-    3. Nottingham Histological Score / Bloom-Richardson Grade
-    """
+    # Extract structured entities via regular expressions.
+    #
+    # Parses:
+    # 1. TNM Staging: e.g. T2N0M0, rT2N1M0, pT3N1aM0, T4bN2M1
+    # 2. Hormone Receptor & Biomarker Scores: ER, PR, HER2, Ki67
+    # 3. Nottingham Histological Score / Bloom-Richardson Grade
     if not text:
         return []
 
@@ -778,12 +760,10 @@ def llm_normalize(
     context: str = "",
     base_confidence: float = 1.0,
 ) -> Optional[NormalizedEntity]:
-    """
-    LLM fallback for terms that did not match dictionary or regex.
-    
-    Prompts the LLM with the fixed dictionary types/options and instructs it
-    to return a JSON object or null if none apply.
-    """
+    # LLM fallback for terms that did not match dictionary or regex.
+    #
+    # Prompts the LLM with the fixed dictionary types/options and instructs it
+    # to return a JSON object or null if none apply.
     try:
         from core.llm_client import chat
     except ImportError:
@@ -823,10 +803,8 @@ def llm_normalize(
 
 
 def normalize_date(raw: str) -> Optional[str]:
-    """
-    Normalize raw date string to ISO format YYYY-MM-DD: the first date in it,
-    whatever its label (picking a document's date is extract_report_date's job).
-    """
+    # Normalize raw date string to ISO format YYYY-MM-DD: the first date in it,
+    # whatever its label (picking a document's date is extract_report_date's job).
     from pipeline.split_reports import _date_candidates
     found = _date_candidates(raw or "")
     return found[0][1] if found else None
@@ -839,14 +817,12 @@ def normalize_chunk_text(
     use_llm_fallback: bool = False,
     dict_dir: Optional[Path] = None,
 ) -> List[NormalizedEntity]:
-    """
-    Tokenize chunk text and extract normalized entities via:
-    1. Structured regex parsers (TNM staging, biomarkers, grades)
-    2. Dictionary matching (exact & fuzzy) across oncology and Hindi terms
-    3. Optional LLM fallback
-    
-    Returns deduplicated list of NormalizedEntity objects.
-    """
+    # Tokenize chunk text and extract normalized entities via:
+    # 1. Structured regex parsers (TNM staging, biomarkers, grades)
+    # 2. Dictionary matching (exact & fuzzy) across oncology and Hindi terms
+    # 3. Optional LLM fallback
+    #
+    # Returns deduplicated list of NormalizedEntity objects.
     if not raw_text:
         return []
 

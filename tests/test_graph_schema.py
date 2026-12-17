@@ -1,6 +1,4 @@
-"""
-Tests for Neo4j Schema Initialization (SRS §6.1.2, BUILD_GUIDE Task 2.2).
-"""
+# Tests for Neo4j Schema Initialization (SRS §6.1.2, BUILD_GUIDE Task 2.2).
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -14,7 +12,7 @@ from graph_backend.build import (
 
 
 class TestSchemaCypherParsing:
-    """Tests for schema.cypher file parsing."""
+    # Tests for schema.cypher file parsing.
 
     def test_schema_file_exists_and_contains_required_constraints(self):
         schema_path = Path(__file__).parent.parent / "graph_backend" / "schema.cypher"
@@ -52,7 +50,7 @@ class TestSchemaCypherParsing:
 
 
 class TestSchemaInitExecution:
-    """Tests for run_schema_init execution with mocked Neo4j driver."""
+    # Tests for run_schema_init execution with mocked Neo4j driver.
 
     def test_run_schema_init_with_mock_driver(self, tmp_path):
         dummy_schema = tmp_path / "test_schema.cypher"
@@ -77,7 +75,7 @@ class TestSchemaInitExecution:
 
 
 class TestGetDriver:
-    """Tests for get_driver connection setup and validation."""
+    # Tests for get_driver connection setup and validation.
 
     def test_missing_credentials_raises_value_error(self, monkeypatch):
         monkeypatch.setenv("NEO4J_URI", "")

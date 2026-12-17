@@ -1,4 +1,4 @@
-"""A patient's documents and the single worker thread that processes them in order."""
+# A patient's documents and the single worker thread that processes them in order.
 
 import io
 import json
@@ -41,8 +41,8 @@ _RENDER_DPI = 250  # render_pdf_to_pages' default
 
 
 def _upright(image: bytes) -> bytes:
-    """A phone photo stored sideways with an EXIF orientation tag, turned the way it was taken:
-    PyMuPDF ignores the tag. Re-encoded losslessly, and only when the tag asks for a turn."""
+    # A phone photo stored sideways with an EXIF orientation tag, turned the way it was taken:
+    # PyMuPDF ignores the tag. Re-encoded losslessly, and only when the tag asks for a turn.
     from PIL import Image, ImageOps
     with Image.open(io.BytesIO(image)) as img:
         if img.getexif().get(0x0112, 1) == 1:
@@ -53,8 +53,8 @@ def _upright(image: bytes) -> bytes:
 
 
 def _as_pdf(data: bytes) -> bytes:
-    """A PDF as is; a JPEG or PNG as a one-page PDF, sized so the render gives back its own pixels
-    (PyMuPDF's own conversion assumes 96 dpi, which the render would blow up 2.6 times)."""
+    # A PDF as is; a JPEG or PNG as a one-page PDF, sized so the render gives back its own pixels
+    # (PyMuPDF's own conversion assumes 96 dpi, which the render would blow up 2.6 times).
     if data.startswith(b"%PDF"):
         return data
     if not data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
@@ -72,8 +72,8 @@ def _as_pdf(data: bytes) -> bytes:
 
 
 def combine_files(parts: List[bytes]) -> bytes:
-    """Several files sent as one document (say, photos of a multi-page report): their pages, in
-    the order sent, as one PDF. A single file is returned as is."""
+    # Several files sent as one document (say, photos of a multi-page report): their pages, in
+    # the order sent, as one PDF. A single file is returned as is.
     if len(parts) == 1:
         return parts[0]
     import fitz
@@ -88,8 +88,8 @@ def combine_files(parts: List[bytes]) -> bytes:
 
 
 def _accept(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str) -> Optional[Dict[str, Any]]:
-    """Check the input, save the PDF and reserve its pages in the manifest (status queued).
-    Returns the manifest entry if this document is already processed, else None."""
+    # Check the input, save the PDF and reserve its pages in the manifest (status queued).
+    # Returns the manifest entry if this document is already processed, else None.
     validate_patient_id(patient_id)
     validate_document_id(document_id)
     pdf_bytes = _as_pdf(pdf_bytes)
@@ -104,7 +104,7 @@ _MANIFEST_LOCK = threading.Lock()
 
 
 def _set_doc(patient_id: str, document_id: str, **fields: Any) -> Dict[str, Any]:
-    """Change one document's manifest entry; returns a copy of the entry."""
+    # Change one document's manifest entry; returns a copy of the entry.
     with _MANIFEST_LOCK:
         manifest = load_manifest(patient_id)
         doc = manifest["documents"][document_id]
@@ -145,8 +145,8 @@ def _reserve(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str)
 
 
 def _update_index(patient_id: str) -> Dict[str, Any]:
-    """Step 5: the graph or tree learns the new document only. Imported here because an engine's
-    deploy folder ships only its own backend (scripts/split_engines.py)."""
+    # Step 5: the graph or tree learns the new document only. Imported here because an engine's
+    # deploy folder ships only its own backend (scripts/split_engines.py).
     if get_engine() == "graph":
         from graph_backend.build import build_graph_for_patient, get_driver, run_schema_init
         driver = get_driver()
@@ -161,7 +161,7 @@ def _update_index(patient_id: str) -> Dict[str, Any]:
 
 
 def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any]:
-    """Process an accepted document."""
+    # Process an accepted document.
     doc = _set_doc(patient_id, document_id, status="processing", error=None)
     first, last = doc["page_start"], doc["page_end"]
     raw_pdf = _raw_pdf(patient_id, document_id)
@@ -201,8 +201,8 @@ def _run(patient_id: str, document_id: str, progress: Progress) -> Dict[str, Any
 
 def process_document(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str = "document.pdf",
                      progress: Optional[Progress] = None) -> Dict[str, Any]:
-    """Add one PDF to a patient and wait for it (scripts and tests; the API queues a job).
-    Re-sending a processed document_id does nothing and says so."""
+    # Add one PDF to a patient and wait for it (scripts and tests; the API queues a job).
+    # Re-sending a processed document_id does nothing and says so.
     held = _accept(patient_id, document_id, pdf_bytes, filename)
     if held is not None:
         return held
@@ -210,8 +210,8 @@ def process_document(patient_id: str, document_id: str, pdf_bytes: bytes, filena
 
 
 def patient_summary(patient_id: str) -> Optional[Dict[str, Any]]:
-    """The summary as the API returns it, over the documents processed so far; None if the
-    engine holds no document for this patient. Gaps are counted over the included documents only."""
+    # The summary as the API returns it, over the documents processed so far; None if the
+    # engine holds no document for this patient. Gaps are counted over the included documents only.
     documents = load_manifest(validate_patient_id(patient_id))["documents"]
     if not documents:
         return None
@@ -251,10 +251,10 @@ _WORKER: Optional[threading.Thread] = None
 
 
 def submit_document(patient_id: str, document_id: str, pdf_bytes: bytes, filename: str = "document.pdf") -> Dict[str, Any]:
-    """Queue one PDF and return its job. A processed document_id returns its manifest entry with
-    status "already_processed" and no job; one already queued or running returns that job.
-    A JPEG or PNG is taken as a one-page PDF.
-    Raises ValueError for a bad id or a file that is not a readable PDF, JPEG or PNG."""
+    # Queue one PDF and return its job. A processed document_id returns its manifest entry with
+    # status "already_processed" and no job; one already queued or running returns that job.
+    # A JPEG or PNG is taken as a one-page PDF.
+    # Raises ValueError for a bad id or a file that is not a readable PDF, JPEG or PNG.
     global _WORKER
     with _LOCK:
         for job in _JOBS.values():
@@ -280,7 +280,7 @@ def get_job(job_id: str) -> Optional[Dict[str, Any]]:
 
 
 def queue_length() -> int:
-    """Jobs waiting or running."""
+    # Jobs waiting or running.
     return sum(j["status"] in ("queued", "running") for j in list(_JOBS.values()))
 
 

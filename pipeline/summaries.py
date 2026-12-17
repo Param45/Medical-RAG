@@ -1,4 +1,4 @@
-"""Patient summaries: one model call per report, every line cited and checked by code."""
+# Patient summaries: one model call per report, every line cited and checked by code.
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _line_text(line: Dict[str, Any]) -> str:
 
 
 def checked_lines(lines: List[Dict[str, Any]], evidence: Dict[str, str]) -> Tuple[List[Dict], List[Dict]]:
-    """Keep lines whose evidence exists and holds every number and date the line states."""
+    # Keep lines whose evidence exists and holds every number and date the line states.
     kept, rejected = [], []
     for line in lines:
         ev, text = line.get("evidence_id"), _line_text(line)
@@ -80,13 +80,13 @@ def checked_lines(lines: List[Dict[str, Any]], evidence: Dict[str, str]) -> Tupl
 
 
 def checked_summary(summary: str, source_text: str) -> str:
-    """A model-written summary without the sentences whose numbers the source lacks (5.4)."""
+    # A model-written summary without the sentences whose numbers the source lacks (5.4).
     bad = {p["sentence"] for p in unsupported_numbers(summary, {"src": source_text})}
     return " ".join(s.strip() for s in split_sentences(summary) if s not in bad).strip()
 
 
 def _evidence(chunks: List[Dict[str, Any]]) -> Dict[str, str]:
-    """Page evidence id -> what a line may draw on: the record's date and the page text."""
+    # Page evidence id -> what a line may draw on: the record's date and the page text.
     out = {}
     for c in chunks:
         ev = c.get("evidence_record") or {}
@@ -99,7 +99,7 @@ _REPORT_CHARS = 12000  # ~4k tokens: a report's pages fit the local model's 8k c
 
 
 def summarise_report(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """One model call for one report's pages: {report_date, sections, rejected}."""
+    # One model call for one report's pages: {report_date, sections, rejected}.
     from core.llm_client import chat, parse_json_object
 
     evidence = _evidence(chunks)
@@ -139,9 +139,9 @@ def _sort_date(line: Dict[str, Any], report_date: Optional[str]) -> str:
 
 
 def merge_reports(reports: Dict[str, Dict[str, Any]]) -> Dict[str, List[Dict]]:
-    """The patient's sections from its reports' lines, by code: repeated lines dropped, each section
-    in date order. "when" is the ISO date a line is sorted by: its own if readable, else its report's.
-    Not capped: the API returns the whole history; chat reads the latest MAX_LINES (summary_facts)."""
+    # The patient's sections from its reports' lines, by code: repeated lines dropped, each section
+    # in date order. "when" is the ISO date a line is sorted by: its own if readable, else its report's.
+    # Not capped: the API returns the whole history; chat reads the latest MAX_LINES (summary_facts).
     sections = {}
     for section in SECTIONS:
         seen, lines = set(), []
@@ -159,9 +159,9 @@ def merge_reports(reports: Dict[str, Dict[str, Any]]) -> Dict[str, List[Dict]]:
 
 def build_patient_summary(patient_id: str, chunks: List[Dict[str, Any]],
                           previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """One model call per report, merged by code. A report already in
-    `previous` keeps its lines (report ids never change), so a new document costs only its own
-    reports. A report whose call fails is left out and retried at the next build."""
+    # One model call per report, merged by code. A report already in
+    # `previous` keeps its lines (report ids never change), so a new document costs only its own
+    # reports. A report whose call fails is left out and retried at the next build.
     from core.storage import utc_now
 
     by_report: Dict[str, List[Dict[str, Any]]] = {}
@@ -191,7 +191,7 @@ def load_patient_summary(patient_id: str, data_dir: Optional[Path] = None) -> Op
 
 def summary_gaps(summary: Dict[str, Any], low_legibility_pages: int, undated_reports: int,
                  failed_documents: List[str]) -> List[str]:
-    """What the summary may be missing, stated by code, never by the model."""
+    # What the summary may be missing, stated by code, never by the model.
     gaps = []
     if low_legibility_pages:
         one = low_legibility_pages == 1
@@ -219,7 +219,7 @@ def save_patient_summary(summary: Dict[str, Any], data_dir: Optional[Path] = Non
 
 
 def summary_facts(patient_id: str, question: str, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
-    """The summary lines a question reads, as facts. Uploads have no summary file: []."""
+    # The summary lines a question reads, as facts. Uploads have no summary file: [].
     path = summary_path(patient_id, data_dir)
     if not path.exists():
         return []
