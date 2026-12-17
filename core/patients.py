@@ -79,8 +79,3 @@ def get_display_label(patient_id: str) -> str:
     # Get the human-readable display label for a given patient_id.
     # If patient_id is not in the registry, falls back to returning the patient_id.
     return PATIENTS.get(patient_id, str(patient_id))
-
-
-def all_patient_ids() -> List[str]:
-    # Return a list of all registered patient IDs.
-    return list(PATIENTS.keys())

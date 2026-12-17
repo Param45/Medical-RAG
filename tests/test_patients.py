@@ -1,5 +1,5 @@
 import unittest
-from core.patients import PATIENTS, get_display_label, all_patient_ids
+from core.patients import PATIENTS, get_display_label
 
 
 class TestPatientsRegistry(unittest.TestCase):
@@ -13,11 +13,6 @@ class TestPatientsRegistry(unittest.TestCase):
         self.assertEqual(get_display_label("patient_a"), "Patient A")
         self.assertEqual(get_display_label("patient_b"), "Patient B")
         self.assertEqual(get_display_label("unknown_patient"), "unknown_patient")
-
-    def test_all_patient_ids(self):
-        patient_ids = all_patient_ids()
-        self.assertIsInstance(patient_ids, list)
-        self.assertEqual(patient_ids, ["patient_a", "patient_b"])
 
 
 if __name__ == "__main__":
